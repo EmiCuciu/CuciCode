@@ -219,3 +219,19 @@ Short architecture decision records. Newest last.
 **Decision.** `usage.rs` asks Anthropic's OAuth usage endpoint for the 5-hour and weekly figures, using the login token Claude Code stores in `.credentials.json`, and falls back to the cached figures when the token is missing, expired or the request fails. The endpoint and beta header can be overridden with `CUCICODE_USAGE_URL` and `CUCICODE_USAGE_BETA`. The Usage screen and top bar re-read every minute. `/usage` in the composer opens the Usage screen instead of asking Claude Code.
 
 **Consequence.** The endpoint is undocumented and may change; the fallback keeps the screen working. CuciCode never refreshes the token, so an expired login shows cached figures until Claude Code runs once.
+
+## 31. The team plugin drives the workflow; CuciCode's own pipeline is the fallback (2026-11-24)
+
+**Context.** The team ships `nexttech-toolkit`: agents, skills, rules, hooks and MCP servers for Claude Code, plus `orchestration.json` and `pipelines/*.yaml`, which Claude Code ignores and an app is expected to run (its contract is `docs/plugin-contract.md` in the orchestration-tool repository). The author now works with that plugin.
+
+**Decision.** CuciCode runs whatever enabled, installed plugin ships `orchestration.json` (or a local plugin folder chosen in Settings → Team plugin, for working on the plugin). Behaviour comes from the plugin, not app code: its commands become buttons over the chat, its pipelines run on an engine ported from the orchestration tool into the sidecar (`sidecar/src/orchestration`), its keys and settings become environment variables of every session and script CuciCode starts. Projects whose plugins declare no `orchestration.json` keep CuciCode's own story pipeline (ADR 16–19). The Rust core finds the plugin, reads `orchestration.json`, converts the pipeline YAML to JSON (yaml-rust2, already a dependency) and builds the environment, so keys go from the keychain to the sidecar without passing through the UI. The UI cannot call `orchestration.*` sidecar methods directly; `pipeline.*` calls get the context added by the core.
+
+**Consequence.** One definition of the team's process serves the terminal (`/nexttech-toolkit:ship-ticket`) and CuciCode. Pipeline stages are short SDK sessions run as the plugin's agents with `settingSources: ['project', 'local']` and the plugin passed explicitly, so a stage loads neither the user's MCP servers nor their other plugins. Tool approvals from stages show as permission cards in the chat that started the run. When a run ends, its outcome is prepended to the chat's next message instead of starting a model turn. The chat agent can propose a pipeline through an in-process `run_pipeline` tool; starting one always waits for the user.
+
+## 32. A `python3` shim for the sessions CuciCode starts on Windows (2026-11-24)
+
+**Context.** The plugin's guard hooks run as `python3 script.py`. On Windows `python3` is often only the Microsoft Store placeholder, which fails with a non-blocking error, so the hooks that keep agents off `.env` files and protected branches would silently do nothing.
+
+**Decision.** When `python3` does not run but the `py` launcher does, CuciCode writes `python3` (for Git Bash) and `python3.cmd` (for cmd) forwarding to `py -3` into `~/.claude/cucicode/bin` and puts that folder first on the PATH of the sessions and scripts it starts. Plugin `.py` scripts that CuciCode runs itself use `py -3` directly.
+
+**Consequence.** The plugin's hooks work in CuciCode without changing the plugin or the user's system PATH. A terminal `claude` session on the same machine still needs a working `python3`.

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { orchestrationContextSchema, runAnswerSchema } from './orchestration.ts';
 
 export const PROTOCOL_VERSION = 1;
 
@@ -37,6 +38,7 @@ export const methodSchemas = {
     allowedTools: z.array(z.string()).optional(),
     maxTurns: z.number().int().positive().optional(),
     lean: z.boolean().optional(),
+    orchestration: orchestrationContextSchema.optional(),
   }),
   'chat.send': chatRef.extend({
     text: z.string(),
@@ -61,6 +63,33 @@ export const methodSchemas = {
   'sessions.rename': z.object({ cwd: z.string().min(1), sessionId: z.string().min(1), title: z.string().min(1) }),
   'sessions.delete': z.object({ cwd: z.string().min(1), sessionId: z.string().min(1) }),
   'sessions.fork': z.object({ cwd: z.string().min(1), sessionId: z.string().min(1) }),
+  'orchestration.catalog': z.object({ orchestration: orchestrationContextSchema }),
+  'orchestration.script': z.object({
+    orchestration: orchestrationContextSchema,
+    script: z.string().min(1),
+    cwd: z.string().min(1),
+    args: z.record(z.string(), z.union([z.string(), z.boolean()])),
+    json: z.boolean().optional(),
+  }),
+  'pipeline.list': z.object({ projectPath: z.string().min(1), orchestration: orchestrationContextSchema }),
+  'pipeline.start': z.object({
+    projectPath: z.string().min(1),
+    chatId: z.string().min(1),
+    pipeline: z.string().min(1),
+    inputs: z.record(z.string(), z.union([z.string(), z.boolean()])),
+    repo: z.string().optional(),
+    orchestration: orchestrationContextSchema,
+  }),
+  'pipeline.answer': z.object({ projectPath: z.string().min(1), runId: z.string().min(1), answer: runAnswerSchema, orchestration: orchestrationContextSchema }),
+  'pipeline.stop': z.object({ projectPath: z.string().min(1), runId: z.string().min(1), orchestration: orchestrationContextSchema }),
+  'pipeline.dismiss': z.object({ projectPath: z.string().min(1), runId: z.string().min(1), orchestration: orchestrationContextSchema }),
+  'pipeline.proposalRespond': z.object({
+    projectPath: z.string().min(1),
+    orchestration: orchestrationContextSchema,
+    proposalId: z.string().min(1),
+    accept: z.boolean(),
+    inputs: z.record(z.string(), z.union([z.string(), z.boolean()])).optional(),
+  }),
 } as const;
 
 export type Method = keyof typeof methodSchemas;

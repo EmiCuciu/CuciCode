@@ -4,7 +4,12 @@ import type { Attachment, ChatInfo, MethodParams, RewindResult } from '@cucicode
 import { AsyncQueue } from './asyncQueue.ts';
 import { buildAgentEnv } from './env.ts';
 import { normalizeMessage } from './normalize.ts';
+import { pipelineServer, PIPELINE_SERVER, RUN_PIPELINE_TOOL } from './orchestration/pipelineTool.ts';
+import { catalog } from './orchestration/pipelineDef.ts';
+import { allowedPluginEnv } from './orchestration/reservedEnv.ts';
 import type { ChatEmit, PermissionBroker } from './permissions.ts';
+
+export type ProposePipeline = (name: string, inputs: Record<string, string | boolean>, repo: string | null) => Promise<string>;
 
 type ContentBlock = Record<string, unknown>;
 
@@ -28,6 +33,21 @@ export function attachmentToBlock(attachment: Attachment): ContentBlock {
   return { type: 'document', title: attachment.name, source: { type: 'text', media_type: 'text/plain', data: text } };
 }
 
+function orchestrationOptions(params: MethodParams<'chat.open'>, propose: ProposePipeline | null): Record<string, unknown> {
+  const orchestration = params.orchestration;
+  if (!orchestration) {
+    return {};
+  }
+  const pipelines = catalog(orchestration.pipelines).pipelines;
+  const tool = propose !== null && pipelines.length > 0;
+  return {
+    ...(orchestration.context ? { systemPrompt: { type: 'preset', preset: 'claude_code', append: orchestration.context } } : {}),
+    ...(orchestration.loadExplicitly ? { plugins: [{ type: 'local', path: orchestration.pluginPath }] } : {}),
+    ...(tool ? { mcpServers: { [PIPELINE_SERVER]: pipelineServer(pipelines, propose) } } : {}),
+    ...(tool ? { allowedTools: [...(params.allowedTools ?? []), RUN_PIPELINE_TOOL] } : {}),
+  };
+}
+
 export class ChatSession {
   private readonly input = new AsyncQueue<SDKUserMessage>();
   private readonly query: Query;
@@ -42,6 +62,7 @@ export class ChatSession {
     private readonly emit: ChatEmit,
     private readonly broker: PermissionBroker,
     private readonly log: (message: string) => void,
+    propose: ProposePipeline | null = null,
   ) {
     this.query = query({
       prompt: this.input,
@@ -63,18 +84,21 @@ export class ChatSession {
         extraArgs: { 'replay-user-messages': null },
         includeHookEvents: true,
         forwardSubagentText: true,
-        env: buildAgentEnv(process.env, params.env),
+        env: buildAgentEnv(process.env, { ...params.env, ...allowedPluginEnv(params.orchestration?.env ?? {}) }),
         stderr: (data) => this.log(`[${params.chatId}] ${data.trimEnd()}`),
+        ...orchestrationOptions(params, propose),
       },
     });
     void this.pump();
   }
 
-  send(params: MethodParams<'chat.send'>): void {
+  /** Sends a user message; `context` reaches Claude with it but is not shown as part of the message. */
+  send(params: MethodParams<'chat.send'>, context: string | null = null): void {
     const attachments = params.attachments ?? [];
     const content: ContentBlock[] = attachments.map(attachmentToBlock);
-    if (params.text.length > 0) {
-      content.push({ type: 'text', text: params.text });
+    const text = context ? `${context}\n\n${params.text}` : params.text;
+    if (text.length > 0) {
+      content.push({ type: 'text', text });
     }
     const uuid = randomUUID();
     this.emit(this.params.chatId, {
@@ -89,7 +113,7 @@ export class ChatSession {
     this.unconfirmed.push(uuid);
     this.input.push({
       type: 'user',
-      message: { role: 'user', content: attachments.length > 0 ? content : params.text },
+      message: { role: 'user', content: attachments.length > 0 ? content : text },
       parent_tool_use_id: null,
       priority: params.priority,
       uuid,

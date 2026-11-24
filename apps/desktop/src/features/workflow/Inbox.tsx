@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react';
 import { useNav } from '../../state/nav.ts';
 import { useApp } from '../../state/store.ts';
 import { inboxItems, useWorkflow } from './workflowStore.ts';
+import { useOrchestration } from '../orchestration/orchestrationStore.ts';
+import { projectOfChat } from '../orchestration/orchestrationLogic.ts';
 
 /** Items waiting for the user: pipeline approvals and failures, and permission requests in any open chat. */
 export function Inbox() {
@@ -10,6 +12,8 @@ export function Inbox() {
   const selectProject = useApp((state) => state.selectProject);
   const workflows = useWorkflow((state) => state.projects);
   const setView = useWorkflow((state) => state.setView);
+  const teamPlugin = useOrchestration((state) => state.projects);
+  const proposals = useOrchestration((state) => state.proposals);
   const [open, setOpen] = useState(false);
 
   const items = useMemo(() => {
@@ -21,8 +25,19 @@ export function Inbox() {
         const project = projects.find((candidate) => candidate.id === projectId);
         return { projectId, projectName: project?.name ?? projectId, storyId, text: storyId ? `${storyId}: the worker is asking for permission` : 'The main thread is asking for permission' };
       });
-    return [...permissions, ...pipeline];
-  }, [workflows, projects, chats]);
+    const name = (projectId: string): string => projects.find((candidate) => candidate.id === projectId)?.name ?? projectId;
+    const runs = Object.entries(teamPlugin).flatMap(([projectId, entry]) =>
+      Object.values(entry.runs)
+        .filter((run) => run.status === 'waiting')
+        .map((run) => ({ projectId, projectName: name(projectId), storyId: null, text: `${run.title}: waiting for you at ${run.waiting?.stageId ?? 'a step'}` })),
+    );
+    const proposed = Object.values(proposals)
+      .filter((entry) => entry.outcome === 'pending')
+      .map((entry) => projectOfChat(projects.map((project) => project.id), entry.chatId))
+      .filter((projectId): projectId is string => projectId !== null)
+      .map((projectId) => ({ projectId, projectName: name(projectId), storyId: null, text: 'Claude proposes a pipeline' }));
+    return [...permissions, ...runs, ...proposed, ...pipeline];
+  }, [workflows, projects, chats, teamPlugin, proposals]);
 
   const go = (projectId: string, storyId: string | null): void => {
     useNav.getState().go('projects');

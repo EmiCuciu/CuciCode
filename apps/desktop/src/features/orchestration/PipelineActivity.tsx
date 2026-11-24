@@ -1,0 +1,182 @@
+import { useMemo, useState } from 'react';
+import type { RunView, RunWaiting, StageStatus } from '@cucicode/protocol';
+import { Markdown } from '../chat/Markdown.tsx';
+import { isActive, runsOfChat } from './orchestrationLogic.ts';
+import { useOrchestration } from './orchestrationStore.ts';
+
+const STATUS_MARK: Record<StageStatus, { mark: string; tone: string }> = {
+  pending: { mark: '○', tone: 'text-muted' },
+  running: { mark: '◐', tone: 'text-accent' },
+  done: { mark: '●', tone: 'text-ok' },
+  skipped: { mark: '–', tone: 'text-muted' },
+  failed: { mark: '✕', tone: 'text-bad' },
+  waiting: { mark: '◆', tone: 'text-warn' },
+};
+const RUN_TONE: Record<RunView['status'], string> = { running: 'text-accent', waiting: 'text-warn', done: 'text-ok', failed: 'text-bad', stopped: 'text-muted' };
+const button = 'rounded px-3 py-1';
+
+function Waiting({ projectId, run, waiting }: { projectId: string; run: RunView; waiting: RunWaiting }) {
+  const answer = useOrchestration((state) => state.answer);
+  const [sent, setSent] = useState(false);
+  const [values, setValues] = useState<Record<string, string>>(() => (waiting.kind === 'ask' ? Object.fromEntries(waiting.fields.map((field) => [field.name, field.value])) : {}));
+  const send = (value: Parameters<typeof answer>[2]): void => {
+    if (sent) {
+      return;
+    }
+    setSent(true);
+    void answer(projectId, run.id, value);
+  };
+  return (
+    <fieldset disabled={sent} className="mt-2 rounded border border-warn/50 bg-raised p-2 disabled:opacity-60">
+      {waiting.kind === 'gate' && (
+        <>
+          <div className="mb-1 text-warn">Approve {waiting.stageId} before the run goes on?</div>
+          {waiting.report && <div className="max-h-80 overflow-y-auto rounded border border-line bg-bg p-2"><Markdown text={waiting.report} /></div>}
+          <div className="mt-2 flex gap-2">
+            <button type="button" className={`${button} bg-ok/20 text-ok hover:bg-ok/30`} onClick={() => send({ kind: 'gate', approve: true })}>Approve</button>
+            <button type="button" className={`${button} bg-bad/20 text-bad hover:bg-bad/30`} onClick={() => send({ kind: 'gate', approve: false })}>Stop the run</button>
+          </div>
+        </>
+      )}
+      {waiting.kind === 'confirm' && (
+        <>
+          <div className="mb-1 text-warn">{waiting.text}</div>
+          {waiting.report && <div className="max-h-60 overflow-y-auto rounded border border-line bg-bg p-2"><Markdown text={waiting.report} /></div>}
+          <div className="mt-2 flex gap-2">
+            <button type="button" className={`${button} bg-ok/20 text-ok hover:bg-ok/30`} onClick={() => send({ kind: 'confirm', yes: true })}>Yes</button>
+            <button type="button" className={`${button} bg-raised text-fg hover:bg-bg`} onClick={() => send({ kind: 'confirm', yes: false })}>{waiting.skippable ? 'No, skip this step' : 'No, stop the run'}</button>
+          </div>
+        </>
+      )}
+      {waiting.kind === 'ask' && (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            send({ kind: 'ask', values });
+          }}
+        >
+          <div className="mb-1 text-warn">{waiting.title}</div>
+          {waiting.fields.map((field) => (
+            <label key={field.name} className="mb-1 block">
+              {field.label}
+              {field.required && <span className="text-bad"> *</span>}
+              <input
+                required={field.required}
+                className="mt-0.5 w-full rounded border border-line bg-bg px-2 py-1 outline-none focus:border-accent"
+                value={values[field.name] ?? ''}
+                onChange={(event) => setValues((current) => ({ ...current, [field.name]: event.target.value }))}
+              />
+            </label>
+          ))}
+          <button type="submit" className={`${button} mt-1 bg-accent/20 text-accent hover:bg-accent/30`}>Continue</button>
+        </form>
+      )}
+      {waiting.kind === 'failed' && (
+        <>
+          <pre className="max-h-60 overflow-auto font-mono text-[12px] whitespace-pre-wrap text-bad">{waiting.text}</pre>
+          <div className="mt-2 flex gap-2">
+            <button type="button" className={`${button} bg-accent/20 text-accent hover:bg-accent/30`} onClick={() => send({ kind: 'failed', action: 'retry' })}>Retry the stage</button>
+            <button type="button" className={`${button} bg-raised text-fg hover:bg-bg`} onClick={() => send({ kind: 'failed', action: 'skip' })}>Skip it</button>
+            <button type="button" className={`${button} bg-bad/20 text-bad hover:bg-bad/30`} onClick={() => send({ kind: 'failed', action: 'stop' })}>Stop the run</button>
+          </div>
+        </>
+      )}
+    </fieldset>
+  );
+}
+
+function Stage({ stage }: { stage: RunView['stages'][number] }) {
+  const [open, setOpen] = useState(false);
+  const mark = STATUS_MARK[stage.status];
+  return (
+    <li>
+      <button type="button" className="flex w-full items-baseline gap-2 text-left" disabled={!stage.report} onClick={() => setOpen(!open)}>
+        <span className={`font-mono ${mark.tone}`} aria-label={stage.status}>{mark.mark}</span>
+        <span className={stage.status === 'skipped' ? 'text-muted' : ''}>{stage.id}</span>
+        {stage.items.length > 0 && (
+          <span className="font-mono text-[11px] text-muted">
+            {stage.items.map((item) => `${STATUS_MARK[item.status].mark} ${item.key}`).join('  ')}
+          </span>
+        )}
+        {stage.note && <span className="truncate text-[11px] text-muted">{stage.note.split('\n')[0]}</span>}
+        {stage.report && <span className="ml-auto font-mono text-[11px] text-muted">{open ? 'hide report' : 'report'}</span>}
+      </button>
+      {open && stage.report && <div className="mt-1 ml-5 max-h-80 overflow-y-auto rounded border border-line bg-bg p-2"><Markdown text={stage.report} /></div>}
+    </li>
+  );
+}
+
+/** A pipeline run as a live block in the conversation, like a subagent's thread in the terminal. */
+function RunBlock({ projectId, run }: { projectId: string; run: RunView }) {
+  const stop = useOrchestration((state) => state.stop);
+  const dismiss = useOrchestration((state) => state.dismiss);
+  return (
+    <div className="rounded border border-accent/40 bg-panel p-3">
+      <div className="flex items-center gap-2">
+        <span className="font-mono text-[11px] tracking-wide text-accent uppercase">pipeline</span>
+        <span className="font-semibold">{run.title}</span>
+        {run.branch && <span className="font-mono text-[11px] text-muted">{run.branch}</span>}
+        <span className={`font-mono text-[11px] ${RUN_TONE[run.status]}`}>{run.status}</span>
+        <span className="flex-1" />
+        {isActive(run) ? (
+          <button type="button" className="text-[12px] text-muted hover:text-bad" onClick={() => void stop(projectId, run.id)}>stop</button>
+        ) : (
+          <button type="button" className="text-[12px] text-muted hover:text-fg" onClick={() => void dismiss(projectId, run.id)}>remove</button>
+        )}
+      </div>
+      <ol className="mt-2 flex flex-col gap-0.5">
+        {run.stages.map((stage) => (
+          <Stage key={stage.id} stage={stage} />
+        ))}
+      </ol>
+      {run.waiting && <Waiting key={`${run.waiting.kind}:${run.waiting.stageId}`} projectId={projectId} run={run} waiting={run.waiting} />}
+      {run.error && <div className="mt-2 text-bad">{run.error}</div>}
+    </div>
+  );
+}
+
+function Proposals({ projectId, chatId }: { projectId: string; chatId: string }) {
+  const proposals = useOrchestration((state) => state.proposals);
+  const overview = useOrchestration((state) => state.projects[projectId]?.overview ?? null);
+  const openForm = useOrchestration((state) => state.openForm);
+  const respond = useOrchestration((state) => state.respondProposal);
+  const open = Object.values(proposals).filter((entry) => entry.chatId === chatId && entry.outcome === 'pending');
+  return (
+    <>
+      {open.map(({ proposal }) => {
+        const title = overview?.catalog.pipelines.find((pipeline) => pipeline.name === proposal.pipeline)?.title ?? proposal.pipeline;
+        return (
+          <div key={proposal.proposalId} className="rounded border border-accent/60 bg-raised p-3">
+            <span className="font-mono text-[11px] tracking-wide text-accent uppercase">pipeline proposed</span>
+            <div className="mt-1">Claude proposes to run <span className="font-semibold">{title}</span>.</div>
+            <pre className="mt-1 max-h-40 overflow-auto font-mono text-[12px] whitespace-pre-wrap text-muted">{JSON.stringify(proposal.inputs, null, 2)}</pre>
+            <div className="mt-2 flex gap-2">
+              <button
+                type="button"
+                className={`${button} bg-ok/20 text-ok hover:bg-ok/30`}
+                onClick={() => openForm(projectId, { kind: 'pipeline', pipeline: proposal.pipeline, repo: proposal.repo, proposalId: proposal.proposalId, given: proposal.inputs })}
+              >
+                Review and start
+              </button>
+              <button type="button" className={`${button} bg-bad/20 text-bad hover:bg-bad/30`} onClick={() => void respond(proposal.proposalId, false)}>Decline</button>
+            </div>
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
+/** The pipeline runs and proposals that belong to one chat. */
+export function PipelineActivity({ projectId, chatId }: { projectId: string; chatId: string }) {
+  const runsById = useOrchestration((state) => state.projects[projectId]?.runs);
+  const runs = useMemo(() => runsOfChat(runsById ?? {}, chatId), [runsById, chatId]);
+  return (
+    <>
+      {runs.map((run) => (
+        <RunBlock key={run.id} projectId={projectId} run={run} />
+      ))}
+      <Proposals projectId={projectId} chatId={chatId} />
+    </>
+  );
+}

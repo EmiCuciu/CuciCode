@@ -4,8 +4,10 @@ import {
   requestEnvelopeSchema,
   type Method,
   type MethodParams,
+  type TimelineEvent,
 } from '@cucicode/protocol';
 import { ChatSession } from './chat.ts';
+import { Orchestrator } from './orchestration/orchestrator.ts';
 import { PermissionBroker } from './permissions.ts';
 import {
   deleteProjectSession,
@@ -21,23 +23,42 @@ type Handlers = { [M in Method]: (params: MethodParams<M>) => unknown | Promise<
 export class Dispatcher {
   private readonly chats = new Map<string, ChatSession>();
   private readonly broker: PermissionBroker;
+  private readonly orchestrator: Orchestrator;
+  private readonly pendingContext = new Map<string, string[]>();
   private readonly handlers: Handlers;
 
   constructor(private readonly emit: Emit) {
-    this.broker = new PermissionBroker((chatId, event) => emit({ type: 'event', chatId, event }));
+    const chatEmit = (chatId: string, event: TimelineEvent): void => emit({ type: 'event', chatId, event });
+    const log = (message: string): void => emit({ type: 'log', level: 'debug', message });
+    this.broker = new PermissionBroker(chatEmit);
+    this.orchestrator = new Orchestrator({
+      emit: chatEmit,
+      log,
+      cancelApprovals: (owner) => this.broker.cancelOwner(owner, 'The pipeline run ended'),
+      canUseTool: (chatId, label, owner) => {
+        const ask = this.broker.canUseToolFor(chatId, owner);
+        return (toolName, input, options) => ask(toolName, input, { ...options, title: `${label}: ${options.title ?? toolName}` });
+      },
+      addChatContext: (chatId, text) => this.pendingContext.set(chatId, [...(this.pendingContext.get(chatId) ?? []), text]),
+    });
     this.handlers = {
       ping: () => 'pong',
       'chat.open': (params) => {
         this.chats.get(params.chatId)?.close();
-        const session = new ChatSession(
-          params,
-          (chatId, event) => emit({ type: 'event', chatId, event }),
-          this.broker,
-          (message) => emit({ type: 'log', level: 'debug', message }),
-        );
+        const orchestration = params.lean ? undefined : params.orchestration;
+        const propose = orchestration
+          ? (name: string, inputs: Record<string, string | boolean>, repo: string | null) => this.orchestrator.propose(params.chatId, params.cwd, orchestration, name, inputs, repo)
+          : null;
+        const session = new ChatSession(params, chatEmit, this.broker, log, propose);
         this.chats.set(params.chatId, session);
       },
-      'chat.send': (params) => this.chat(params.chatId).send(params),
+      'chat.send': (params) => {
+        const context = params.text.trimStart().startsWith('/') ? undefined : this.pendingContext.get(params.chatId);
+        if (context) {
+          this.pendingContext.delete(params.chatId);
+        }
+        this.chat(params.chatId).send(params, context ? context.join('\n\n') : null);
+      },
       'chat.interrupt': (params) => this.chat(params.chatId).interrupt(),
       'chat.setModel': (params) => this.chat(params.chatId).setModel(params.model),
       'chat.setPermissionMode': (params) => this.chat(params.chatId).setPermissionMode(params.mode),
@@ -47,6 +68,7 @@ export class Dispatcher {
       'chat.close': (params) => {
         this.chats.get(params.chatId)?.close();
         this.chats.delete(params.chatId);
+        this.orchestrator.cancelChat(params.chatId);
       },
       'permission.respond': (params) => this.broker.respond(params),
       'sessions.list': listProjectSessions,
@@ -54,6 +76,14 @@ export class Dispatcher {
       'sessions.rename': renameProjectSession,
       'sessions.delete': deleteProjectSession,
       'sessions.fork': forkProjectSession,
+      'orchestration.catalog': (params) => this.orchestrator.catalog(params.orchestration),
+      'orchestration.script': (params) => this.orchestrator.script(params),
+      'pipeline.list': (params) => this.orchestrator.list(params.projectPath, params.orchestration),
+      'pipeline.start': (params) => this.orchestrator.start(params),
+      'pipeline.answer': (params) => this.orchestrator.answer(params),
+      'pipeline.stop': (params) => this.orchestrator.stop(params),
+      'pipeline.dismiss': (params) => this.orchestrator.dismiss(params),
+      'pipeline.proposalRespond': (params) => this.orchestrator.respondProposal(params),
     };
   }
 

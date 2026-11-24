@@ -16,16 +16,20 @@ import { useActivity } from './features/activity/activityStore.ts';
 import { UpdateBanner } from './features/updates/UpdateBanner.tsx';
 import { useUpdates } from './features/updates/updateStore.ts';
 import { WorkflowSettings } from './features/workflow/WorkflowSettings.tsx';
+import { CommandForm } from './features/orchestration/CommandForm.tsx';
+import { useOrchestration } from './features/orchestration/orchestrationStore.ts';
+import { TeamPluginSettings } from './features/orchestration/TeamPluginSettings.tsx';
 import { useWorkflow } from './features/workflow/workflowStore.ts';
 import { useNav } from './state/nav.ts';
 import { selectChat, useApp } from './state/store.ts';
 
 type Theme = 'dark' | 'light';
 const THEME_KEY = 'cucicode.theme';
-const SETTINGS_TABS = ['claude', 'workflow', 'app'] as const;
+const SETTINGS_TABS = ['claude', 'team', 'workflow', 'app'] as const;
 type SettingsTab = (typeof SETTINGS_TABS)[number];
 const SETTINGS_TAB_LABEL: Record<SettingsTab, string> = {
   claude: 'Claude Code settings',
+  team: 'Team plugin',
   workflow: 'Workflow (CuciCode)',
   app: 'CuciCode app',
 };
@@ -47,10 +51,12 @@ export function App() {
   const desktop = inDesktopShell();
   const [settingsTab, setSettingsTab] = useState<SettingsTab>(import.meta.env.VITE_START_SETTINGS_TAB === 'workflow' ? 'workflow' : 'claude');
   const workflowError = useWorkflow((state) => state.error);
+  const orchestrationError = useOrchestration((state) => state.error);
 
   useEffect(() => {
     if (desktop && activeId) {
       void useWorkflow.getState().load(activeId);
+      void useOrchestration.getState().load(activeId);
     }
   }, [desktop, activeId]);
 
@@ -84,6 +90,14 @@ export function App() {
         <div className="flex items-center gap-3 bg-bad/15 px-3 py-1 text-bad">
           <span className="min-w-0 flex-1 truncate">{workflowError}</span>
           <button type="button" onClick={() => useWorkflow.getState().dismissError()}>
+            dismiss
+          </button>
+        </div>
+      )}
+      {orchestrationError && (
+        <div className="flex items-center gap-3 bg-bad/15 px-3 py-1 text-bad">
+          <span className="min-w-0 flex-1 truncate">{orchestrationError}</span>
+          <button type="button" onClick={() => useOrchestration.getState().dismissError()}>
             dismiss
           </button>
         </div>
@@ -123,11 +137,13 @@ export function App() {
               ))}
             </div>
             <div className="flex min-h-0 flex-1">{settingsTab === 'claude' && <SettingsView project={project} />}
+              {settingsTab === 'team' && <TeamPluginSettings project={project} />}
               {settingsTab === 'workflow' && <WorkflowSettings project={project} />}
               {settingsTab === 'app' && <AppSettingsView />}</div>
           </div>
         )}
         {section === 'toolkit' && <ToolkitView />}
+        <CommandForm />
         {section === 'usage' && <UsageView />}
         {section === 'concepts' && <ConceptsView />}
         {section === 'activity' && <ActivityView />}

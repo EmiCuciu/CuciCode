@@ -4,6 +4,7 @@ import type { MethodParams, TimelineEvent } from '@cucicode/protocol';
 
 interface Pending {
   chatId: string;
+  owner: string;
   input: Record<string, unknown>;
   suggestions: PermissionUpdate[] | undefined;
   resolve: (result: PermissionResult) => void;
@@ -16,12 +17,13 @@ export class PermissionBroker {
 
   constructor(private readonly emit: ChatEmit) {}
 
-  canUseToolFor(chatId: string): CanUseTool {
+  /** Asks in `chatId`'s timeline; `owner` is what cancels the request when it ends (the chat, or a pipeline run). */
+  canUseToolFor(chatId: string, owner: string = chatId): CanUseTool {
     return (toolName, input, options) =>
       new Promise<PermissionResult>((resolve) => {
         const requestId = randomUUID();
         const suggestions = options.suggestions;
-        this.pending.set(requestId, { chatId, input, suggestions, resolve });
+        this.pending.set(requestId, { chatId, owner, input, suggestions, resolve });
         options.signal.addEventListener(
           'abort',
           () => {
@@ -68,10 +70,16 @@ export class PermissionBroker {
   }
 
   cancelChat(chatId: string): void {
+    this.cancelOwner(chatId, 'Chat closed');
+  }
+
+  /** Denies every open request of an owner and marks its cards as cancelled. */
+  cancelOwner(owner: string, message = 'Cancelled'): void {
     for (const [requestId, entry] of this.pending) {
-      if (entry.chatId === chatId) {
+      if (entry.owner === owner) {
         this.pending.delete(requestId);
-        entry.resolve({ behavior: 'deny', message: 'Chat closed' });
+        entry.resolve({ behavior: 'deny', message });
+        this.emitResolved(entry.chatId, requestId, 'cancelled');
       }
     }
   }

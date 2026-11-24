@@ -134,6 +134,17 @@ pub fn system_roots(project: Option<PathBuf>) -> AppResult<edit::Roots> {
     Ok(edit::Roots { config: settings.config_dir, managed: settings.managed_dir, project })
 }
 
+/// The installed plugins Claude Code enables for a project (or for the user when no project is given).
+pub fn enabled_plugins(project: Option<&Path>) -> AppResult<Vec<model::PluginInfo>> {
+    let settings = SettingsLocations::system()?;
+    let sources = load_sources(&settings, project)?;
+    let enabled: HashMap<String, bool> = resolve(&sources)
+        .into_iter()
+        .filter_map(|setting| Some((setting.key.strip_prefix("enabledPlugins.")?.to_owned(), setting.value.as_bool()?)))
+        .collect();
+    Ok(plugins::installed(&settings.config_dir.join("plugins"), project, &enabled)?.into_iter().filter(|plugin| plugin.enabled).collect())
+}
+
 /// Lists everything Claude Code can load for a project (or globally when no project is given).
 pub fn scan(project: Option<&Path>) -> AppResult<ToolkitScan> {
     let locations = Locations { settings: SettingsLocations::system()?, user_state: claude_user_state_file()? };

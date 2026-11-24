@@ -12,6 +12,8 @@ import { Composer } from './Composer.tsx';
 import { Markdown } from './Markdown.tsx';
 import { ChatIdContext, Rows } from './EventRow.tsx';
 import { FilterChips } from './FilterChips.tsx';
+import { PipelineActivity } from '../orchestration/PipelineActivity.tsx';
+import { PluginBar } from '../orchestration/PluginBar.tsx';
 
 const NO_HIDDEN: EventCategory[] = [];
 const MAIN: CenterView = { kind: 'main' };
@@ -71,6 +73,7 @@ function Conversation({ projectId, chatId }: { projectId: string; chatId: string
 
   return (
     <>
+      {chatId === projectId && <PluginBar projectId={projectId} />}
       <FilterChips projectId={projectId} hidden={hidden} />
       <div className="flex-1 overflow-y-auto px-4 py-3">
         <div className="mx-auto flex max-w-4xl flex-col gap-2">
@@ -84,6 +87,7 @@ function Conversation({ projectId, chatId }: { projectId: string; chatId: string
               <Rows timeline={timeline} parentToolUseId={null} hidden={hidden} />
             </MessageTimeContext.Provider>
           </ChatIdContext.Provider>
+          <PipelineActivity projectId={projectId} chatId={chatId} />
           {timeline.draft && !hidden.has('thinking') && timeline.draft.thinking && (
             <div className="border-l-2 border-line pl-3 text-muted whitespace-pre-wrap">{timeline.draft.thinking}</div>
           )}

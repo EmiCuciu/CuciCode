@@ -8,7 +8,7 @@ pub struct Document {
     pub error: Option<String>,
 }
 
-fn yaml_to_json(yaml: &Yaml) -> Value {
+pub fn yaml_to_json(yaml: &Yaml) -> Value {
     match yaml {
         Yaml::Real(text) => text
             .parse::<f64>()
