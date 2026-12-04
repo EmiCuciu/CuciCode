@@ -27,6 +27,10 @@ export interface WorkflowConfig {
   budget: {
     /** Most turns one worker task may take; 0 means no limit. */
     maxTurnsPerTask: number;
+    /** Most tool calls the main session may make in one turn; 0 means no limit. */
+    toolCallsPerTurn: number;
+    /** What happens to a tool call over that limit: ask the user, or refuse it. */
+    overToolLimit: OverToolLimit;
     /** Usage percentage of the 5-hour window at which CuciCode warns. */
     warnAtPercent: number;
     downgrade: { enabled: boolean; atPercent: number; model: string };
@@ -34,6 +38,10 @@ export interface WorkflowConfig {
   codeRules: { enforce: { secrets: boolean; envValues: boolean; envIgnored: boolean } };
   workers: { permissionMode: WorkerPermissionMode; allowedTools: string[] };
 }
+
+export const OVER_TOOL_LIMIT_ACTIONS = ['ask', 'block'] as const;
+export type OverToolLimit = (typeof OVER_TOOL_LIMIT_ACTIONS)[number];
+export const MAX_TOOL_CALLS_PER_TURN = 500;
 
 export const WORKER_PERMISSION_MODES = ['acceptEdits', 'auto', 'dontAsk', 'bypassPermissions', 'default'] as const;
 export type WorkerPermissionMode = (typeof WORKER_PERMISSION_MODES)[number];
@@ -76,7 +84,7 @@ export function defaultConfig(): WorkflowConfig {
     git: { pushMode: 'local', mergeMode: 'approval', requireCi: false, maxParallelWorktrees: 2, protectedPaths: [...DEFAULT_PROTECTED_PATHS], protectedBranches: [...DEFAULT_PROTECTED_BRANCHES], branchGuard: 'block' },
     checks: { commands: [] },
     stories: { target: 'folder', folder: 'Stories' },
-    budget: { maxTurnsPerTask: 0, warnAtPercent: 80, downgrade: { enabled: false, atPercent: 90, model: 'haiku' } },
+    budget: { maxTurnsPerTask: 0, toolCallsPerTurn: 0, overToolLimit: 'ask', warnAtPercent: 80, downgrade: { enabled: false, atPercent: 90, model: 'haiku' } },
     codeRules: { enforce: { secrets: true, envValues: true, envIgnored: true } },
     workers: { permissionMode: 'acceptEdits', allowedTools: [] },
   };
@@ -150,6 +158,8 @@ function applyLayer(base: WorkflowConfig, layer: Dict | undefined): WorkflowConf
     stories: { target: 'folder', folder: text(stories?.folder, base.stories.folder) || 'Stories' },
     budget: {
       maxTurnsPerTask: int(budget?.maxTurnsPerTask, base.budget.maxTurnsPerTask, 0, 1000),
+      toolCallsPerTurn: int(budget?.toolCallsPerTurn, base.budget.toolCallsPerTurn, 0, MAX_TOOL_CALLS_PER_TURN),
+      overToolLimit: oneOf(budget?.overToolLimit, OVER_TOOL_LIMIT_ACTIONS, base.budget.overToolLimit),
       warnAtPercent: int(budget?.warnAtPercent, base.budget.warnAtPercent, 1, 100),
       downgrade: {
         enabled: bool(downgrade?.enabled, base.budget.downgrade.enabled),

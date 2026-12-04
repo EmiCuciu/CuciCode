@@ -367,7 +367,7 @@ describe('budget guardrails', () => {
     expect(workerRoute(plain, 99)).toEqual({ model: undefined, effort: undefined, maxTurns: undefined, downgraded: false });
     const guarded = config((value) => {
       value.routing.mode = 'predefined';
-      value.budget = { maxTurnsPerTask: 40, warnAtPercent: 80, downgrade: { enabled: true, atPercent: 90, model: 'haiku' } };
+      value.budget = { maxTurnsPerTask: 40, toolCallsPerTurn: 0, overToolLimit: 'ask', warnAtPercent: 80, downgrade: { enabled: true, atPercent: 90, model: 'haiku' } };
     });
     expect(workerRoute(guarded, 50)).toEqual({ model: 'sonnet', effort: undefined, maxTurns: 40, downgraded: false });
     expect(workerRoute(guarded, 90)).toEqual({ model: 'haiku', effort: undefined, maxTurns: 40, downgraded: true });
@@ -375,8 +375,9 @@ describe('budget guardrails', () => {
   });
 
   it('reads budget settings from a settings file and clamps bad values', () => {
-    const resolved = resolveConfig({ budget: { maxTurnsPerTask: -5, warnAtPercent: 250, downgrade: { enabled: true, model: '' } } }, null);
-    expect(resolved.budget).toEqual({ maxTurnsPerTask: 0, warnAtPercent: 100, downgrade: { enabled: true, atPercent: 90, model: 'haiku' } });
+    const resolved = resolveConfig({ budget: { maxTurnsPerTask: -5, toolCallsPerTurn: 9999, overToolLimit: 'maybe', warnAtPercent: 250, downgrade: { enabled: true, model: '' } } }, null);
+    expect(resolved.budget).toEqual({ maxTurnsPerTask: 0, toolCallsPerTurn: 500, overToolLimit: 'ask', warnAtPercent: 100, downgrade: { enabled: true, atPercent: 90, model: 'haiku' } });
+    expect(resolveConfig({ budget: { toolCallsPerTurn: 30 } }, { budget: { overToolLimit: 'block' } }).budget).toMatchObject({ toolCallsPerTurn: 30, overToolLimit: 'block' });
   });
 });
 

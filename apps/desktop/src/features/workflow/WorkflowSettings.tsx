@@ -5,7 +5,7 @@ import { setFrontmatterField } from '../toolkit/frontmatterEdit.ts';
 import { CodeRulesCard } from './CodeRulesCard.tsx';
 import { effectiveDefault } from '../defaults/effectiveDefaults.ts';
 import { useResolvedSettings } from '../defaults/useDefaults.ts';
-import { APPROVAL_STAGES, defaultConfig, ROLE_INFO, ROLES, sourceOf, WORKER_PERMISSION_MODES, type ApprovalStage, type Role, type WorkerPermissionMode, type WorkflowConfig } from './config.ts';
+import { APPROVAL_STAGES, defaultConfig, MAX_TOOL_CALLS_PER_TURN, ROLE_INFO, ROLES, sourceOf, WORKER_PERMISSION_MODES, type ApprovalStage, type OverToolLimit, type Role, type WorkerPermissionMode, type WorkflowConfig } from './config.ts';
 import { useWorkflow } from './workflowStore.ts';
 
 const PLUGIN_ID = 'cucicode@cucicode';
@@ -501,7 +501,17 @@ export function WorkflowSettings({ project }: { project: Project | null }) {
           <span>Warn when the 5-hour window reaches (%)</span>
           <input type="number" min={1} max={100} className={`${input} w-20`} value={config.budget.warnAtPercent} onChange={(event) => save('budget', { ...config.budget, warnAtPercent: Number(event.target.value) })} />
           <Source value={from('budget', 'warnAtPercent')} of={`${DEF.budget.warnAtPercent}%`} />
+          <span>Most tool calls the main chat may make in one turn (0 = no limit)</span>
+          <input type="number" min={0} max={MAX_TOOL_CALLS_PER_TURN} aria-label="Most tool calls per turn" className={`${input} w-20`} value={config.budget.toolCallsPerTurn} onChange={(event) => save('budget', { ...config.budget, toolCallsPerTurn: Number(event.target.value) })} />
+          <Source value={from('budget', 'toolCallsPerTurn')} of={`${DEF.budget.toolCallsPerTurn} (no limit)`} />
+          <span>Past that limit</span>
+          <select aria-label="Past the tool call limit" className={input} value={config.budget.overToolLimit} onChange={(event) => save('budget', { ...config.budget, overToolLimit: event.target.value as OverToolLimit })}>
+            <option value="ask">ask me before each extra call</option>
+            <option value="block">refuse it; Claude answers with what it has</option>
+          </select>
+          <Source value={from('budget', 'overToolLimit')} of={DEF.budget.overToolLimit} />
         </div>
+        <p className="mt-1 text-[11px] text-muted">The tool call limit is checked by the CuciCode plugin's hook in every Claude Code session of this project; subagents are not counted.</p>
         <label className="mt-3 flex flex-wrap items-center gap-2">
           <input type="checkbox" checked={config.budget.downgrade.enabled} onChange={(event) => save('budget', { ...config.budget, downgrade: { ...config.budget.downgrade, enabled: event.target.checked } })} />
           Near the limit, start workers on a cheaper model: at
