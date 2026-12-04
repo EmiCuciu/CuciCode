@@ -47,7 +47,7 @@ where
         .map_err(|error| AppError::Invalid(format!("background task failed: {error}")))?
 }
 
-const PROJECT_PIPELINE_METHODS: [&str; 6] = ["pipeline.list", "pipeline.start", "pipeline.answer", "pipeline.stop", "pipeline.dismiss", "pipeline.proposalRespond"];
+const PROJECT_PIPELINE_METHODS: [&str; 7] = ["pipeline.list", "pipeline.start", "pipeline.answer", "pipeline.stop", "pipeline.dismiss", "pipeline.proposalRespond", "pipeline.resume"];
 
 async fn orchestration_context(project: PathBuf) -> AppResult<Option<orchestration::SidecarContext>> {
     blocking(move || orchestration::sidecar_context(&project)).await
@@ -150,6 +150,12 @@ async fn orchestration_choose_folder(app: AppHandle) -> AppResult<bool> {
         Ok(true)
     })
     .await
+}
+
+/// The branch and uncommitted mark of each repo the project works in.
+#[tauri::command]
+async fn orchestration_repo_status(project_path: PathBuf) -> AppResult<Vec<orchestration::RepoStatus>> {
+    blocking(move || Ok(orchestration::repo_status(&project_path))).await
 }
 
 /// Keeps or removes one of the project's folders from the repos its pipelines and sessions work in.
@@ -707,6 +713,7 @@ pub fn run() {
             orchestration_choose_folder,
             orchestration_clear_folder,
             orchestration_set_repo,
+            orchestration_repo_status,
             orchestration_add_repo,
             orchestration_json_script,
             orchestration_run_command,

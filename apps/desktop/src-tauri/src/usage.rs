@@ -67,7 +67,7 @@ impl LiveSource {
 pub fn access_token(credentials: &Value, now_ms: u64) -> Option<String> {
     let login = credentials.get("claudeAiOauth")?;
     let token = login.get("accessToken")?.as_str()?;
-    let still_valid = login.get("expiresAt").and_then(Value::as_u64).map_or(true, |expires_at| expires_at > now_ms);
+    let still_valid = login.get("expiresAt").and_then(Value::as_u64).is_none_or(|expires_at| expires_at > now_ms);
     (still_valid && !token.is_empty()).then(|| token.to_owned())
 }
 

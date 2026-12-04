@@ -14,14 +14,21 @@ import { ChatIdContext, Rows } from './EventRow.tsx';
 import { FilterChips } from './FilterChips.tsx';
 import { PipelineActivity } from '../orchestration/PipelineActivity.tsx';
 import { PluginBar } from '../orchestration/PluginBar.tsx';
+import { useOrchestration } from '../orchestration/orchestrationStore.ts';
+import { isRunChat, runChatTabs } from '../orchestration/orchestrationLogic.ts';
+import type { RunView } from '@cucicode/protocol';
 
 const NO_HIDDEN: EventCategory[] = [];
 const MAIN: CenterView = { kind: 'main' };
+const NO_RUNS: Record<string, RunView> = {};
 
 function ViewTabs({ projectId, view }: { projectId: string; view: CenterView }) {
   const run = useWorkflow((state) => state.projects[projectId]?.run ?? null);
   const worktrees = useWorkflow((state) => state.projects[projectId]?.worktrees);
   const setView = useWorkflow((state) => state.setView);
+  const runsById = useOrchestration((state) => state.projects[projectId]?.runs ?? NO_RUNS);
+  const openRunChat = useOrchestration((state) => state.openRunChat);
+  const runTabs = useMemo(() => runChatTabs(Object.values(runsById), view.kind === 'chat' ? view.chatId : null), [runsById, view]);
   const storyIds = useMemo(() => {
     const ids = new Set((worktrees ?? []).map((worktree) => worktree.storyId));
     for (const story of Object.values(run?.stories ?? {})) {
@@ -31,7 +38,7 @@ function ViewTabs({ projectId, view }: { projectId: string; view: CenterView }) 
     }
     return [...ids].sort();
   }, [run, worktrees]);
-  if (storyIds.length === 0) {
+  if (storyIds.length === 0 && runTabs.length === 0) {
     return null;
   }
   const tab = (active: boolean): string => `rounded px-2 py-1 font-mono text-[12px] ${active ? 'bg-raised text-fg' : 'text-muted hover:text-fg'}`;
@@ -50,8 +57,30 @@ function ViewTabs({ projectId, view }: { projectId: string; view: CenterView }) 
           </button>
         </span>
       ))}
+      {runTabs.map((run) => (
+        <button key={run.chatId} type="button" className={tab(view.kind === 'chat' && view.chatId === run.chatId)} title="This pipeline's own chat" onClick={() => openRunChat(projectId, run)}>
+          {run.chatTitle || run.title}
+        </button>
+      ))}
     </div>
   );
+}
+
+function emptyText(projectId: string, chatId: string): string {
+  if (chatId === projectId) {
+    return 'Start a conversation, or pick a session on the right to continue it.';
+  }
+  if (isRunChat(chatId)) {
+    return "This pipeline's progress shows here. Ask about it below; the agent sees only this run.";
+  }
+  return 'This worker has not started in this app session. Its work is in the diff tab.';
+}
+
+function centerChatId(projectId: string, view: CenterView): string {
+  if (view.kind === 'worker') {
+    return workerChatId(projectId, view.storyId);
+  }
+  return view.kind === 'chat' ? view.chatId : projectId;
 }
 
 function Conversation({ projectId, chatId }: { projectId: string; chatId: string }) {
@@ -79,7 +108,7 @@ function Conversation({ projectId, chatId }: { projectId: string; chatId: string
         <div className="mx-auto flex max-w-4xl flex-col gap-2">
           {timeline.events.length === 0 && timeline.draft === null && (
             <div className="mt-16 text-center text-muted">
-              {chatId === projectId ? 'Start a conversation, or pick a session on the right to continue it.' : 'This worker has not started in this app session. Its work is in the diff tab.'}
+              {emptyText(projectId, chatId)}
             </div>
           )}
           <ChatIdContext.Provider value={chatId}>
@@ -115,7 +144,7 @@ export function ChatView({ projectId }: { projectId: string }) {
       {view.kind === 'diff' ? (
         <StoryDiffView projectId={projectId} storyId={view.storyId} />
       ) : (
-        <Conversation key={view.kind === 'worker' ? view.storyId : 'main'} projectId={projectId} chatId={view.kind === 'worker' ? workerChatId(projectId, view.storyId) : projectId} />
+        <Conversation key={centerChatId(projectId, view)} projectId={projectId} chatId={centerChatId(projectId, view)} />
       )}
       {terminalOpen && cwd && <TerminalPane key={projectId} projectId={projectId} cwd={cwd} />}
     </section>

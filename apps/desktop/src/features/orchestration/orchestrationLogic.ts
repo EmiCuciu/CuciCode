@@ -1,5 +1,5 @@
-import type { PipelineInput, PipelineSummary, RunView } from '@cucicode/protocol';
-import type { ArgValues, CommandArg, OrchestrationOverview, PickGroup, PluginCommand, PluginSetting, RepoState, SettingOption } from './types.ts';
+import type { PipelineInput, PipelineSummary, ReviewDraft, RunView, StageView } from '@cucicode/protocol';
+import type { ArgValues, BranchPr, CommandArg, OrchestrationOverview, PickGroup, PluginCommand, PluginSetting, RepoState, SettingOption, TasksSource, TrackerTask } from './types.ts';
 
 /** A field of a command or pipeline form, whichever declared it. */
 export interface FormField {
@@ -149,4 +149,166 @@ export function projectOfChat(projectIds: string[], chatId: string): string | nu
 export function orderedCommands(commands: PluginCommand[]): PluginCommand[] {
   const rank: Record<PluginCommand['kind'], number> = { pipeline: 0, agent: 1, skill: 2, script: 3 };
   return [...commands].sort((left, right) => rank[left.kind] - rank[right.kind]);
+}
+
+/** A path as a lookup key: the same folder written with either slash or case matches. */
+export function pathKey(path: string): string {
+  return path.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+}
+
+const num = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) ? value : 0);
+
+/** The `prs` script's answer, keyed by repo path. */
+export function parseBranchPrs(data: Record<string, unknown> | null): Record<string, BranchPr | null> {
+  const repos = Array.isArray(data?.repos) ? data.repos : [];
+  const entries = repos.flatMap((raw: unknown) => {
+    const record = (raw ?? {}) as Record<string, unknown>;
+    const repo = str(record.repo);
+    if (!repo) {
+      return [];
+    }
+    const pr = record.pr && typeof record.pr === 'object' ? (record.pr as Record<string, unknown>) : null;
+    const id = pr ? String(pr.id ?? '') : '';
+    const value: BranchPr | null = pr && id ? { id, title: str(pr.title), url: str(pr.url), destination: str(pr.destination), approvals: num(pr.approvals), others: num(pr.others) } : null;
+    return [[pathKey(repo), value] as const];
+  });
+  return Object.fromEntries(entries);
+}
+
+/** The `tasks` script's answer; entries without an id are skipped. */
+export function parseTasks(data: Record<string, unknown> | null): TrackerTask[] {
+  const raw = Array.isArray(data?.tasks) ? data.tasks : [];
+  return raw.flatMap((item: unknown) => {
+    const record = (item ?? {}) as Record<string, unknown>;
+    const id = str(record.id);
+    if (!id) {
+      return [];
+    }
+    const fill = record.fill && typeof record.fill === 'object' ? (record.fill as Record<string, unknown>) : {};
+    return [
+      {
+        id,
+        title: str(record.title) || id,
+        kind: str(record.kind),
+        state: str(record.state),
+        stateType: str(record.stateType),
+        assignee: str(record.assignee),
+        mine: record.mine === true,
+        priority: num(record.priority),
+        labels: Array.isArray(record.labels) ? record.labels.map(String) : [],
+        url: str(record.url),
+        fill: Object.fromEntries(Object.entries(fill).map(([key, text]) => [key, String(text ?? '')])),
+      },
+    ];
+  });
+}
+
+/** Urgent first (priority 1 is the most urgent, 0 means none), then by id. */
+export function sortTasks(tasks: TrackerTask[]): TrackerTask[] {
+  const rank = (task: TrackerTask): number => (task.priority > 0 ? task.priority : Number.MAX_SAFE_INTEGER);
+  return [...tasks].sort((left, right) => rank(left) - rank(right) || left.id.localeCompare(right.id, undefined, { numeric: true }));
+}
+
+export function filterTasks(tasks: TrackerTask[], mineOnly: boolean, search: string): TrackerTask[] {
+  const needle = search.trim().toLowerCase();
+  return tasks.filter((task) => (!mineOnly || task.mine) && (!needle || `${task.id} ${task.title} ${task.state} ${task.assignee} ${task.labels.join(' ')}`.toLowerCase().includes(needle)));
+}
+
+/** The pipeline a task runs by default (first one whose kind matches, else one without a kind) and the others to switch to. */
+export function pipelinesForTask(source: TasksSource, task: TrackerTask): { pipeline: string; alternatives: string[] } | null {
+  const chosen = source.pipelines.find((entry) => entry.kind !== null && entry.kind === task.kind) ?? source.pipelines.find((entry) => entry.kind === null) ?? source.pipelines[0];
+  if (!chosen) {
+    return null;
+  }
+  return { pipeline: chosen.pipeline, alternatives: [...new Set(source.pipelines.map((entry) => entry.pipeline))] };
+}
+
+/** The values a task's Run fills into the pipeline's start form. */
+export function taskInputs(source: TasksSource, task: TrackerTask): ArgValues {
+  return { ...task.fill, [source.input]: task.id };
+}
+
+/** The pipeline history order: running and waiting runs first, then the rest, newest first. */
+export function historyOrder(runs: RunView[]): RunView[] {
+  return [...runs].sort((left, right) => Number(isActive(right)) - Number(isActive(left)) || right.createdAt - left.createdAt);
+}
+
+/** A run's name in lists: its chat's title ("NEX-142 · Ship a ticket"), else the pipeline's title. */
+export function runLabel(run: RunView): string {
+  return run.chatTitle || run.title;
+}
+
+const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
+
+/** How long a run took, or has been going, as "45s", "12m" or "1h 05m". */
+export function runDuration(run: RunView, now: number = Date.now()): string {
+  const end = run.endedAt ?? (isActive(run) ? now : run.updatedAt);
+  const elapsed = Math.max(0, end - run.createdAt);
+  if (elapsed < MINUTE_MS) {
+    return `${Math.round(elapsed / 1000)}s`;
+  }
+  if (elapsed < HOUR_MS) {
+    return `${Math.round(elapsed / MINUTE_MS)}m`;
+  }
+  return `${Math.floor(elapsed / HOUR_MS)}h ${String(Math.round((elapsed % HOUR_MS) / MINUTE_MS)).padStart(2, '0')}m`;
+}
+
+/** A comment card's state while the user edits it. */
+export interface CardDraft {
+  ticked: boolean;
+  text: string;
+  blocking: boolean;
+}
+
+/** Where a comment goes: "repo PR #12 · path/File.java:42", or the file alone for a whole-file comment. */
+export function commentPlace(comment: ReviewDraft): string {
+  const where = comment.line > 0 ? `${comment.file}:${comment.line}` : comment.file;
+  return [comment.repoName, comment.pr ? `PR #${comment.pr}` : null].filter(Boolean).join(' ') + ` · ${where}`;
+}
+
+/** The ticked cards with text, as the run's answer sends them. */
+export function sentComments(comments: ReviewDraft[], drafts: Record<string, CardDraft>): { id: string; text: string; blocking: boolean }[] {
+  return comments.flatMap((comment) => {
+    const draft = drafts[comment.id];
+    return draft?.ticked && draft.text.trim() ? [{ id: comment.id, text: draft.text.trim(), blocking: draft.blocking }] : [];
+  });
+}
+
+/** A stage's cost line: "2m · 14 turns · $0.42"; empty when it has not run. */
+export function stageMeta(stage: Pick<StageView, 'ms' | 'turns' | 'cost'>): string {
+  const parts: string[] = [];
+  if (stage.ms > 0) {
+    parts.push(stage.ms < MINUTE_MS ? `${Math.round(stage.ms / 1000)}s` : `${Math.round(stage.ms / MINUTE_MS)}m`);
+  }
+  if (stage.turns > 0) {
+    parts.push(`${stage.turns} turn${stage.turns === 1 ? '' : 's'}`);
+  }
+  if (stage.cost > 0) {
+    parts.push(`$${stage.cost.toFixed(2)}`);
+  }
+  return parts.join(' · ');
+}
+
+/** The stages a run card lists: quiet ones only while they run, fail or wait on the user. */
+export function shownStages(stages: StageView[]): StageView[] {
+  return stages.filter((stage) => !stage.quiet || stage.status === 'running' || stage.status === 'failed' || stage.status === 'waiting');
+}
+
+const RUN_CHAT_MARK = '::run:';
+
+/** The id of a run's own chat: it belongs to the project, apart from its main conversation. */
+export function runChatId(projectId: string, key: string): string {
+  return `${projectId}${RUN_CHAT_MARK}${key}`;
+}
+
+export function isRunChat(chatId: string): boolean {
+  return chatId.includes(RUN_CHAT_MARK);
+}
+
+/** The run chats the tabs show: those of running or waiting runs, and the one open now. */
+export function runChatTabs(runs: RunView[], openChatId: string | null): RunView[] {
+  return historyOrder(runs.filter((run) => isRunChat(run.chatId) && (isActive(run) || run.chatId === openChatId))).filter(
+    (run, index, list) => list.findIndex((other) => other.chatId === run.chatId) === index,
+  );
 }

@@ -319,6 +319,28 @@ pub fn repo_states(project: &Path) -> Vec<RepoState> {
         .collect()
 }
 
+/// A kept repo's current branch and whether it has uncommitted changes, for the project header.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoStatus {
+    pub path: PathBuf,
+    pub name: String,
+    pub branch: Option<String>,
+    pub dirty: bool,
+}
+
+pub fn repo_status(project: &Path) -> Vec<RepoStatus> {
+    repos(project)
+        .into_iter()
+        .map(|path| RepoStatus {
+            name: path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default(),
+            branch: crate::git_ops::git_optional(&path, &["rev-parse", "--abbrev-ref", "HEAD"]).map(|branch| branch.trim().to_owned()).filter(|branch| !branch.is_empty()),
+            dirty: crate::git_ops::git_optional(&path, &["status", "--porcelain"]).is_some_and(|status| !status.trim().is_empty()),
+            path,
+        })
+        .collect()
+}
+
 /// The values the user chose for the plugin's settings in this project (personal, not committed).
 pub fn chosen(project: &Path) -> AppResult<Map<String, Value>> {
     let settings = read_project_settings(project)?;

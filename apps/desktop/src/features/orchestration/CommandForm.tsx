@@ -179,6 +179,25 @@ export function CommandForm() {
         <h2 id="command-form-title" className="font-semibold">
           {title}
         </h2>
+        {form.kind === 'pipeline' && (form.alternatives?.length ?? 0) > 1 && (
+          <div className="mb-2">
+            <label htmlFor="command-pipeline" className="mb-0.5 block">
+              Pipeline
+            </label>
+            <select
+              id="command-pipeline"
+              className={input}
+              value={form.pipeline}
+              onChange={(event) => useOrchestration.getState().openForm(projectId, { ...form, pipeline: event.target.value })}
+            >
+              {(form.alternatives ?? []).map((name) => (
+                <option key={name} value={name}>
+                  {overview.catalog.pipelines.find((item) => item.name === name)?.title ?? name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         {pipeline?.description && <p className="mb-2 text-muted">{pipeline.description}</p>}
         {form.kind === 'command' && <p className="mb-2 font-mono text-[11px] text-muted">{form.command.kind} · {form.command.target}</p>}
         {pipeline && <p className="mb-2 font-mono text-[11px] text-muted">stages: {pipeline.stages.join(' → ')}</p>}

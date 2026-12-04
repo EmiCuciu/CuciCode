@@ -19,6 +19,7 @@ export interface ExecutorDeps {
   runsDir: string;
   canUseTool: (chatId: string, label: string, owner: string) => CanUseTool;
   log: (message: string) => void;
+  onSession?: (sessionId: string) => void;
 }
 
 /** The environment of every process and session a pipeline starts: the plugin's settings and keys, without credential overrides. */
@@ -94,8 +95,9 @@ export function realExecutors(deps: ExecutorDeps): Executors {
       let cost = 0;
       try {
         for await (const message of query({ prompt, options })) {
-          if ('session_id' in message && typeof message.session_id === 'string') {
+          if ('session_id' in message && typeof message.session_id === 'string' && message.session_id !== sessionId) {
             sessionId = message.session_id;
+            deps.onSession?.(sessionId);
           }
           if (message.type !== 'result') {
             continue;

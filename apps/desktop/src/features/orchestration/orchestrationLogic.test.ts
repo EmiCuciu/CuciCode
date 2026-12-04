@@ -14,6 +14,9 @@ import {
   pipelineFields,
   projectOfChat,
   repoDetails,
+  runChatId,
+  runChatTabs,
+  isRunChat,
   runsOfChat,
   sessionText,
   visibleSettings,
@@ -170,5 +173,29 @@ describe('project state', () => {
     expect(projectOfChat(['p1', 'p2'], 'p2')).toBe('p2');
     expect(projectOfChat(['p1', 'p2'], 'p1::S-3')).toBe('p1');
     expect(projectOfChat(['p1'], 'other')).toBeNull();
+  });
+
+  describe('run chats', () => {
+    const run = (id: string, chatId: string, status: RunView['status'], createdAt: number) => ({ id, chatId, status, createdAt }) as RunView;
+
+    it('tells a run chat from the main chat and worker chats', () => {
+      const chatId = runChatId('p1', 'k1');
+      expect(isRunChat(chatId)).toBe(true);
+      expect(isRunChat('p1')).toBe(false);
+      expect(isRunChat('p1::S1')).toBe(false);
+      expect(projectOfChat(['p1'], chatId)).toBe('p1');
+    });
+
+    it('shows a tab for each active run chat and the open one, active first, once each', () => {
+      const runs = [
+        run('a', runChatId('p1', 'a'), 'done', 1),
+        run('b', runChatId('p1', 'b'), 'running', 2),
+        run('c', runChatId('p1', 'c'), 'done', 3),
+        run('d', 'p1', 'running', 4),
+        run('e', runChatId('p1', 'b'), 'waiting', 5),
+      ];
+      expect(runChatTabs(runs, runChatId('p1', 'a')).map((entry) => entry.id)).toEqual(['e', 'a']);
+      expect(runChatTabs(runs, null).map((entry) => entry.id)).toEqual(['e']);
+    });
   });
 });

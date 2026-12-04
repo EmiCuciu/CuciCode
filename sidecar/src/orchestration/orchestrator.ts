@@ -14,7 +14,7 @@ import { PipelineEngine, type Executors, type RunState } from './engine.ts';
 import { pluginEnvironment, realExecutors, runOwner } from './executors.ts';
 import { catalog, insidePlugin, loadPipelines } from './pipelineDef.ts';
 import { RESUME_PIPELINE_TOOL } from './pipelineTool.ts';
-import { RunStore, runsRoot } from './runStore.ts';
+import { RunStore, runsRoot, StageSessions } from './runStore.ts';
 import { argEnv, runJsonScript, runScript } from './scripts.ts';
 
 export interface OrchestratorDeps {
@@ -53,9 +53,16 @@ export class Orchestrator {
   private readonly projects = new Map<string, ProjectEngine>();
   private readonly proposals = new Map<string, Proposal>();
   private readonly root: string;
+  private readonly stageSessions: StageSessions;
 
   constructor(private readonly deps: OrchestratorDeps) {
     this.root = deps.root ?? runsRoot();
+    this.stageSessions = new StageSessions(this.root);
+  }
+
+  /** Whether a saved session is one a pipeline stage ran in, which the project's session list leaves out. */
+  isStageSession(sessionId: string): boolean {
+    return this.stageSessions.has(sessionId);
   }
 
   catalog(context: OrchestrationContext): PipelineCatalog {
@@ -231,7 +238,7 @@ export class Orchestrator {
     if (!entry) {
       const store = new RunStore(this.root, projectPath);
       const current = (): OrchestrationContext => this.projects.get(projectPath)?.context ?? context;
-      const executors = this.deps.executors?.(current) ?? realExecutors({ context: current, runsDir: this.root, canUseTool: this.deps.canUseTool, log: this.deps.log });
+      const executors = this.deps.executors?.(current) ?? realExecutors({ context: current, runsDir: this.root, canUseTool: this.deps.canUseTool, log: this.deps.log, onSession: (id) => this.stageSessions.add(id) });
       const engine = new PipelineEngine(
         () => executors,
         (runs) => {

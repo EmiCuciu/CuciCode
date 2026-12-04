@@ -3,6 +3,7 @@ import { isPermissionGranted, requestPermission, sendNotification } from '@tauri
 import { create } from 'zustand';
 import type { TimelineEvent } from '@cucicode/protocol';
 import { chatListeners, useApp } from '../../state/store.ts';
+import { isRunChat } from '../orchestration/orchestrationLogic.ts';
 
 export type ActivityKind = 'run' | 'stage' | 'approval' | 'merge' | 'error' | 'permission';
 
@@ -95,7 +96,7 @@ export const useActivity = create<ActivityState>((set, get) => ({
 
 function onChatEvent(chatId: string, event: TimelineEvent): void {
   const [projectId = chatId, storyId] = chatId.split('::');
-  const prefix = storyId ? `${storyId}: ` : '';
+  const prefix = isRunChat(chatId) ? 'Pipeline chat: ' : storyId ? `${storyId}: ` : '';
   const record = useActivity.getState().record;
   if (event.kind === 'permission_request') {
     record({ projectId, kind: 'permission', text: `${prefix}Claude is asking to use ${event.toolName}`, needsUser: true });

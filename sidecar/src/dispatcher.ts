@@ -77,7 +77,7 @@ export class Dispatcher {
         this.orchestrator.cancelChat(params.chatId);
       },
       'permission.respond': (params) => this.broker.respond(params),
-      'sessions.list': listProjectSessions,
+      'sessions.list': async (params) => (await listProjectSessions(params)).filter((session) => !this.orchestrator.isStageSession(session.sessionId)),
       'sessions.messages': loadSessionEvents,
       'sessions.rename': renameProjectSession,
       'sessions.delete': deleteProjectSession,

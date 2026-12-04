@@ -118,3 +118,35 @@ export interface PickGroup {
 }
 
 export type ArgValues = Record<string, string | boolean>;
+
+export interface RepoStatus {
+  path: string;
+  name: string;
+  branch: string | null;
+  dirty: boolean;
+}
+
+/** The open pull request of a repo's current branch, from the plugin's `prs` script. */
+export interface BranchPr {
+  id: string;
+  title: string;
+  url: string;
+  destination: string;
+  approvals: number;
+  others: number;
+}
+
+/** A ticket from the project's tracker, from the plugin's `tasks` script. */
+export interface TrackerTask {
+  id: string;
+  title: string;
+  kind: string;
+  state: string;
+  stateType: string;
+  assignee: string;
+  mine: boolean;
+  priority: number;
+  labels: string[];
+  url: string;
+  fill: Record<string, string>;
+}
