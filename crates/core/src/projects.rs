@@ -80,15 +80,11 @@ fn last_activity(project_path: &Path) -> Option<u64> {
 }
 
 pub fn describe(project_path: &Path) -> Project {
-    let status = git(project_path, &["status", "--porcelain=v2", "--branch"])
-        .map(|output| parse_status(&output))
-        .unwrap_or_default();
+    let status = git(project_path, &["status", "--porcelain=v2", "--branch"]).map(|output| parse_status(&output)).unwrap_or_default();
     let remote = git(project_path, &["remote", "get-url", "origin"]).and_then(|url| remote_host(&url));
     Project {
         id: encode_project_path(project_path),
-        name: project_path
-            .file_name()
-            .map_or_else(|| project_path.display().to_string(), |name| name.to_string_lossy().into_owned()),
+        name: project_path.file_name().map_or_else(|| project_path.display().to_string(), |name| name.to_string_lossy().into_owned()),
         path: project_path.display().to_string(),
         branch: status.branch,
         dirty: status.dirty,
@@ -99,11 +95,7 @@ pub fn describe(project_path: &Path) -> Project {
 
 fn registered_paths() -> AppResult<Vec<PathBuf>> {
     let document = load_document(&user_settings_path()?)?;
-    Ok(document
-        .get("projects")
-        .and_then(Value::as_array)
-        .map(|items| items.iter().filter_map(Value::as_str).map(PathBuf::from).collect())
-        .unwrap_or_default())
+    Ok(document.get("projects").and_then(Value::as_array).map(|items| items.iter().filter_map(Value::as_str).map(PathBuf::from).collect()).unwrap_or_default())
 }
 
 fn save_paths(paths: &[PathBuf]) -> AppResult<()> {
@@ -136,28 +128,5 @@ pub fn remove(id: &str) -> AppResult<()> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parses_branch_and_clean_state() {
-        let status = parse_status("# branch.oid abc\n# branch.head main\n# branch.upstream origin/main\n");
-        assert_eq!(status, GitStatus { branch: Some("main".into()), dirty: false });
-    }
-
-    #[test]
-    fn any_changed_or_untracked_entry_means_dirty() {
-        assert!(parse_status("# branch.head feature/x\n1 .M N... 100644 100644 100644 a b src/lib.rs\n").dirty);
-        assert!(parse_status("# branch.head main\n? notes.txt\n").dirty);
-    }
-
-    #[test]
-    fn extracts_the_host_from_common_remote_url_forms() {
-        assert_eq!(remote_host("https://github.com/me/repo.git\n").as_deref(), Some("github.com"));
-        assert_eq!(remote_host("git@bitbucket.org:team/repo.git").as_deref(), Some("bitbucket.org"));
-        assert_eq!(remote_host("ssh://git@gitlab.example.com:2222/a/b.git").as_deref(), Some("gitlab.example.com"));
-        assert_eq!(remote_host("https://user:token@github.com/me/repo").as_deref(), Some("github.com"));
-        assert_eq!(remote_host("../local/repo"), None);
-        assert_eq!(remote_host(r"C:\repos\origin.git"), None);
-    }
-}
+#[path = "../tests/unit/projects.rs"]
+mod tests;

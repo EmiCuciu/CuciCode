@@ -18,8 +18,8 @@ use error::{AppError, AppResult};
 use projects::Project;
 use settings::claude::{ResolvedSetting, Scope, ScopeFile, SettingsLocations};
 use settings::cucicode::{ProjectSettings, ProjectUiSettings};
-use stories::{FolderTarget, StoriesTarget, Story};
 use sidecar::Sidecar;
+use stories::{FolderTarget, StoriesTarget, Story};
 use toolkit::model::{ItemKind, ItemScope};
 
 const BUNDLED_MARKETPLACE: &str = "marketplace";
@@ -29,9 +29,7 @@ where
     T: Send + 'static,
     F: FnOnce() -> AppResult<T> + Send + 'static,
 {
-    tauri::async_runtime::spawn_blocking(work)
-        .await
-        .map_err(|error| AppError::Invalid(format!("background task failed: {error}")))?
+    tauri::async_runtime::spawn_blocking(work).await.map_err(|error| AppError::Invalid(format!("background task failed: {error}")))?
 }
 
 const PROJECT_PIPELINE_METHODS: [&str; 7] = ["pipeline.list", "pipeline.start", "pipeline.answer", "pipeline.stop", "pipeline.dismiss", "pipeline.proposalRespond", "pipeline.resume"];
@@ -902,4 +900,3 @@ pub fn run() {
         std::process::exit(1);
     }
 }
-
