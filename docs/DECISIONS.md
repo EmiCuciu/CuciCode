@@ -260,3 +260,11 @@ Short architecture decision records. Newest last.
 
 **Consequence.** Nothing third-party runs unless the user installs and turns it on. A newer upstream version needs a new review and a new commit in the catalog.
 
+## 36. An optional per-turn tool call limit, enforced by a hook (2026-12-04)
+
+**Context.** Every tool call re-sends the conversation, so a simple request that wanders through many searches costs far more than its answer is worth (TODO 5). The routing rule already tells the model to use no tools for general knowledge and few for code questions, but a rule is only advice.
+
+**Decision.** `budget.toolCallsPerTurn` in `.claude/cucicode/settings.json` (0, the default, means off) caps the main session's tool calls in one turn. A `UserPromptSubmit` hook resets the count and a `PreToolUse` hook counts; subagent calls are not counted, because delegating long work to them is what the rule asks for. Past the limit the hook either asks the user before each extra call (`ask`, the default) or refuses it (`block`) with a reason that tells Claude to answer with what it has. The count lives in the system temp folder, not the project. A model classifying each prompt's expected tool use was rejected for the same reason as in 34.
+
+**Consequence.** The limit is opt-in and applies to every Claude Code session that loads the plugin, in the app and in the terminal. A real task that needs more calls either gets the user's approval per call or is split into a delegated task.
+
