@@ -3,7 +3,7 @@ import type { PipelineProposal, RunAnswer, RunView, ScriptResult, TimelineEvent 
 import { orchestrationApi, sidecar } from '../../bridge/tauri.ts';
 import { chatListeners, useApp } from '../../state/store.ts';
 import { useWorkflow } from '../workflow/workflowStore.ts';
-import { parseBranchPrs, parseTasks, projectOfChat as findProject, runChatId, sessionText } from './orchestrationLogic.ts';
+import { parseBranchPrs, parseTasks, projectOfChat as findProject, runChatId, sessionText, workRepos } from './orchestrationLogic.ts';
 import type { ArgValues, BranchPr, OrchestrationOverview, PluginCommand, RepoStatus, TrackerTask } from './types.ts';
 
 export interface ProposalState {
@@ -53,6 +53,7 @@ interface OrchestrationState {
   openForm: (projectId: string, form: PendingForm) => void;
   closeForm: () => void;
   runCommand: (projectId: string, command: PluginCommand, args: ArgValues, repo: string | null) => Promise<void>;
+  chooseCommand: (projectId: string, command: PluginCommand) => void;
   startPipeline: (projectId: string, pipeline: string, inputs: ArgValues, repo: string | null) => Promise<void>;
   respondProposal: (proposalId: string, accept: boolean, inputs?: ArgValues) => Promise<void>;
   answer: (projectId: string, runId: string, answer: RunAnswer) => Promise<void>;
@@ -192,6 +193,15 @@ export const useOrchestration = create<OrchestrationState>((set, get) => {
 
     openForm: (projectId, form) => set({ form: { projectId, form } }),
     closeForm: () => set({ form: null }),
+
+    chooseCommand: (projectId, command) => {
+      const overview = get().projects[projectId]?.overview ?? null;
+      if (command.args.length > 0 || command.confirm || command.kind === 'pipeline' || (command.kind === 'script' && workRepos(overview).length > 1)) {
+        get().openForm(projectId, command.kind === 'pipeline' ? { kind: 'pipeline', pipeline: command.target, repo: null, proposalId: null, given: {} } : { kind: 'command', command });
+      } else {
+        void get().runCommand(projectId, command, {}, null);
+      }
+    },
 
     runCommand: (projectId, command, args, repo) =>
       guard(async () => {

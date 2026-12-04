@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNav } from '../../state/nav.ts';
-import { missingSecrets, notOnboarded, orderedCommands, workRepos } from './orchestrationLogic.ts';
+import { missingSecrets, notOnboarded, orderedCommands } from './orchestrationLogic.ts';
 import { useOrchestration } from './orchestrationStore.ts';
 import { RepoChips } from './RepoChips.tsx';
 import type { PluginCommand } from './types.ts';
@@ -39,7 +39,7 @@ export function PluginBar({ projectId }: { projectId: string }) {
   const overview = useOrchestration((state) => state.projects[projectId]?.overview ?? null);
   const busy = useOrchestration((state) => state.projects[projectId]?.busy ?? null);
   const openForm = useOrchestration((state) => state.openForm);
-  const runCommand = useOrchestration((state) => state.runCommand);
+  const chooseCommand = useOrchestration((state) => state.chooseCommand);
   const [expanded, setExpanded] = useState(true);
   if (!overview) {
     return null;
@@ -48,13 +48,6 @@ export function PluginBar({ projectId }: { projectId: string }) {
   const pending = notOnboarded(overview);
   const keys = missingSecrets(overview);
   const onboarding = overview.manifest.onboarding;
-  const choose = (command: PluginCommand): void => {
-    if (command.args.length > 0 || command.confirm || command.kind === 'pipeline' || (command.kind === 'script' && workRepos(overview).length > 1)) {
-      openForm(projectId, command.kind === 'pipeline' ? { kind: 'pipeline', pipeline: command.target, repo: null, proposalId: null, given: {} } : { kind: 'command', command });
-    } else {
-      void runCommand(projectId, command, {}, null);
-    }
-  };
   return (
     <div className="border-b border-line px-3 py-2">
       <div className="flex flex-wrap items-center gap-1">
@@ -69,7 +62,7 @@ export function PluginBar({ projectId }: { projectId: string }) {
               disabled={busy !== null}
               title={KIND_HINT[command.kind]}
               className={`rounded border px-2 py-0.5 text-[12px] disabled:opacity-40 ${command.kind === 'pipeline' ? 'border-accent/60 text-accent hover:bg-accent/10' : 'border-line hover:bg-raised'}`}
-              onClick={() => choose(command)}
+              onClick={() => chooseCommand(projectId, command)}
             >
               {command.label}
             </button>

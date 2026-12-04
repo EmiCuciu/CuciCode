@@ -24,21 +24,12 @@ import { CommandForm } from './features/orchestration/CommandForm.tsx';
 import { useOrchestration } from './features/orchestration/orchestrationStore.ts';
 import { TeamPluginSettings } from './features/orchestration/TeamPluginSettings.tsx';
 import { useWorkflow } from './features/workflow/workflowStore.ts';
-import { useNav } from './state/nav.ts';
+import { SETTINGS_TAB_LABEL, SETTINGS_TABS, useNav } from './state/nav.ts';
+import { CommandPalette } from './features/palette/CommandPalette.tsx';
 import { selectChat, useApp } from './state/store.ts';
 
 type Theme = 'dark' | 'light';
 const THEME_KEY = 'cucicode.theme';
-const SETTINGS_TABS = ['claude', 'team', 'workflow', 'memory', 'addons', 'app'] as const;
-type SettingsTab = (typeof SETTINGS_TABS)[number];
-const SETTINGS_TAB_LABEL: Record<SettingsTab, string> = {
-  claude: 'Claude Code settings',
-  team: 'Team plugin',
-  workflow: 'Workflow (CuciCode)',
-  memory: 'Memory',
-  addons: 'Add-ons',
-  app: 'CuciCode app',
-};
 
 function storedTheme(): Theme {
   return localStorage.getItem(THEME_KEY) === 'light' ? 'light' : 'dark';
@@ -55,7 +46,8 @@ export function App() {
   const error = useApp((state) => state.error);
   const dismissError = useApp((state) => state.dismissError);
   const desktop = inDesktopShell();
-  const [settingsTab, setSettingsTab] = useState<SettingsTab>(import.meta.env.VITE_START_SETTINGS_TAB === 'workflow' ? 'workflow' : 'claude');
+  const settingsTab = useNav((state) => state.settingsTab);
+  const openSettings = useNav((state) => state.openSettings);
   const workflowError = useWorkflow((state) => state.error);
   const orchestrationError = useOrchestration((state) => state.error);
 
@@ -67,6 +59,7 @@ export function App() {
   }, [desktop, activeId]);
 
   useZoom(desktop);
+  const toggleTheme = (): void => setTheme((current) => (current === 'dark' ? 'light' : 'dark'));
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -91,7 +84,8 @@ export function App() {
 
   return (
     <div className="flex h-full flex-col">
-      <TopBar project={project} chat={chat} theme={theme} onToggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')} />
+      <TopBar project={project} chat={chat} theme={theme} onToggleTheme={toggleTheme} />
+      <CommandPalette onToggleTheme={toggleTheme} />
       <UpdateBanner />
       {!desktop && <div className="bg-warn/15 px-3 py-1 text-warn">Running in a browser without the desktop shell: start the app with "npm run dev" from the repository root.</div>}
       {workflowError && (
@@ -143,7 +137,7 @@ export function App() {
           <div className="flex min-w-0 flex-1 flex-col">
             <div className="flex gap-1 border-b border-line px-3 py-1">
               {SETTINGS_TABS.map((tab) => (
-                <button key={tab} type="button" aria-current={settingsTab === tab} className={`rounded px-2 py-1 ${settingsTab === tab ? 'bg-raised text-fg' : 'text-muted hover:text-fg'}`} onClick={() => setSettingsTab(tab)}>
+                <button key={tab} type="button" aria-current={settingsTab === tab} className={`rounded px-2 py-1 ${settingsTab === tab ? 'bg-raised text-fg' : 'text-muted hover:text-fg'}`} onClick={() => openSettings(tab)}>
                   {SETTINGS_TAB_LABEL[tab]}
                 </button>
               ))}

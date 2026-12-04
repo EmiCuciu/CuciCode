@@ -1,6 +1,6 @@
 import type { RailSection } from '../../state/nav.ts';
 
-const SECTIONS: { id: RailSection; label: string; phase: number }[] = [
+export const SECTIONS: { id: RailSection; label: string; phase: number }[] = [
   { id: 'projects', label: 'Projects', phase: 1 },
   { id: 'activity', label: 'Activity', phase: 4 },
   { id: 'toolkit', label: 'Toolkit', phase: 2 },
