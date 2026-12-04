@@ -432,6 +432,34 @@ async fn creates_the_run_branch_once_when_parallel_agents_reach_the_same_repo() 
     assert_eq!(h.last().status, RunStatus::Done);
 }
 
+#[tokio::test]
+async fn shares_one_failed_branch_switch_with_every_agent_waiting_for_it() {
+    let monorepo = repo("/w/shop", "shop", &[("shop-api", "backend", "java-maven", "backend"), ("shop-web", "frontend", "angular", "frontend")], "development", None, &["branches", "components"]);
+    let build = def(json!({
+        "name": "build",
+        "stages": [
+            { "id": "branch", "branch": { "name": "chore/both" } },
+            { "id": "implement", "for_each": "changed_components", "agent_by_kind": { "backend": "backend-dev", "frontend": "frontend-dev" } }
+        ]
+    }));
+    let x = Fake::new(vec![monorepo], script_fn(|_| script_ok("ok")), agent_fn(|_| agent_ok("done", None)));
+    x.set_changed(|_, _| vec!["backend/a.java".to_owned(), "frontend/b.ts".to_owned()]);
+    x.set_ensure(Arc::new(|_, _, _, _| {
+        Box::pin(async {
+            pause(30).await;
+            Err(failing("git switch failed: local changes would be overwritten"))
+        })
+    }));
+    let h = Harness::new(Arc::clone(&x), vec![build]);
+    h.engine.start(start("build", &["/w/shop"], "normal", json!({}))).unwrap();
+    h.settle().await;
+    assert_eq!(x.ensures.lock().unwrap().len(), 1);
+    assert!(x.agent_calls().is_empty());
+    let view = h.last();
+    assert_eq!(view.status, RunStatus::Waiting);
+    assert!(format!("{:?}", view.waiting).contains("local changes would be overwritten"));
+}
+
 #[test]
 fn lists_good_pipelines_and_reports_broken_files() {
     let files = vec![

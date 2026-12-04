@@ -65,6 +65,7 @@ pub(crate) struct State {
     pub live: HashMap<String, HashMap<String, Live>>,
     pub live_timers: HashSet<String>,
     pub gates: HashMap<String, Arc<tokio::sync::Mutex<()>>>,
+    pub pickups: HashMap<String, Arc<tokio::sync::OnceCell<Result<(), String>>>>,
 }
 
 pub(crate) struct Inner {
@@ -253,6 +254,7 @@ impl PipelineEngine {
             live: HashMap::new(),
             live_timers: HashSet::new(),
             gates: HashMap::new(),
+            pickups: HashMap::new(),
         };
         Self { inner: Arc::new(Inner { executors, save, emit, ended, activity_interval, state: Mutex::new(state) }) }
     }
