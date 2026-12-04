@@ -59,6 +59,7 @@ pub(crate) struct State {
     pub runs: HashMap<String, RunState>,
     pub defs: HashMap<String, PipelineDef>,
     pub active: HashSet<String>,
+    pub rerun: HashSet<String>,
     pub on_branch: HashSet<String>,
     pub controllers: HashMap<String, StopHandle>,
     pub live: HashMap<String, HashMap<String, Live>>,
@@ -246,6 +247,7 @@ impl PipelineEngine {
             runs,
             defs: HashMap::new(),
             active: HashSet::new(),
+            rerun: HashSet::new(),
             on_branch: HashSet::new(),
             controllers: HashMap::new(),
             live: HashMap::new(),
@@ -390,6 +392,13 @@ impl PipelineEngine {
     }
 
     pub(crate) fn spawn_loop(&self, run_id: &str) {
+        {
+            let mut st = self.lock();
+            if !st.active.insert(run_id.to_owned()) {
+                st.rerun.insert(run_id.to_owned());
+                return;
+            }
+        }
         let engine = self.clone();
         let id = run_id.to_owned();
         tokio::spawn(async move { engine.run_loop(&id).await });
@@ -589,14 +598,18 @@ impl PipelineEngine {
     }
 
     async fn run_loop(&self, run_id: &str) {
-        if !self.lock().active.insert(run_id.to_owned()) {
+        loop {
+            if let Err(error) = self.work_through(run_id).await {
+                let title = self.snapshot(run_id).map(|run| run.title).unwrap_or_default();
+                self.finish(run_id, RunStatus::Failed, &format!("{title} failed: {error}"));
+            }
+            let mut st = self.lock();
+            if st.rerun.remove(run_id) {
+                continue;
+            }
+            st.active.remove(run_id);
             return;
         }
-        if let Err(error) = self.work_through(run_id).await {
-            let title = self.snapshot(run_id).map(|run| run.title).unwrap_or_default();
-            self.finish(run_id, RunStatus::Failed, &format!("{title} failed: {error}"));
-        }
-        self.lock().active.remove(run_id);
     }
 
     async fn work_through(&self, run_id: &str) -> AppResult<()> {

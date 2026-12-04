@@ -515,7 +515,12 @@ pub fn load_pipelines(pipelines: &[crate::protocol::PipelineFile]) -> (Vec<Pipel
 
 /// The pipelines of a plugin context as the start dialog lists them, and the files that could not be read.
 pub fn catalog(context: &OrchestrationContext) -> PipelineCatalog {
-    let (defs, problems) = load_pipelines(&context.pipelines);
+    catalog_of(&context.pipelines)
+}
+
+/// The pipelines of the files a plugin names as the start dialog lists them, and the files that could not be read.
+pub fn catalog_of(files: &[crate::protocol::PipelineFile]) -> PipelineCatalog {
+    let (defs, problems) = load_pipelines(files);
     PipelineCatalog {
         pipelines: defs
             .into_iter()
