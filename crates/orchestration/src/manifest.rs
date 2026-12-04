@@ -3,7 +3,7 @@ use std::path::Path;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-use crate::jsonfile::read_optional;
+use cucicode_core::jsonfile::read_optional;
 
 pub const MANIFEST_FILE: &str = "orchestration.json";
 

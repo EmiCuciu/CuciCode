@@ -6,7 +6,9 @@ A desktop UI for Claude Code that makes an agentic workflow visible and controll
 
 | Path | What |
 |---|---|
-| `apps/desktop/src-tauri` | Rust core (Tauri 2): projects, settings, git, toolkit, orchestration, voice, terminal |
+| `crates/core` | Rust core without a window: projects, settings, git, toolkit, stories, checks, usage |
+| `crates/orchestration` | Rust: the team plugin's manifest, settings, keys and chat context |
+| `apps/desktop/src-tauri` | Tauri shell: commands and events over the crates, sidecar supervisor, terminal, voice |
 | `apps/desktop/src` | UI: React, TypeScript, Vite, Tailwind, Zustand; `features/<area>` per screen area |
 | `sidecar` | Node process on the Claude Agent SDK that runs chats and pipelines |
 | `packages/protocol` | zod schemas shared by the UI and the sidecar |
@@ -18,14 +20,14 @@ A desktop UI for Claude Code that makes an agentic workflow visible and controll
 |---|---|
 | Types | `npm run typecheck` |
 | UI and sidecar tests | `npm test` (also runs the plugin hook tests) |
-| Rust lints | `cargo clippy --all-targets -- -D warnings` in `apps/desktop/src-tauri` |
-| Rust tests | `cargo test` in `apps/desktop/src-tauri` |
+| Rust lints | `cargo clippy --workspace --all-targets -- -D warnings` |
+| Rust tests | `cargo test --workspace` |
 | Run the app | `npm run dev` |
 
 ## Rules
 
 - The project rules in `.claude/rules/` apply to every change.
 - Never commit to `main`: one branch per change, merged after review.
-- Rust: no `unsafe`, no `unwrap`/`expect`/`panic!`/`println!` outside tests (enforced by `[lints]` in `Cargo.toml`); errors are `AppError` (`thiserror`); diagnostics go through `log`.
+- Rust: no `unsafe`, no `unwrap`/`expect`/`panic!`/`println!` outside tests (enforced by `[workspace.lints]` in the root `Cargo.toml`); errors are `AppError` (`thiserror`); diagnostics go through `log`.
 - UI: pure logic lives in `*Logic.ts` files with a `*.test.ts` beside them; components stay thin.
 - Every user-visible change updates the doc that describes it.

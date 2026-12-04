@@ -276,3 +276,11 @@ Short architecture decision records. Newest last.
 **Decision.** `Cargo.toml` forbids `unsafe` code and denies `unwrap`, `expect`, `panic!`, `todo!`, `unimplemented!`, `dbg!`, `println!` and `eprintln!` outside tests (`clippy.toml` allows them in tests). Diagnostics go through `log`, written by `tauri-plugin-log` to the console and the app's log folder. `AGENTS.md` holds the repository guide for every coding agent; `CLAUDE.md` only imports it. Moving the Rust tests to `tests/it/main.rs` waits for the crate split, because integration tests reach only public items.
 
 **Consequence.** A panic path or a stray print fails `cargo clippy -D warnings`. Users can attach the log file to a bug report.
+
+## 38. The Rust core is a Cargo workspace of crates (2026-12-04)
+
+**Context.** All Rust code lived in the Tauri app crate, so nothing could use it without a window: not a native UI (phase 7), not a command-line tool, not tests that skip Tauri. Phoenix and OpenIDEA keep the core in crates and the shell thin.
+
+**Decision.** A workspace at the repository root with `crates/core` (everything that does not need Tauri) and `crates/orchestration` (the team plugin, which depends on core). `apps/desktop/src-tauri` keeps the commands and what needs the window: the sidecar supervisor, the terminal, voice and the file watcher that emits events. Dependency versions and lints are declared once in the workspace. The roadmap's other crates (`protocol`, `agent`, `trackers`) are added when there is Rust code for them: the protocol types still live in TypeScript, the agent still runs in the Node sidecar and the trackers are plugin scripts.
+
+**Consequence.** `cargo test --workspace` and `cargo clippy --workspace` run from the root, and the build output moves to `target/` at the root. The crates' public items are the API between them, so a change there is a change for every caller.

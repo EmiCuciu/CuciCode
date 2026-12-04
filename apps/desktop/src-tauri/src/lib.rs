@@ -1,25 +1,10 @@
-mod activity;
-mod checks;
-mod claude_cli;
-mod error;
-mod git_host;
-mod git_ops;
-mod jsonfile;
-mod memory;
-mod orchestration;
-mod paths;
-mod project_files;
-mod projects;
 mod pty;
-mod scaffold;
-mod secrets;
-mod settings;
 mod sidecar;
-mod system_env;
-mod stories;
-mod toolkit;
-mod usage;
+mod toolkit_watch;
 mod voice;
+
+use cucicode_core::{activity, checks, claude_cli, error, git_host, git_ops, memory, paths, project_files, projects, scaffold, secrets, settings, stories, system_env, toolkit, usage};
+use cucicode_orchestration as orchestration;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -669,7 +654,7 @@ async fn secrets_delete(name: String) -> AppResult<()> {
 }
 
 #[tauri::command]
-fn toolkit_watch(app: AppHandle, watcher: State<'_, toolkit::watch::ToolkitWatcher>, project_path: Option<PathBuf>) -> AppResult<()> {
+fn toolkit_watch(app: AppHandle, watcher: State<'_, toolkit_watch::ToolkitWatcher>, project_path: Option<PathBuf>) -> AppResult<()> {
     let config = SettingsLocations::system()?.config_dir;
     watcher.watch(app, &config, project_path.as_deref())
 }
@@ -737,7 +722,7 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .setup(|app| {
             app.manage(Sidecar::new(app.handle().clone()));
-            app.manage(toolkit::watch::ToolkitWatcher::default());
+            app.manage(toolkit_watch::ToolkitWatcher::default());
             app.manage(pty::Terminals::default());
             let models = app.path().app_data_dir()?.join("models");
             app.manage(Arc::new(Voice::new(models)));
