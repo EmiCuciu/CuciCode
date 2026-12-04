@@ -349,3 +349,18 @@ Short architecture decision records. Newest last.
 **Decision.** Two changes. First, the UI opens a project's session when the project is selected (prewarm; Settings → CuciCode app → Sessions), which removes most of the wait for both engines. Second, `crates/agent` became an engine that answers the sidecar's `chat.*`, `permission.respond` and `sessions.*` methods with the same parameters, results and timeline events: it starts the same `claude` binary the SDK bundles with the SDK's flags and environment, sends the SDK's `initialize`, turns stream-json messages into events (`normalize`, ported from `normalize.ts`), answers `can_use_tool` through its permission broker, maps the SDK's control requests (`control`) and reads and writes the session transcripts itself (`sessions`). The Tauri shell routes those methods to it when Settings → CuciCode app → Agent engine is Rust (beta); a chat stays with the engine it was opened in. The Node sidecar is started on first use as before, so with the Rust engine it starts only for pipelines. A chat in Rust has no `run_pipeline` tool (an SDK in-process MCP server) and does not receive the pipeline context the orchestrator adds to messages; pipelines start from their buttons. Stage sessions of pipelines are not hidden from the Rust session list.
 
 **Consequence.** Node is no longer needed to chat, which is also what the native GPUI client builds on. Porting the pipeline engine to `crates/orchestration` is what removes Node completely. The engine follows the CLI's protocol, so a Claude Code release that changes a control message needs the matching change here; the `real_cli` tests check it against the installed CLI.
+
+## 46. A run refuses to branch over someone else's uncommitted work (2026-12-04)
+
+**Context.** In the NextTech orchestrator, which CuciCode's pipeline engine follows, a ticket's PR shipped a colleague's unfinished feature: the run's new branch carried their uncommitted files along, and the implementer's commit took them. The same history showed two gaps on Windows:
+
+- Stopping a run ended `bash.exe` or `py.exe`, but not the build, Docker or test processes they had started.
+- Without the `py` launcher, the Microsoft Store's `python3` stub exits 9009. That read as a failing script and started a fix round.
+
+**Decision.**
+
+- Before creating a run's branch, `ensureBranch` stops and lists the uncommitted files it found, except onboarding's `.claude/repo.json` and `.claude/rules/`. Switching to a branch the run already made works as before.
+- When a run is stopped or a script reaches its time limit, the script ends with its whole process tree (`taskkill /T` on Windows).
+- On Windows, exit code 9009 counts as a missing interpreter, the same as a launcher that isn't on the PATH.
+
+**Consequence.** Anyone with work in progress commits, stashes or discards it before a run can start in that repo. No process a script started outlives a stopped run.
