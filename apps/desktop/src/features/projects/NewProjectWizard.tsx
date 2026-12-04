@@ -117,11 +117,7 @@ export function NewProjectWizard({ onClose }: { onClose: () => void }) {
           return 'already installed';
         }
         const source = await workflowApi.pluginSource();
-        await pluginApi.addMarketplace(source, 'user', path).catch((reason: unknown) => {
-          if (!String(reason).toLowerCase().includes('already')) {
-            throw reason;
-          }
-        });
+        await pluginApi.refreshMarketplace('cucicode', source, 'user', path);
         await pluginApi.act('install', `${plugin}@cucicode`, 'user', path);
         return 'installed at user scope';
       });

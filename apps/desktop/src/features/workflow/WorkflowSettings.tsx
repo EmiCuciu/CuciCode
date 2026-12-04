@@ -77,11 +77,7 @@ function PluginCard({ project, agents }: { project: Project; agents: ToolkitItem
     setMessage(null);
     try {
       const source = await workflowApi.pluginSource();
-      await pluginApi.addMarketplace(source, 'user', project.path).catch((reason: unknown) => {
-        if (!String(reason).toLowerCase().includes('already')) {
-          throw reason;
-        }
-      });
+      await pluginApi.refreshMarketplace(MARKETPLACE, source, 'user', project.path);
       await pluginApi.act('install', `${name}@${MARKETPLACE}`, 'user', project.path);
       setMessage(`${name} is installed. New sessions pick it up, in CuciCode and in the terminal.`);
     } catch (reason) {

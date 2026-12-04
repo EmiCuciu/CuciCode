@@ -249,6 +249,13 @@ export const pluginApi = {
   addMarketplace: (source: string, scope: CliScope, projectPath: string | null): Promise<string> => commands.marketplaceAdd(source, scope, projectPath),
   updateMarketplace: (name: string): Promise<string> => commands.marketplaceUpdate(name),
   removeMarketplace: (name: string): Promise<string> => commands.marketplaceRemove(name),
+  refreshMarketplace: (name: string, source: string, scope: CliScope, projectPath: string | null): Promise<string> =>
+    commands.marketplaceAdd(source, scope, projectPath).catch((reason: unknown) => {
+      if (!String(reason).toLowerCase().includes('already')) {
+        throw reason;
+      }
+      return commands.marketplaceUpdate(name);
+    }),
 };
 
 export const orchestrationApi = {
