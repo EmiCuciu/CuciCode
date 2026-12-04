@@ -66,6 +66,7 @@ export const projectsApi = {
   list: (): Promise<Project[]> => invoke('projects_list'),
   add: (path: string): Promise<Project> => invoke('projects_add', { path }),
   remove: (id: string): Promise<void> => invoke('projects_remove', { id }),
+  files: (projectPath: string): Promise<string[]> => invoke('project_files', { projectPath }),
   pickFolder: async (): Promise<string | null> => {
     const selected = await open({ directory: true, multiple: false, title: 'Add project' });
     return typeof selected === 'string' ? selected : null;

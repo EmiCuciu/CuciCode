@@ -10,6 +10,8 @@ import { buildMenu, filterMenu, slashQuery, type SlashEntry } from './slashComma
 import { useDefaults } from '../defaults/useDefaults.ts';
 import { claudeCommand, useTerminal } from '../terminal/terminalStore.ts';
 import { useVoice, type VoiceControls } from './useVoice.ts';
+import { insertMention, mentionedFiles, mentionQuery, rankFiles } from './fileMentions.ts';
+import { useProjectFiles } from './useProjectFiles.ts';
 
 const MODES: { id: ChatMode; label: string; hint: string }[] = [
   { id: 'chat', label: 'Chat', hint: 'Normal conversation with the main thread' },
@@ -47,6 +49,34 @@ function SlashMenu({ entries, active, onChoose, onHover }: { entries: SlashEntry
           </div>
         </button>
       ))}
+    </div>
+  );
+}
+
+function FileMenu({ files, active, loading, onChoose, onHover }: { files: string[]; active: number; loading: boolean; onChoose: (path: string) => void; onHover: (index: number) => void }) {
+  return (
+    <div className="mb-2 max-h-72 overflow-y-auto rounded border border-line bg-raised" role="listbox" aria-label="Files">
+      {files.length === 0 && <div className="px-2 py-1 text-muted">{loading ? 'Listing the project files…' : 'No file matches.'}</div>}
+      {files.map((path, index) => {
+        const slash = path.lastIndexOf('/');
+        return (
+          <button
+            key={path}
+            type="button"
+            role="option"
+            aria-selected={index === active}
+            className={`flex w-full items-baseline gap-2 px-2 py-1 text-left ${index === active ? 'bg-accent/15' : ''}`}
+            onMouseEnter={() => onHover(index)}
+            onMouseDown={(event) => {
+              event.preventDefault();
+              onChoose(path);
+            }}
+          >
+            <span className="shrink-0 font-mono text-[12px] text-accent">{path.slice(slash + 1)}</span>
+            <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted">{slash > 0 ? path.slice(0, slash) : ''}</span>
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -108,6 +138,8 @@ function VoiceButton({ voice }: { voice: VoiceControls }) {
 
 export function Composer({ projectId, chatId, chat }: { projectId: string; chatId: string; chat: ChatState | null }) {
   const [text, setText] = useState('');
+  const [caret, setCaret] = useState(0);
+  const textArea = useRef<HTMLTextAreaElement>(null);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const fileInput = useRef<HTMLInputElement>(null);
   const send = useApp((state) => state.send);
@@ -207,6 +239,24 @@ export function Composer({ projectId, chatId, chat }: { projectId: string; chatI
   };
   const projectPath = useApp((state) => state.projects.find((project) => project.id === projectId)?.path ?? null);
   const defaultOf = useDefaults(projectPath, chatId);
+  const mention = menuDismissed || menuOpen ? null : mentionQuery(text, caret);
+  const files = useProjectFiles(projectPath, mention !== null || text.includes('@'));
+  const fileMenu = useMemo(() => (mention && files ? rankFiles(files, mention.query, MENU_SIZE) : []), [mention?.query, mention?.start, files]);
+  const knownFiles = useMemo(() => new Set(files ?? []), [files]);
+  const referenced = useMemo(() => mentionedFiles(text, knownFiles), [text, knownFiles]);
+  const chooseFile = (path: string): void => {
+    if (!mention) {
+      return;
+    }
+    const next = insertMention(text, mention, caret, path);
+    setText(next.text);
+    setCaret(next.caret);
+    setMenuIndex(0);
+    requestAnimationFrame(() => {
+      textArea.current?.focus();
+      textArea.current?.setSelectionRange(next.caret, next.caret);
+    });
+  };
   const isMain = chatId === projectId;
   const mode: ChatMode = chat?.mode ?? 'chat';
   const config = useWorkflow((state) => state.projects[projectId]?.config);
@@ -235,6 +285,27 @@ export function Composer({ projectId, chatId, chat }: { projectId: string; chatI
     setAttachments([]);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
+    if (mention && fileMenu.length > 0) {
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        const step = event.key === 'ArrowDown' ? 1 : -1;
+        setMenuIndex((menuIndex + step + fileMenu.length) % fileMenu.length);
+        return;
+      }
+      if (event.key === 'Enter' || event.key === 'Tab') {
+        event.preventDefault();
+        const path = fileMenu[Math.min(menuIndex, fileMenu.length - 1)];
+        if (path) {
+          chooseFile(path);
+        }
+        return;
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setMenuDismissed(true);
+        return;
+      }
+    }
     if (menuOpen && menu.length > 0) {
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault();
@@ -298,17 +369,31 @@ export function Composer({ projectId, chatId, chat }: { projectId: string; chatI
         </div>
       )}
       {menuOpen && <SlashMenu entries={menu} active={Math.min(menuIndex, menu.length - 1)} onChoose={choose} onHover={setMenuIndex} />}
+      {mention && <FileMenu files={fileMenu} active={Math.min(menuIndex, Math.max(fileMenu.length - 1, 0))} loading={files === null} onChoose={chooseFile} onHover={setMenuIndex} />}
+      {referenced.length > 0 && (
+        <div className="mb-1 flex flex-wrap items-center gap-1 text-[11px] text-muted" aria-label="Referenced files">
+          <span>Files:</span>
+          {referenced.map((path) => (
+            <span key={path} className="rounded border border-line px-1.5 font-mono" title={path}>
+              {path.slice(path.lastIndexOf('/') + 1)}
+            </span>
+          ))}
+        </div>
+      )}
       <textarea
+        ref={textArea}
         value={text}
         rows={3}
-        placeholder={running ? 'Agent is running — Queue adds your message after this turn' : 'Message Claude Code  (Enter to send, Shift+Enter for a new line)'}
+        placeholder={running ? 'Agent is running — Queue adds your message after this turn' : 'Message Claude Code  (Enter to send, Shift+Enter for a new line, @ to reference a file)'}
         className="w-full resize-none rounded border border-line bg-bg p-2 text-fg outline-none focus:border-accent"
         onChange={(event) => {
           setText(event.target.value);
+          setCaret(event.target.selectionStart);
           setMenuDismissed(false);
           setMenuIndex(0);
         }}
         onKeyDown={onKeyDown}
+        onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
         onPaste={onPaste}
       />
       <div className="mt-2 flex flex-wrap items-center gap-2">

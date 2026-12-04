@@ -7,6 +7,7 @@ mod git_ops;
 mod jsonfile;
 mod orchestration;
 mod paths;
+mod project_files;
 mod projects;
 mod pty;
 mod scaffold;
@@ -150,6 +151,12 @@ async fn orchestration_choose_folder(app: AppHandle) -> AppResult<bool> {
         Ok(true)
     })
     .await
+}
+
+/// The project's files for the chat's `@` picker, relative to the project folder.
+#[tauri::command]
+async fn project_files(project_path: PathBuf) -> AppResult<Vec<String>> {
+    blocking(move || Ok(project_files::list(&project_path, project_files::MAX_PROJECT_FILES))).await
 }
 
 /// The branch and uncommitted mark of each repo the project works in.
@@ -714,6 +721,7 @@ pub fn run() {
             orchestration_clear_folder,
             orchestration_set_repo,
             orchestration_repo_status,
+            project_files,
             orchestration_add_repo,
             orchestration_json_script,
             orchestration_run_command,

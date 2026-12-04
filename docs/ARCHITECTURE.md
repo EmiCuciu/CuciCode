@@ -287,6 +287,7 @@ A session is opened lazily: viewing an old session only loads its history; the C
 | `plugin_action`, `marketplace_add/update/remove` | Plugins and marketplaces through the `claude` command |
 | `secrets_names`, `secrets_set`, `secrets_delete` | Keychain secrets; values are write-only from the UI |
 | `orchestration_view`, `orchestration_set_value`, `orchestration_set_folder` | The project's team plugin (commands, settings, key names, repos, pipelines), its settings and the local-folder override |
+| `project_files` | The project's files for the chat's `@` picker: `git ls-files` (tracked and untracked, not ignored) in each repo, a plain walk elsewhere, at most 20 000 |
 | `orchestration_set_repo`, `orchestration_add_repo`, `orchestration_repo_status` | Which repos of a parent folder the project uses; each repo's branch and uncommitted changes |
 | `orchestration_json_script`, `orchestration_run_command` | A plugin script that answers with JSON (setting options, pickers); a plugin script command |
 | `voice_status`, `voice_download_model`, `voice_start`, `voice_stop` | Push-to-talk; `voice_stop` returns the transcript; event `voice://download` reports model download progress |
