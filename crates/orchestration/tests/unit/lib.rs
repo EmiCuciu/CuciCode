@@ -11,7 +11,8 @@ fn temp(name: &str) -> PathBuf {
 
 #[test]
 fn encodes_basic_auth_like_the_atlassian_header_expects() {
-    assert_eq!(base64(b"me@x.ro:token"), "bWVAeC5ybzp0b2tlbg==");
+    assert_eq!(base64(b"user:pass"), "dXNlcjpwYXNz");
+    assert_eq!(base64(b"foobar"), "Zm9vYmFy");
     assert_eq!(base64(b"ab"), "YWI=");
     assert_eq!(base64(b"abc"), "YWJj");
     assert_eq!(base64(b""), "");
