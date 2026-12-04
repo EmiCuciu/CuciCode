@@ -8,6 +8,7 @@ A desktop UI for Claude Code that makes an agentic workflow visible and controll
 |---|---|
 | `crates/core` | Rust core without a window: projects, settings, git, toolkit, stories, checks, usage |
 | `crates/orchestration` | Rust: the team plugin's manifest, settings, keys and chat context |
+| `crates/agent` | Rust client for the `claude` CLI's stream-json protocol (trial, not used by the app yet) |
 | `apps/desktop/src-tauri` | Tauri shell: commands and events over the crates, sidecar supervisor, terminal, voice |
 | `apps/desktop/src` | UI: React, TypeScript, Vite, Tailwind, Zustand; `features/<area>` per screen area |
 | `sidecar` | Node process on the Claude Agent SDK that runs chats and pipelines |
