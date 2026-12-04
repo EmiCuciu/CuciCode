@@ -51,6 +51,7 @@ pub struct Setting {
     pub placeholder: String,
     pub context: bool,
     pub options_script: Option<ScriptRef>,
+    pub when: Map<String, Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -70,6 +71,29 @@ pub struct Derived {
     pub basic: [String; 2],
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskPipeline {
+    pub kind: Option<String>,
+    pub pipeline: String,
+}
+
+/// The tracker tasks a project can list and the pipelines that run them.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Tasks {
+    pub list: ScriptRef,
+    pub input: String,
+    pub pipelines: Vec<TaskPipeline>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Mockups {
+    pub pull: Option<ScriptRef>,
+    pub attach: Option<ScriptRef>,
+}
+
 /// What a plugin's `orchestration.json` declares for the app. Claude Code itself ignores this file.
 #[derive(Debug, Clone, PartialEq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -80,6 +104,9 @@ pub struct Manifest {
     pub derived: Vec<Derived>,
     pub onboarding: Option<String>,
     pub pipelines: Vec<String>,
+    pub tasks: Option<Tasks>,
+    pub prs: Option<ScriptRef>,
+    pub mockups: Option<Mockups>,
     pub problems: Vec<String>,
 }
 
@@ -214,9 +241,33 @@ fn parse_setting(raw: &Value) -> Result<Setting, String> {
         help: text(record.get("help")).unwrap_or_default(),
         placeholder: text(record.get("placeholder")).unwrap_or_default(),
         context: record.get("context").and_then(Value::as_bool).unwrap_or(false),
+        when: record.get("when").and_then(Value::as_object).map(|when| when.iter().map(|(key, value)| (key.clone(), Value::String(value_text(value)))).collect()).unwrap_or_default(),
         options_script,
         id,
     })
+}
+
+fn parse_tasks(raw: &Value) -> Result<Tasks, String> {
+    let record = raw.as_object().ok_or("tasks must be an object")?;
+    let list = script_ref(record.get("list")).ok_or("tasks.list must name a script inside the plugin")?;
+    let pipelines: Vec<TaskPipeline> = record
+        .get("pipelines")
+        .and_then(Value::as_array)
+        .map(|items| items.iter().filter_map(|item| Some(TaskPipeline { kind: text(item.get("kind")), pipeline: text(item.get("pipeline"))? })).collect())
+        .unwrap_or_default();
+    if pipelines.is_empty() {
+        return Err("tasks.pipelines must name at least one pipeline".into());
+    }
+    Ok(Tasks { list, input: text(record.get("input")).filter(|name| identifier(name)).unwrap_or_else(|| "ticket".into()), pipelines })
+}
+
+fn optional_script(document: &Value, key: &str, problems: &mut Vec<String>) -> Option<ScriptRef> {
+    let raw = document.get(key)?;
+    let reference = script_ref(Some(raw));
+    if reference.is_none() {
+        problems.push(format!("{key}: must name a script inside the plugin"));
+    }
+    reference
 }
 
 fn parse_secret(raw: &Value) -> Result<Secret, String> {
@@ -272,6 +323,27 @@ pub fn parse(document: &Value) -> Manifest {
         }
     }
     manifest.onboarding = text(document.get("onboarding"));
+    if let Some(raw) = document.get("tasks") {
+        match parse_tasks(raw) {
+            Ok(tasks) => manifest.tasks = Some(tasks),
+            Err(problem) => manifest.problems.push(problem),
+        }
+    }
+    manifest.prs = optional_script(document, "prs", &mut manifest.problems);
+    if let Some(raw) = document.get("mockups") {
+        let mut problems = Vec::new();
+        let pull = optional_script(raw, "pull", &mut problems);
+        let attach = optional_script(raw, "attach", &mut problems);
+        manifest.problems.extend(problems.into_iter().map(|problem| format!("mockups.{problem}")));
+        manifest.mockups = Some(Mockups { pull, attach });
+    }
+    for setting in &manifest.settings {
+        for key in setting.when.keys() {
+            if !manifest.settings.iter().any(|other| &other.id == key) {
+                manifest.problems.push(format!("setting \"{}\": when names an unknown setting \"{key}\"", setting.id));
+            }
+        }
+    }
     for file in entries("pipelines").iter().filter_map(|item| text(Some(item))) {
         if inside_plugin(&file) {
             manifest.pipelines.push(file);
@@ -306,6 +378,16 @@ pub fn setting_value(setting: &Setting, chosen: &Map<String, Value>) -> Value {
     }
 }
 
+/// Whether a setting applies in this project: every setting its `when` names has the listed value.
+pub fn applies(setting: &Setting, settings: &[Setting], chosen: &Map<String, Value>) -> bool {
+    setting.when.iter().all(|(id, expected)| settings.iter().find(|other| &other.id == id).is_some_and(|other| value_text(&setting_value(other, chosen)) == value_text(expected)))
+}
+
+/// The settings that apply in this project.
+pub fn active_settings<'a>(manifest: &'a Manifest, chosen: &'a Map<String, Value>) -> impl Iterator<Item = &'a Setting> {
+    manifest.settings.iter().filter(move |setting| applies(setting, &manifest.settings, chosen))
+}
+
 pub fn value_text(value: &Value) -> String {
     match value {
         Value::String(text) => text.clone(),
@@ -316,9 +398,7 @@ pub fn value_text(value: &Value) -> String {
 
 /// The project's values of settings marked `context`, for agents; empty when none is set.
 pub fn settings_context(manifest: &Manifest, chosen: &Map<String, Value>) -> String {
-    let lines: Vec<String> = manifest
-        .settings
-        .iter()
+    let lines: Vec<String> = active_settings(manifest, chosen)
         .filter(|setting| setting.context)
         .filter_map(|setting| {
             let value = value_text(&setting_value(setting, chosen));
@@ -396,6 +476,33 @@ mod tests {
         assert_eq!(setting_value(&manifest.settings[1], &chosen), json!("ENG"));
         assert_eq!(settings_context(&manifest, &chosen), "# Project settings\n\nChosen for this project in CuciCode:\n\n- Linear team: ENG (also in $LINEAR_TEAM)");
         assert_eq!(settings_context(&manifest, &Map::new()), "");
+    }
+
+    #[test]
+    fn reads_tasks_prs_mockups_and_when() {
+        let manifest = parse(&json!({
+            "tasks": { "list": { "script": "scripts/tasks.py" }, "input": "ticket", "pipelines": [{ "kind": "bug", "pipeline": "bugfix" }, { "pipeline": "ship-ticket" }] },
+            "prs": { "script": "scripts/branch-prs.py" },
+            "mockups": { "pull": { "script": "scripts/mockup-pull.py" }, "attach": { "script": "../attach.py" } },
+            "settings": [
+                { "id": "tracker", "options": ["linear", "kaneo"], "default": "linear" },
+                { "id": "kaneo-project", "type": "text", "when": { "tracker": "kaneo" } },
+                { "id": "orphan", "type": "text", "when": { "missing": "x" } }
+            ]
+        }));
+        let tasks = manifest.tasks.as_ref().unwrap();
+        assert_eq!(tasks.list.script, "scripts/tasks.py");
+        assert_eq!(tasks.pipelines[0], TaskPipeline { kind: Some("bug".into()), pipeline: "bugfix".into() });
+        assert_eq!(manifest.prs.as_ref().map(|prs| prs.script.as_str()), Some("scripts/branch-prs.py"));
+        let mockups = manifest.mockups.as_ref().unwrap();
+        assert!(mockups.pull.is_some() && mockups.attach.is_none());
+        let problems = manifest.problems.join("\n");
+        assert!(problems.contains("mockups.attach") && problems.contains("unknown setting \"missing\""), "{problems}");
+        let kaneo = &manifest.settings[1];
+        assert!(!applies(kaneo, &manifest.settings, &Map::new()));
+        let chosen = json!({ "tracker": "kaneo" }).as_object().cloned().unwrap_or_default();
+        assert!(applies(kaneo, &manifest.settings, &chosen));
+        assert_eq!(active_settings(&manifest, &chosen).map(|setting| setting.id.as_str()).collect::<Vec<_>>(), ["tracker", "kaneo-project"]);
     }
 
     #[test]

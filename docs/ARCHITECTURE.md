@@ -66,9 +66,9 @@ Methods:
 | `chat.info` | Models, slash commands, subscription type, context usage |
 | `chat.close` | End the session |
 | `permission.respond` | Answer a permission request (`allow` / `deny`, optionally remember) |
-| `sessions.list`, `.messages`, `.rename`, `.delete`, `.fork` | Session management through the SDK's session functions |
+| `sessions.list`, `.messages`, `.rename`, `.delete`, `.fork` | Session management through the SDK's session functions; the list leaves out sessions pipeline stages ran in |
 | `orchestration.catalog`, `orchestration.script` | The team plugin's pipelines, and running one of its scripts; called only by the Rust core |
-| `pipeline.list`, `.start`, `.answer`, `.stop`, `.dismiss` | Plugin pipeline runs; the core adds the plugin context (keys, settings, repos) to each call |
+| `pipeline.list`, `.start`, `.answer`, `.stop`, `.dismiss`, `.resume` | Plugin pipeline runs; the core adds the plugin context (keys, settings, repos) to each call |
 | `pipeline.proposalRespond` | Start or decline a pipeline the chat agent proposed through `run_pipeline` |
 
 Every request is validated against its schema before it runs; an invalid request gets an error response and never reaches the SDK.
@@ -207,7 +207,7 @@ A plugin that ships `orchestration.json` drives the workflow of the projects tha
 
 Command kinds: `pipeline` opens the start form and runs on the engine; `skill` and `agent` send a message to the chat; `script` runs the plugin script directly (`py -3` / `node` / Git Bash) with `ARG_*` variables and shows its output. Commands with a `confirm` text, arguments or several repos open a form first.
 
-A run shows as a live block in the chat that started it: each stage with its status, items per component, notes and report, and what it waits for (approve a gate, confirm, fill a form, retry/skip/stop a failure). Waiting runs and pending proposals also appear in the Inbox. A repo without `.claude/repo.json` gets an "Onboard" button that runs the plugin's onboarding pipeline on that repo only. When a project uses a team plugin, the Inspector hides CuciCode's own story pipeline panels.
+A run started from a button, the Tasks list or onboarding gets its own chat (`<projectId>::run:<id>`), shown as a tab over the conversation while it runs or is open; a run the chat agent proposed stays in that chat. In a run's chat, `pipeline_status` and `resume_pipeline` see only that run. The Inspector's drawer lists the tracker's tasks (Tasks), the project's run history (Pipelines) and sessions; chips under the plugin bar show each repo's branch, uncommitted changes and the run using it. A run shows as a live block in its chat: each stage with its status, items per component, notes and report, and what it waits for (approve a gate, confirm, fill a form, retry/skip/stop a failure). Waiting runs and pending proposals also appear in the Inbox. A repo without `.claude/repo.json` gets an "Onboard" button that runs the plugin's onboarding pipeline on that repo only. When a project uses a team plugin, the Inspector hides CuciCode's own story pipeline panels.
 
 ## Usage
 
@@ -287,6 +287,7 @@ A session is opened lazily: viewing an old session only loads its history; the C
 | `plugin_action`, `marketplace_add/update/remove` | Plugins and marketplaces through the `claude` command |
 | `secrets_names`, `secrets_set`, `secrets_delete` | Keychain secrets; values are write-only from the UI |
 | `orchestration_view`, `orchestration_set_value`, `orchestration_set_folder` | The project's team plugin (commands, settings, key names, repos, pipelines), its settings and the local-folder override |
+| `orchestration_set_repo`, `orchestration_add_repo`, `orchestration_repo_status` | Which repos of a parent folder the project uses; each repo's branch and uncommitted changes |
 | `orchestration_json_script`, `orchestration_run_command` | A plugin script that answers with JSON (setting options, pickers); a plugin script command |
 | `voice_status`, `voice_download_model`, `voice_start`, `voice_stop` | Push-to-talk; `voice_stop` returns the transcript; event `voice://download` reports model download progress |
 

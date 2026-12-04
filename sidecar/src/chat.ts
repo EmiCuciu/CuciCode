@@ -4,12 +4,10 @@ import type { Attachment, ChatInfo, MethodParams, RewindResult } from '@cucicode
 import { AsyncQueue } from './asyncQueue.ts';
 import { buildAgentEnv } from './env.ts';
 import { normalizeMessage } from './normalize.ts';
-import { pipelineServer, PIPELINE_SERVER, RUN_PIPELINE_TOOL } from './orchestration/pipelineTool.ts';
+import { pipelineServer, PIPELINE_SERVER, PIPELINE_TOOLS, type PipelineToolHandlers } from './orchestration/pipelineTool.ts';
 import { catalog } from './orchestration/pipelineDef.ts';
 import { allowedPluginEnv } from './orchestration/reservedEnv.ts';
 import type { ChatEmit, PermissionBroker } from './permissions.ts';
-
-export type ProposePipeline = (name: string, inputs: Record<string, string | boolean>, repo: string | null) => Promise<string>;
 
 type ContentBlock = Record<string, unknown>;
 
@@ -33,18 +31,18 @@ export function attachmentToBlock(attachment: Attachment): ContentBlock {
   return { type: 'document', title: attachment.name, source: { type: 'text', media_type: 'text/plain', data: text } };
 }
 
-function orchestrationOptions(params: MethodParams<'chat.open'>, propose: ProposePipeline | null): Record<string, unknown> {
+function orchestrationOptions(params: MethodParams<'chat.open'>, tools: PipelineToolHandlers | null): Record<string, unknown> {
   const orchestration = params.orchestration;
   if (!orchestration) {
     return {};
   }
   const pipelines = catalog(orchestration.pipelines).pipelines;
-  const tool = propose !== null && pipelines.length > 0;
+  const tool = tools !== null && pipelines.length > 0;
   return {
     ...(orchestration.context ? { systemPrompt: { type: 'preset', preset: 'claude_code', append: orchestration.context } } : {}),
     ...(orchestration.loadExplicitly ? { plugins: [{ type: 'local', path: orchestration.pluginPath }] } : {}),
-    ...(tool ? { mcpServers: { [PIPELINE_SERVER]: pipelineServer(pipelines, propose) } } : {}),
-    ...(tool ? { allowedTools: [...(params.allowedTools ?? []), RUN_PIPELINE_TOOL] } : {}),
+    ...(tool ? { mcpServers: { [PIPELINE_SERVER]: pipelineServer(pipelines, tools) } } : {}),
+    ...(tool ? { allowedTools: [...(params.allowedTools ?? []), ...PIPELINE_TOOLS] } : {}),
   };
 }
 
@@ -62,7 +60,7 @@ export class ChatSession {
     private readonly emit: ChatEmit,
     private readonly broker: PermissionBroker,
     private readonly log: (message: string) => void,
-    propose: ProposePipeline | null = null,
+    tools: PipelineToolHandlers | null = null,
   ) {
     this.query = query({
       prompt: this.input,
@@ -86,7 +84,7 @@ export class ChatSession {
         forwardSubagentText: true,
         env: buildAgentEnv(process.env, { ...params.env, ...allowedPluginEnv(params.orchestration?.env ?? {}) }),
         stderr: (data) => this.log(`[${params.chatId}] ${data.trimEnd()}`),
-        ...orchestrationOptions(params, propose),
+        ...orchestrationOptions(params, tools),
       },
     });
     void this.pump();

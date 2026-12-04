@@ -13,12 +13,48 @@ import {
   parsePickGroups,
   pipelineFields,
   projectOfChat,
+  repoDetails,
+  runChatId,
+  runChatTabs,
+  isRunChat,
   runsOfChat,
   sessionText,
+  visibleSettings,
+  workRepos,
 } from './orchestrationLogic.ts';
-import type { OrchestrationOverview, PluginCommand } from './types.ts';
+import type { OrchestrationOverview, PluginCommand, PluginSetting, RepoState } from './types.ts';
 
 const command = (patch: Partial<PluginCommand>): PluginCommand => ({ id: 'x', label: 'X', kind: 'skill', target: 'x', prompt: null, args: [], confirm: null, ...patch });
+
+const repo = (patch: Partial<RepoState>): RepoState => ({
+  path: '/w/x',
+  name: 'x',
+  onboarded: false,
+  components: [],
+  git: true,
+  included: true,
+  added: false,
+  stacks: [],
+  base: null,
+  protected: [],
+  hotfixBase: null,
+  ...patch,
+});
+
+const setting = (patch: Partial<PluginSetting>): PluginSetting => ({
+  id: 'x',
+  label: 'X',
+  type: 'select',
+  options: [],
+  default: '',
+  env: null,
+  help: '',
+  placeholder: '',
+  context: false,
+  optionsScript: null,
+  when: {},
+  ...patch,
+});
 
 const overview: OrchestrationOverview = {
   plugin: { name: 'nexttech-toolkit', version: '0.4.0', path: '/p', source: 'installed', loadExplicitly: false },
@@ -32,11 +68,16 @@ const overview: OrchestrationOverview = {
     derived: [],
     onboarding: 'onboarding',
     pipelines: [],
+    tasks: null,
+    prs: null,
+    mockups: null,
     problems: [],
   },
   repos: [
-    { path: '/w/api', name: 'api', onboarded: true, components: ['api', 'shared'] },
-    { path: '/w/web', name: 'web', onboarded: false, components: [] },
+    repo({ path: '/w/api', name: 'api', onboarded: true, components: ['api', 'shared'] }),
+    repo({ path: '/w/web', name: 'web' }),
+    repo({ path: '/w/mobile', name: 'mobile', included: false, components: ['mobile'] }),
+    repo({ path: '/w/designs', name: 'designs', git: false, included: false }),
   ],
   values: {},
   secretsSet: ['BITBUCKET_EMAIL'],
@@ -99,6 +140,29 @@ describe('project state', () => {
     expect(missingSecrets(overview)).toEqual(['Linear API key']);
   });
 
+  it('works only in the git repos the user kept', () => {
+    expect(workRepos(overview).map((item) => item.name)).toEqual(['api', 'web']);
+    expect(workRepos(null)).toEqual([]);
+  });
+
+  it('describes a repo by its branch flow and component stacks', () => {
+    const onboarded = repo({ base: 'development', protected: ['main', 'development'], hotfixBase: 'main', components: ['svc', 'ui'], stacks: ['java-maven', ''] });
+    expect(repoDetails(onboarded)).toEqual(['base development · protected main, development · hotfix from main', 'components: svc (java-maven), ui']);
+    expect(repoDetails(repo({}))).toEqual([]);
+  });
+
+  it('shows the settings of the chosen tracker only', () => {
+    const settings = [
+      setting({ id: 'tracker', options: ['linear', 'kaneo'], default: 'linear' }),
+      setting({ id: 'linear-team', when: { tracker: 'linear' } }),
+      setting({ id: 'kaneo-project', when: { tracker: 'kaneo' } }),
+      setting({ id: 'orphan', when: { missing: 'x' } }),
+    ];
+    const withSettings = (values: OrchestrationOverview['values']): OrchestrationOverview => ({ ...overview, manifest: { ...overview.manifest, settings }, values });
+    expect(visibleSettings(withSettings({})).map((item) => item.id)).toEqual(['tracker', 'linear-team']);
+    expect(visibleSettings(withSettings({ tracker: 'kaneo' })).map((item) => item.id)).toEqual(['tracker', 'kaneo-project']);
+  });
+
   it("keeps a chat's runs in the order they started", () => {
     const run = (id: string, chatId: string, createdAt: number) => ({ id, chatId, createdAt }) as RunView;
     const runs = { b: run('b', 'p', 2), a: run('a', 'p', 1), c: run('c', 'other', 0) };
@@ -109,5 +173,29 @@ describe('project state', () => {
     expect(projectOfChat(['p1', 'p2'], 'p2')).toBe('p2');
     expect(projectOfChat(['p1', 'p2'], 'p1::S-3')).toBe('p1');
     expect(projectOfChat(['p1'], 'other')).toBeNull();
+  });
+
+  describe('run chats', () => {
+    const run = (id: string, chatId: string, status: RunView['status'], createdAt: number) => ({ id, chatId, status, createdAt }) as RunView;
+
+    it('tells a run chat from the main chat and worker chats', () => {
+      const chatId = runChatId('p1', 'k1');
+      expect(isRunChat(chatId)).toBe(true);
+      expect(isRunChat('p1')).toBe(false);
+      expect(isRunChat('p1::S1')).toBe(false);
+      expect(projectOfChat(['p1'], chatId)).toBe('p1');
+    });
+
+    it('shows a tab for each active run chat and the open one, active first, once each', () => {
+      const runs = [
+        run('a', runChatId('p1', 'a'), 'done', 1),
+        run('b', runChatId('p1', 'b'), 'running', 2),
+        run('c', runChatId('p1', 'c'), 'done', 3),
+        run('d', 'p1', 'running', 4),
+        run('e', runChatId('p1', 'b'), 'waiting', 5),
+      ];
+      expect(runChatTabs(runs, runChatId('p1', 'a')).map((entry) => entry.id)).toEqual(['e', 'a']);
+      expect(runChatTabs(runs, null).map((entry) => entry.id)).toEqual(['e']);
+    });
   });
 });

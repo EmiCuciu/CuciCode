@@ -13,7 +13,7 @@ import type {
   SessionSummary,
   TimelineEvent,
 } from '@cucicode/protocol';
-import type { ArgValues, OrchestrationOverview } from '../features/orchestration/types.ts';
+import type { ArgValues, OrchestrationOverview, RepoStatus } from '../features/orchestration/types.ts';
 import type { ItemKind, ItemScope, Project, ProjectUiSettings, ResolvedSetting, ScopeFile, SettingsScope, ToolkitScan, ValidationProblem } from './types.ts';
 
 export const SIDECAR_EVENT = 'sidecar://event';
@@ -39,6 +39,7 @@ interface SidecarResults {
   'orchestration.script': never;
   'pipeline.list': RunView[];
   'pipeline.start': RunView;
+  'pipeline.resume': RunView;
   'pipeline.answer': null;
   'pipeline.stop': null;
   'pipeline.dismiss': null;
@@ -215,6 +216,9 @@ export const orchestrationApi = {
   setValue: (projectPath: string, id: string, value: unknown): Promise<void> => invoke('orchestration_set_value', { projectPath, id, value: value ?? null }),
   chooseFolder: (): Promise<boolean> => invoke('orchestration_choose_folder'),
   clearFolder: (): Promise<void> => invoke('orchestration_clear_folder'),
+  setRepo: (projectPath: string, repo: string, included: boolean): Promise<void> => invoke('orchestration_set_repo', { projectPath, repo, included }),
+  addRepo: (projectPath: string): Promise<boolean> => invoke('orchestration_add_repo', { projectPath }),
+  repoStatus: (projectPath: string): Promise<RepoStatus[]> => invoke('orchestration_repo_status', { projectPath }),
   jsonScript: (projectPath: string, script: string, args: Record<string, string>): Promise<JsonScriptResult> =>
     invoke('orchestration_json_script', { projectPath, script, args }),
   runCommand: (projectPath: string, commandId: string, args: ArgValues, repo: string | null): Promise<ScriptResult> =>

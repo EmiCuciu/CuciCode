@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { useNav } from '../../state/nav.ts';
-import { missingSecrets, notOnboarded, orderedCommands } from './orchestrationLogic.ts';
+import { missingSecrets, notOnboarded, orderedCommands, workRepos } from './orchestrationLogic.ts';
 import { useOrchestration } from './orchestrationStore.ts';
+import { RepoChips } from './RepoChips.tsx';
 import type { PluginCommand } from './types.ts';
 
 const KIND_HINT: Record<PluginCommand['kind'], string> = {
-  pipeline: 'Runs the plugin pipeline beside this chat, stage by stage, in plain code',
+  pipeline: 'Runs the plugin pipeline in its own chat, stage by stage, in plain code',
   skill: 'Sends the plugin skill to this chat',
   agent: 'Asks this chat to use the plugin agent',
   script: 'Runs the plugin script directly, without a model',
@@ -48,7 +49,7 @@ export function PluginBar({ projectId }: { projectId: string }) {
   const keys = missingSecrets(overview);
   const onboarding = overview.manifest.onboarding;
   const choose = (command: PluginCommand): void => {
-    if (command.args.length > 0 || command.confirm || command.kind === 'pipeline' || (command.kind === 'script' && overview.repos.length > 1)) {
+    if (command.args.length > 0 || command.confirm || command.kind === 'pipeline' || (command.kind === 'script' && workRepos(overview).length > 1)) {
       openForm(projectId, command.kind === 'pipeline' ? { kind: 'pipeline', pipeline: command.target, repo: null, proposalId: null, given: {} } : { kind: 'command', command });
     } else {
       void runCommand(projectId, command, {}, null);
@@ -75,6 +76,7 @@ export function PluginBar({ projectId }: { projectId: string }) {
           ))}
         {busy && <span className="font-mono text-[11px] text-muted">running {busy}…</span>}
       </div>
+      {expanded && <RepoChips projectId={projectId} />}
       {expanded && onboarding && pending.length > 0 && (
         <div className="mt-2 flex flex-wrap items-center gap-2 rounded border border-warn/50 bg-warn/10 px-2 py-1 text-warn">
           <span>Not onboarded for the team plugin: {pending.map((repo) => repo.name).join(', ')}.</span>

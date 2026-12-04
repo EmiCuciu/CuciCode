@@ -31,6 +31,8 @@ export interface PluginSetting {
   placeholder: string;
   context: boolean;
   optionsScript: ScriptRef | null;
+  /** Applies only while each named setting has this value. */
+  when: Record<string, string>;
 }
 
 export interface PluginSecret {
@@ -48,7 +50,16 @@ export interface Manifest {
   derived: { env: string; basic: [string, string] }[];
   onboarding: string | null;
   pipelines: string[];
+  tasks: TasksSource | null;
+  prs: ScriptRef | null;
+  mockups: { pull: ScriptRef | null; attach: ScriptRef | null } | null;
   problems: string[];
+}
+
+export interface TasksSource {
+  list: ScriptRef;
+  input: string;
+  pipelines: { kind: string | null; pipeline: string }[];
 }
 
 export interface RepoState {
@@ -56,6 +67,17 @@ export interface RepoState {
   name: string;
   onboarded: boolean;
   components: string[];
+  /** False for a folder without git: pipelines can't work in it. */
+  git: boolean;
+  /** False when the user removed it from the project. */
+  included: boolean;
+  /** Added from outside the project folder. */
+  added: boolean;
+  /** Each component's stack, in the order of `components`. */
+  stacks: string[];
+  base: string | null;
+  protected: string[];
+  hotfixBase: string | null;
 }
 
 export interface LocatedPlugin {
@@ -96,3 +118,35 @@ export interface PickGroup {
 }
 
 export type ArgValues = Record<string, string | boolean>;
+
+export interface RepoStatus {
+  path: string;
+  name: string;
+  branch: string | null;
+  dirty: boolean;
+}
+
+/** The open pull request of a repo's current branch, from the plugin's `prs` script. */
+export interface BranchPr {
+  id: string;
+  title: string;
+  url: string;
+  destination: string;
+  approvals: number;
+  others: number;
+}
+
+/** A ticket from the project's tracker, from the plugin's `tasks` script. */
+export interface TrackerTask {
+  id: string;
+  title: string;
+  kind: string;
+  state: string;
+  stateType: string;
+  assignee: string;
+  mine: boolean;
+  priority: number;
+  labels: string[];
+  url: string;
+  fill: Record<string, string>;
+}

@@ -13,7 +13,8 @@ import type {
 import { PipelineEngine, type Executors, type RunState } from './engine.ts';
 import { pluginEnvironment, realExecutors, runOwner } from './executors.ts';
 import { catalog, insidePlugin, loadPipelines } from './pipelineDef.ts';
-import { RunStore, runsRoot } from './runStore.ts';
+import { RESUME_PIPELINE_TOOL } from './pipelineTool.ts';
+import { RunStore, runsRoot, StageSessions } from './runStore.ts';
 import { argEnv, runJsonScript, runScript } from './scripts.ts';
 
 export interface OrchestratorDeps {
@@ -23,10 +24,16 @@ export interface OrchestratorDeps {
   cancelApprovals: (owner: string) => void;
   /** Tells a chat's session what a pipeline did, with its next message, so no extra model turn is spent. */
   addChatContext: (chatId: string, text: string) => void;
+  /** Asks the user in a chat, whatever its permission mode, with no way to remember the answer. */
+  askUser: (chatId: string, request: { toolName: string; input: Record<string, unknown>; title: string; description: string | null }, signal: AbortSignal) => Promise<boolean>;
   log: (message: string) => void;
   root?: string;
   executors?: (context: () => OrchestrationContext) => Executors;
 }
+
+const STATUS_EARLIER_RUNS = 5;
+
+const isPausedOnFailure = (run: RunView): boolean => run.status === 'waiting' && run.waiting?.kind === 'failed';
 
 interface ProjectEngine {
   engine: PipelineEngine;
@@ -46,9 +53,16 @@ export class Orchestrator {
   private readonly projects = new Map<string, ProjectEngine>();
   private readonly proposals = new Map<string, Proposal>();
   private readonly root: string;
+  private readonly stageSessions: StageSessions;
 
   constructor(private readonly deps: OrchestratorDeps) {
     this.root = deps.root ?? runsRoot();
+    this.stageSessions = new StageSessions(this.root);
+  }
+
+  /** Whether a saved session is one a pipeline stage ran in, which the project's session list leaves out. */
+  isStageSession(sessionId: string): boolean {
+    return this.stageSessions.has(sessionId);
   }
 
   catalog(context: OrchestrationContext): PipelineCatalog {
@@ -89,6 +103,65 @@ export class Orchestrator {
 
   dismiss(params: MethodParams<'pipeline.dismiss'>): void {
     this.withContext(params.projectPath, params.orchestration).engine.dismiss(params.runId);
+  }
+
+  /** Goes on with a failed or stopped run, or retries the failed stage a run is paused on; instructions go once to the next agent. */
+  resume(params: MethodParams<'pipeline.resume'>): RunView {
+    const { engine } = this.withContext(params.projectPath, params.orchestration);
+    return this.goOn(engine, params.runId, params.instructions ?? '');
+  }
+
+  private goOn(engine: PipelineEngine, runId: string, instructions: string): RunView {
+    const run = engine.find(runId);
+    if (isPausedOnFailure(run)) {
+      engine.retry(runId, instructions);
+      return engine.find(runId);
+    }
+    return engine.view(engine.resume(runId, instructions));
+  }
+
+  /** The pipeline_status tool: a chat's latest run (or the one named) as text, with its earlier runs listed. */
+  chatStatus(chatId: string, projectPath: string, context: OrchestrationContext, runId: string | null): string {
+    const [latest, ...older] = this.chatRuns(chatId, projectPath, context, runId);
+    if (!latest) {
+      throw new Error(runId ? 'This chat has no such run.' : 'No pipeline has run in this chat.');
+    }
+    const earlier = older.slice(0, STATUS_EARLIER_RUNS).map(({ view }) => `${view.title} (run ${view.id}) ${view.status}`);
+    return latest.engine.describe(latest.view.id) + (earlier.length > 0 ? `\n\nEarlier runs in this chat: ${earlier.join('; ')}` : '');
+  }
+
+  /** The resume_pipeline tool: asks the user first, every time, then goes on with the chat's latest run that can. */
+  async chatResume(chatId: string, projectPath: string, context: OrchestrationContext, instructions: string, runId: string | null, signal: AbortSignal): Promise<string> {
+    const found = this.chatRuns(chatId, projectPath, context, runId).find(({ view }) => view.status === 'failed' || view.status === 'stopped' || isPausedOnFailure(view));
+    if (!found) {
+      throw new Error(runId ? 'That run has neither ended nor paused on a failed stage.' : 'This chat has no failed, stopped or paused pipeline to go on with.');
+    }
+    const { engine, view } = found;
+    const at = isPausedOnFailure(view) && view.waiting ? view.waiting.stageId : null;
+    const allowed = await this.deps.askUser(
+      chatId,
+      {
+        toolName: RESUME_PIPELINE_TOOL,
+        input: { run: view.id, instructions },
+        title: `${at ? `Retry ${view.title} at ${at}` : `Resume ${view.title}`}?`,
+        description: instructions.trim() ? `With these instructions for the next agent: ${instructions.trim()}` : null,
+      },
+      signal,
+    );
+    if (!allowed) {
+      return `The user did not resume ${view.title}. Ask what they want instead.`;
+    }
+    const withInstructions = instructions.trim() ? ', with your instructions' : '';
+    const resumed = this.goOn(engine, view.id, instructions);
+    const stage = resumed.waiting?.stageId ?? resumed.stages.find((item) => item.status === 'running' || item.status === 'pending')?.id;
+    return `${at ? `Retrying ${view.title}'s ${at}` : `Resumed ${view.title}${stage ? ` at ${stage}` : ''}`}${withInstructions}. It shows in this chat; you'll hear how it ends.`;
+  }
+
+  private chatRuns(chatId: string, projectPath: string, context: OrchestrationContext, runId: string | null): { engine: PipelineEngine; view: RunView }[] {
+    this.engineFor(projectPath, context);
+    return [...this.projects.values()]
+      .flatMap(({ engine }) => engine.chatRuns(chatId, runId).map((view) => ({ engine, view })))
+      .sort((left, right) => right.view.updatedAt - left.view.updatedAt);
   }
 
   /** Called by a chat's run_pipeline tool; resolves once the user starts or declines the pipeline. */
@@ -165,7 +238,7 @@ export class Orchestrator {
     if (!entry) {
       const store = new RunStore(this.root, projectPath);
       const current = (): OrchestrationContext => this.projects.get(projectPath)?.context ?? context;
-      const executors = this.deps.executors?.(current) ?? realExecutors({ context: current, runsDir: this.root, canUseTool: this.deps.canUseTool, log: this.deps.log });
+      const executors = this.deps.executors?.(current) ?? realExecutors({ context: current, runsDir: this.root, canUseTool: this.deps.canUseTool, log: this.deps.log, onSession: (id) => this.stageSessions.add(id) });
       const engine = new PipelineEngine(
         () => executors,
         (runs) => {

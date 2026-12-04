@@ -20,34 +20,55 @@ export class PermissionBroker {
   /** Asks in `chatId`'s timeline; `owner` is what cancels the request when it ends (the chat, or a pipeline run). */
   canUseToolFor(chatId: string, owner: string = chatId): CanUseTool {
     return (toolName, input, options) =>
-      new Promise<PermissionResult>((resolve) => {
-        const requestId = randomUUID();
-        const suggestions = options.suggestions;
-        this.pending.set(requestId, { chatId, owner, input, suggestions, resolve });
-        options.signal.addEventListener(
-          'abort',
-          () => {
-            if (this.pending.delete(requestId)) {
-              this.emitResolved(chatId, requestId, 'cancelled');
-              resolve({ behavior: 'deny', message: 'Permission request cancelled' });
-            }
-          },
-          { once: true },
-        );
-        this.emit(chatId, {
-          kind: 'permission_request',
-          id: requestId,
-          ts: Date.now(),
-          category: 'permission',
-          parentToolUseId: null,
-          requestId,
-          toolName,
-          input,
-          title: options.title ?? null,
-          description: options.description ?? options.decisionReason ?? null,
-          canRemember: (suggestions?.length ?? 0) > 0,
-        });
+      this.request(chatId, owner, {
+        toolName,
+        input,
+        suggestions: options.suggestions,
+        title: options.title ?? null,
+        description: options.description ?? options.decisionReason ?? null,
+        signal: options.signal,
       });
+  }
+
+  /** Asks in `chatId`'s timeline whatever the chat's permission mode, with no way to remember the answer. */
+  async ask(chatId: string, request: { toolName: string; input: Record<string, unknown>; title: string; description: string | null }, signal: AbortSignal): Promise<boolean> {
+    const result = await this.request(chatId, chatId, { ...request, suggestions: undefined, signal });
+    return result.behavior === 'allow';
+  }
+
+  private request(
+    chatId: string,
+    owner: string,
+    request: { toolName: string; input: Record<string, unknown>; suggestions: PermissionUpdate[] | undefined; title: string | null; description: string | null; signal: AbortSignal },
+  ): Promise<PermissionResult> {
+    return new Promise<PermissionResult>((resolve) => {
+      const requestId = randomUUID();
+      const { toolName, input, suggestions } = request;
+      this.pending.set(requestId, { chatId, owner, input, suggestions, resolve });
+      request.signal.addEventListener(
+        'abort',
+        () => {
+          if (this.pending.delete(requestId)) {
+            this.emitResolved(chatId, requestId, 'cancelled');
+            resolve({ behavior: 'deny', message: 'Permission request cancelled' });
+          }
+        },
+        { once: true },
+      );
+      this.emit(chatId, {
+        kind: 'permission_request',
+        id: requestId,
+        ts: Date.now(),
+        category: 'permission',
+        parentToolUseId: null,
+        requestId,
+        toolName,
+        input,
+        title: request.title,
+        description: request.description,
+        canRemember: (suggestions?.length ?? 0) > 0,
+      });
+    });
   }
 
   respond(params: MethodParams<'permission.respond'>): void {
@@ -59,7 +80,7 @@ export class PermissionBroker {
     if (params.behavior === 'allow') {
       entry.resolve({
         behavior: 'allow',
-        updatedInput: entry.input,
+        updatedInput: params.answers ? { ...entry.input, answers: params.answers } : entry.input,
         ...(params.remember && entry.suggestions ? { updatedPermissions: entry.suggestions } : {}),
       });
       this.emitResolved(entry.chatId, params.requestId, 'allowed');

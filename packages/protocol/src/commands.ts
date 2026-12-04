@@ -57,6 +57,8 @@ export const methodSchemas = {
     behavior: z.enum(['allow', 'deny']),
     remember: z.boolean().optional(),
     message: z.string().optional(),
+    /** The user's answers to an AskUserQuestion request, keyed by question text. */
+    answers: z.record(z.string(), z.string()).optional(),
   }),
   'sessions.list': z.object({ cwd: z.string().min(1), limit: z.number().int().positive().optional() }),
   'sessions.messages': z.object({ cwd: z.string().min(1), sessionId: z.string().min(1) }),
@@ -83,6 +85,12 @@ export const methodSchemas = {
   'pipeline.answer': z.object({ projectPath: z.string().min(1), runId: z.string().min(1), answer: runAnswerSchema, orchestration: orchestrationContextSchema }),
   'pipeline.stop': z.object({ projectPath: z.string().min(1), runId: z.string().min(1), orchestration: orchestrationContextSchema }),
   'pipeline.dismiss': z.object({ projectPath: z.string().min(1), runId: z.string().min(1), orchestration: orchestrationContextSchema }),
+  'pipeline.resume': z.object({
+    projectPath: z.string().min(1),
+    runId: z.string().min(1),
+    instructions: z.string().optional(),
+    orchestration: orchestrationContextSchema,
+  }),
   'pipeline.proposalRespond': z.object({
     projectPath: z.string().min(1),
     orchestration: orchestrationContextSchema,

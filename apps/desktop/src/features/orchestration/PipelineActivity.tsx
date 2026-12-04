@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import type { RunView, RunWaiting, StageStatus } from '@cucicode/protocol';
 import { Markdown } from '../chat/Markdown.tsx';
-import { isActive, runsOfChat } from './orchestrationLogic.ts';
+import { CommentCards, PostedComments } from './CommentCards.tsx';
+import { isActive, runsOfChat, shownStages, stageMeta } from './orchestrationLogic.ts';
 import { useOrchestration } from './orchestrationStore.ts';
 
 const STATUS_MARK: Record<StageStatus, { mark: string; tone: string }> = {
@@ -71,6 +72,12 @@ function Waiting({ projectId, run, waiting }: { projectId: string; run: RunView;
           <button type="submit" className={`${button} mt-1 bg-accent/20 text-accent hover:bg-accent/30`}>Continue</button>
         </form>
       )}
+      {waiting.kind === 'edit' && (
+        <>
+          {waiting.report && <div className="mb-2 max-h-60 overflow-y-auto rounded border border-line bg-bg p-2"><Markdown text={waiting.report} /></div>}
+          <CommentCards waiting={waiting} onSend={(comments) => send({ kind: 'edit', comments })} />
+        </>
+      )}
       {waiting.kind === 'failed' && (
         <>
           <pre className="max-h-60 overflow-auto font-mono text-[12px] whitespace-pre-wrap text-bad">{waiting.text}</pre>
@@ -99,6 +106,7 @@ function Stage({ stage }: { stage: RunView['stages'][number] }) {
           </span>
         )}
         {stage.note && <span className="truncate text-[11px] text-muted">{stage.note.split('\n')[0]}</span>}
+        {stageMeta(stage) && <span className="shrink-0 font-mono text-[11px] text-muted" title="Time it ran, its agents' turns and their cost at API prices">{stageMeta(stage)}</span>}
         {stage.report && <span className="ml-auto font-mono text-[11px] text-muted">{open ? 'hide report' : 'report'}</span>}
       </button>
       {open && stage.report && <div className="mt-1 ml-5 max-h-80 overflow-y-auto rounded border border-line bg-bg p-2"><Markdown text={stage.report} /></div>}
@@ -107,6 +115,34 @@ function Stage({ stage }: { stage: RunView['stages'][number] }) {
 }
 
 /** A pipeline run as a live block in the conversation, like a subagent's thread in the terminal. */
+function Resume({ projectId, run }: { projectId: string; run: RunView }) {
+  const resume = useOrchestration((state) => state.resume);
+  const [instructions, setInstructions] = useState('');
+  const [sent, setSent] = useState(false);
+  return (
+    <form
+      className="mt-2 flex gap-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        setSent(true);
+        void resume(projectId, run.id, instructions);
+      }}
+    >
+      <input
+        value={instructions}
+        disabled={sent}
+        aria-label="Instructions for the next agent"
+        placeholder="Optional: what the next agent should do differently"
+        className="flex-1 rounded border border-line bg-bg px-2 py-1 outline-none focus:border-accent"
+        onChange={(event) => setInstructions(event.target.value)}
+      />
+      <button type="submit" disabled={sent} className={`${button} bg-accent/20 text-accent hover:bg-accent/30 disabled:opacity-40`}>
+        Resume
+      </button>
+    </form>
+  );
+}
+
 function RunBlock({ projectId, run }: { projectId: string; run: RunView }) {
   const stop = useOrchestration((state) => state.stop);
   const dismiss = useOrchestration((state) => state.dismiss);
@@ -114,7 +150,7 @@ function RunBlock({ projectId, run }: { projectId: string; run: RunView }) {
     <div className="rounded border border-accent/40 bg-panel p-3">
       <div className="flex items-center gap-2">
         <span className="font-mono text-[11px] tracking-wide text-accent uppercase">pipeline</span>
-        <span className="font-semibold">{run.title}</span>
+        <span className="font-semibold">{run.chatTitle || run.title}</span>
         {run.branch && <span className="font-mono text-[11px] text-muted">{run.branch}</span>}
         <span className={`font-mono text-[11px] ${RUN_TONE[run.status]}`}>{run.status}</span>
         <span className="flex-1" />
@@ -125,12 +161,15 @@ function RunBlock({ projectId, run }: { projectId: string; run: RunView }) {
         )}
       </div>
       <ol className="mt-2 flex flex-col gap-0.5">
-        {run.stages.map((stage) => (
+        {shownStages(run.stages).map((stage) => (
           <Stage key={stage.id} stage={stage} />
         ))}
       </ol>
       {run.waiting && <Waiting key={`${run.waiting.kind}:${run.waiting.stageId}`} projectId={projectId} run={run} waiting={run.waiting} />}
+      {run.steer && <div className="mt-2 text-[12px] text-muted">Waiting for the next agent: {run.steer}</div>}
+      {run.posted && run.posted.length > 0 && <PostedComments posted={run.posted} />}
       {run.error && <div className="mt-2 text-bad">{run.error}</div>}
+      {(run.status === 'failed' || run.status === 'stopped') && <Resume key={run.updatedAt} projectId={projectId} run={run} />}
     </div>
   );
 }

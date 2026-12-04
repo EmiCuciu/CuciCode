@@ -1,7 +1,10 @@
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { memo } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
+import rehypeHighlight from 'rehype-highlight';
 import remarkGfm from 'remark-gfm';
+import { CodeBlock } from './CodeBlock.tsx';
+import { nodeText } from './codeBlock.ts';
 
 const cell = 'border border-line px-2 py-1 align-top';
 
@@ -14,7 +17,16 @@ const components: Components = {
   thead: ({ children }) => <thead className="bg-raised">{children}</thead>,
   th: ({ children }) => <th className={`${cell} text-left font-semibold`}>{children}</th>,
   td: ({ children }) => <td className={cell}>{children}</td>,
-  pre: ({ children }) => <pre className="my-2 overflow-x-auto rounded border border-line bg-bg p-2 font-mono text-[12px] [&_code]:bg-transparent [&_code]:p-0">{children}</pre>,
+  pre: ({ node, children }) => {
+    const code = node?.children.find((child) => child.type === 'element' && child.tagName === 'code');
+    const classes = code?.type === 'element' ? code.properties.className : undefined;
+    const className = Array.isArray(classes) ? classes.join(' ') : typeof classes === 'string' ? classes : undefined;
+    return (
+      <CodeBlock className={className} text={nodeText(code).replace(/\n$/, '')}>
+        {children}
+      </CodeBlock>
+    );
+  },
   code: ({ children }) => <code className="rounded bg-raised px-1 font-mono text-[12px]">{children}</code>,
   a: ({ href, children }) => (
     <a
@@ -40,11 +52,13 @@ const components: Components = {
   p: ({ children }) => <p className="my-1.5">{children}</p>,
 };
 
-/** Assistant text as formatted markdown, including GitHub-style tables. Raw HTML is not rendered. */
+const rehypePlugins = [rehypeHighlight];
+
+/** Assistant text as formatted markdown, including GitHub-style tables and highlighted code. Raw HTML is not rendered. */
 export const Markdown = memo(function Markdown({ text }: { text: string }) {
   return (
     <div className="px-1 py-1 break-words [&>:first-child]:mt-0 [&>:last-child]:mb-0">
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+      <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={rehypePlugins} components={components}>
         {text}
       </ReactMarkdown>
     </div>

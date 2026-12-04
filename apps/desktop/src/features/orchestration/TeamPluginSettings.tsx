@@ -3,9 +3,9 @@ import { openUrl } from '@tauri-apps/plugin-opener';
 import { orchestrationApi, secretsApi } from '../../bridge/tauri.ts';
 import type { Project } from '../../bridge/types.ts';
 import { useNav } from '../../state/nav.ts';
-import { parseOptions } from './orchestrationLogic.ts';
+import { parseOptions, repoDetails, visibleSettings } from './orchestrationLogic.ts';
 import { useOrchestration } from './orchestrationStore.ts';
-import type { OrchestrationOverview, PluginSecret, PluginSetting, SettingOption } from './types.ts';
+import type { OrchestrationOverview, PluginSecret, PluginSetting, RepoState, SettingOption } from './types.ts';
 
 const input = 'rounded border border-line bg-bg px-2 py-1 outline-none focus:border-accent';
 
@@ -140,6 +140,79 @@ function SettingRow({ project, setting, value }: { project: Project; setting: Pl
   );
 }
 
+function RepoRow({ project, repo, onChanged }: { project: Project; repo: RepoState; onChanged: () => void }) {
+  const [problem, setProblem] = useState<string | null>(null);
+  const toggle = async (): Promise<void> => {
+    try {
+      await orchestrationApi.setRepo(project.path, repo.path, !repo.included);
+      setProblem(null);
+      onChanged();
+    } catch (reason) {
+      setProblem(String(reason));
+    }
+  };
+  const status = !repo.git ? "no git: pipelines can't work here" : !repo.included ? 'removed from this project' : repo.onboarded ? 'onboarded' : 'not onboarded';
+  const tone = !repo.git || !repo.included ? 'text-muted' : repo.onboarded ? 'text-ok' : 'text-warn';
+  return (
+    <div className={`flex items-start gap-3 border-t border-line py-2 first:border-t-0 ${repo.included ? '' : 'opacity-70'}`}>
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-baseline gap-2">
+          <span className="font-mono font-medium">{repo.name}</span>
+          <span className={`font-mono text-[11px] ${tone}`}>{status}</span>
+          {repo.added && <span className="font-mono text-[11px] text-accent">added</span>}
+        </div>
+        <div className="font-mono text-[11px] break-all text-muted">{repo.path}</div>
+        {repo.included &&
+          repoDetails(repo).map((line) => (
+            <div key={line} className="text-[12px] text-muted">
+              {line}
+            </div>
+          ))}
+        {problem && <div className="text-[12px] text-bad">{problem}</div>}
+      </div>
+      {repo.git && (
+        <button type="button" className="shrink-0 rounded border border-line px-3 py-1 hover:bg-raised" aria-label={`${repo.included ? 'Remove' : 'Keep'} ${repo.name}`} onClick={() => void toggle()}>
+          {repo.included ? '× Remove' : '+ Keep'}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function ReposCard({ project, overview, onChanged }: { project: Project; overview: OrchestrationOverview; onChanged: () => void }) {
+  const [problem, setProblem] = useState<string | null>(null);
+  const add = async (): Promise<void> => {
+    try {
+      if (await orchestrationApi.addRepo(project.path)) {
+        setProblem(null);
+        onChanged();
+      }
+    } catch (reason) {
+      setProblem(String(reason));
+    }
+  };
+  const kept = overview.repos.filter((repo) => repo.git && repo.included).length;
+  return (
+    <Card
+      title="Repos"
+      note="The repos pipelines, scripts and the code map work in. A folder that is not a git repo stands for the repos inside it; remove the ones you don't need. Personal, kept in .claude/cucicode/settings.local.json."
+    >
+      <div className="mb-2 flex items-center gap-2">
+        <span className="text-muted">{kept} of {overview.repos.length} in use</span>
+        <span className="flex-1" />
+        <button type="button" className="rounded border border-line px-3 py-1 hover:bg-raised" onClick={() => void add()}>
+          + Add repo
+        </button>
+      </div>
+      {overview.repos.length === 0 && <p className="text-warn">No folder or git repo found in this project.</p>}
+      {overview.repos.map((repo) => (
+        <RepoRow key={repo.path} project={project} repo={repo} onChanged={onChanged} />
+      ))}
+      {problem && <p className="mt-1 text-bad">{problem}</p>}
+    </Card>
+  );
+}
+
 function PluginSource({ overview, onChanged }: { overview: OrchestrationOverview | null; onChanged: () => void }) {
   const [message, setMessage] = useState<string | null>(null);
   const choose = async (): Promise<void> => {
@@ -226,22 +299,12 @@ export function TeamPluginSettings({ project }: { project: Project | null }) {
         )}
         {overview && project && overview.manifest.settings.length > 0 && (
           <Card title={`Settings for ${project.name}`} note="Personal, kept in .claude/cucicode/settings.local.json. They reach sessions and scripts started after the change.">
-            {overview.manifest.settings.map((setting) => (
+            {visibleSettings(overview).map((setting) => (
               <SettingRow key={setting.id} project={project} setting={setting} value={overview.values[setting.id] ?? setting.default} />
             ))}
           </Card>
         )}
-        {overview && project && (
-          <Card title="Repos" note="A project folder that is not a git repo stands for the repos inside it.">
-            {overview.repos.length === 0 && <p className="text-warn">No git repo found in this project.</p>}
-            {overview.repos.map((repo) => (
-              <div key={repo.path} className="flex items-center gap-2">
-                <span>{repo.name}</span>
-                <span className={`font-mono text-[11px] ${repo.onboarded ? 'text-ok' : 'text-warn'}`}>{repo.onboarded ? `onboarded · ${repo.components.join(', ') || 'no components'}` : 'not onboarded'}</span>
-              </div>
-            ))}
-          </Card>
-        )}
+        {overview && project && <ReposCard project={project} overview={overview} onChanged={refresh} />}
         {!project && overview && <p className="text-muted">Select a project to change its plugin settings.</p>}
       </div>
     </div>

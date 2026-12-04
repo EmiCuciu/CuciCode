@@ -5,6 +5,15 @@ import { totalTokens } from '../../state/timeline.ts';
 import { PipelinePanel } from '../workflow/PipelinePanel.tsx';
 import { WorktreesPanel } from '../workflow/WorktreesPanel.tsx';
 import { useOrchestration } from '../orchestration/orchestrationStore.ts';
+import { PipelinesPanel } from '../orchestration/PipelinesPanel.tsx';
+import { TasksPanel } from '../orchestration/TasksPanel.tsx';
+
+type Drawer = 'tasks' | 'pipelines' | 'sessions';
+const DRAWERS: { id: Drawer; label: string }[] = [
+  { id: 'tasks', label: 'Tasks' },
+  { id: 'pipelines', label: 'Pipelines' },
+  { id: 'sessions', label: 'Sessions' },
+];
 
 const NO_SESSIONS: SessionSummary[] = [];
 
@@ -156,6 +165,26 @@ function Sessions({ projectId }: { projectId: string }) {
   );
 }
 
+function TeamDrawer({ projectId }: { projectId: string }) {
+  const openRunChat = useOrchestration((state) => state.openRunChat);
+  const [drawer, setDrawer] = useState<Drawer>('pipelines');
+  const tab = (active: boolean): string => `rounded px-2 py-0.5 text-[12px] ${active ? 'bg-raised text-fg' : 'text-muted hover:text-fg'}`;
+  return (
+    <div className="flex min-h-64 flex-1 flex-col">
+      <div role="tablist" className="flex gap-1 border-b border-line px-3 py-2">
+        {DRAWERS.map((entry) => (
+          <button key={entry.id} type="button" role="tab" aria-selected={drawer === entry.id} className={tab(drawer === entry.id)} onClick={() => setDrawer(entry.id)}>
+            {entry.label}
+          </button>
+        ))}
+      </div>
+      {drawer === 'tasks' && <TasksPanel projectId={projectId} onOpenRun={(run) => openRunChat(projectId, run)} />}
+      {drawer === 'pipelines' && <PipelinesPanel projectId={projectId} onOpenRun={(run) => openRunChat(projectId, run)} />}
+      {drawer === 'sessions' && <Sessions projectId={projectId} />}
+    </div>
+  );
+}
+
 export function Inspector({ projectId }: { projectId: string }) {
   const teamPlugin = useOrchestration((state) => state.projects[projectId]?.overview ?? null);
   return (
@@ -168,7 +197,7 @@ export function Inspector({ projectId }: { projectId: string }) {
       )}
       <ContextMeter projectId={projectId} />
       <LastTurn projectId={projectId} />
-      <Sessions projectId={projectId} />
+      {teamPlugin === null ? <Sessions projectId={projectId} /> : <TeamDrawer projectId={projectId} />}
     </aside>
   );
 }

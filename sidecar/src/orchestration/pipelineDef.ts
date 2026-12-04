@@ -7,6 +7,15 @@ export interface FixRule {
   maxRounds: number;
 }
 
+export interface ConfirmRule {
+  text: string;
+  unlessMode: string | null;
+  show: string | null;
+  edit: string | null;
+  skippable: boolean;
+  purpose: 'post' | 'fix';
+}
+
 interface StageBase {
   id: string;
   forEach: string | null;
@@ -19,11 +28,13 @@ interface StageBase {
   runIfScript: string | null;
   skipIfSet: string | null;
   gate: boolean;
-  confirm: { text: string; unlessMode: string | null; show: string | null; skippable: boolean } | null;
+  confirm: ConfirmRule | null;
   targets: string | null;
   onFail: FixRule | null;
   onBlocking: 'stop' | 'report' | FixRule | null;
   result: Record<string, FieldType> | null;
+  requireChanges: boolean;
+  model: string | null;
 }
 
 export type Stage =
@@ -32,7 +43,7 @@ export type Stage =
   | (StageBase & { kind: 'skill'; skill: string; prompt: string })
   | (StageBase & { kind: 'script'; script: string; args: Record<string, string> | string })
   | (StageBase & { kind: 'review'; always: string[]; when: Record<string, string[]> })
-  | (StageBase & { kind: 'branch'; ticket: string | null; hotfix: string | null; name: string | null })
+  | (StageBase & { kind: 'branch'; ticket: string | null; hotfix: string | null; name: string | null; from: string | null })
   | (StageBase & { kind: 'ask'; title: string; fields: { name: string; label: string; required: boolean }[]; prefill: string | null });
 
 export type AgentStage = Extract<Stage, { kind: 'agent' | 'agentByKind' | 'skill' }>;
@@ -148,7 +159,14 @@ export function parseStage(raw: unknown): Stage {
     skipIfSet: str(record.skip_if_set),
     gate: record.gate === 'approve',
     confirm: confirm
-      ? { text: str(confirm.text) ?? 'Continue?', unlessMode: str(confirm.unless_mode), show: str(confirm.show), skippable: confirm.skippable === true }
+      ? {
+          text: str(confirm.text) ?? 'Continue?',
+          unlessMode: str(confirm.unless_mode),
+          show: str(confirm.show),
+          edit: str(confirm.edit),
+          skippable: confirm.skippable === true,
+          purpose: confirm.purpose === 'fix' ? 'fix' : 'post',
+        }
       : null,
     targets: str(record.targets),
     onFail: record.on_fail ? fixRule(record.on_fail, `${where} on_fail`) : null,
@@ -159,6 +177,8 @@ export function parseStage(raw: unknown): Stage {
           ? fixRule(record.on_blocking, `${where} on_blocking`)
           : null,
     result: resultSpec(record.result, where),
+    requireChanges: record.require_changes === true,
+    model: str(record.model),
   };
   const kinds = STAGE_KINDS.filter((kind) => record[kind] !== undefined);
   if (kinds.length !== 1) {
@@ -195,7 +215,7 @@ export function parseStage(raw: unknown): Stage {
     }
     case 'branch': {
       const branch = obj(record.branch) ?? {};
-      return { ...base, kind: 'branch', ticket: str(branch.ticket), hotfix: str(branch.hotfix), name: str(branch.name) };
+      return { ...base, kind: 'branch', ticket: str(branch.ticket), hotfix: str(branch.hotfix), name: str(branch.name), from: str(branch.from) };
     }
     default: {
       const ask = obj(record.ask) ?? {};
@@ -225,6 +245,10 @@ function checkReferences(file: string, stages: Stage[], report: string | null): 
     }
     if (stage.confirm?.show && !ids.has(stage.confirm.show)) {
       throw new Error(`${file}: stage "${stage.id}" shows "${stage.confirm.show}", which isn't a stage`);
+    }
+    const [from, key, ...more] = stage.confirm?.edit?.split('.') ?? [];
+    if (stage.confirm?.edit && (!from || !ids.has(from) || !key || more.length > 0)) {
+      throw new Error(`${file}: stage "${stage.id}" edits "${stage.confirm.edit}"; it must be <stage>.<key> of an earlier stage`);
     }
   }
   if (report && !ids.has(report)) {

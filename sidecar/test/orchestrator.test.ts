@@ -36,6 +36,8 @@ function fakeExecutors(overrides: Partial<Executors> = {}): Executors {
     agent: async () => ({ ok: true, report: 'done', result: null }),
     ensureBranch: async () => {},
     changedFiles: async () => [],
+    fileDiff: async () => '',
+    exists: () => true,
     writeSummary: () => '/tmp/s.md',
     writeFile: () => '/tmp/f.json',
     ...overrides,
@@ -127,6 +129,7 @@ describe('orchestrator', () => {
       canUseTool: () => async () => ({ behavior: 'allow', updatedInput: {} }),
       cancelApprovals: (owner) => cancelled.push(owner),
       addChatContext: (_chatId, text) => added.push(text),
+      askUser: async () => true,
       root,
       executors: () => fakeExecutors(),
     });

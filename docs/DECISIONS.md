@@ -235,3 +235,11 @@ Short architecture decision records. Newest last.
 **Decision.** When `python3` does not run but the `py` launcher does, CuciCode writes `python3` (for Git Bash) and `python3.cmd` (for cmd) forwarding to `py -3` into `~/.claude/cucicode/bin` and puts that folder first on the PATH of the sessions and scripts it starts. Plugin `.py` scripts that CuciCode runs itself use `py -3` directly.
 
 **Consequence.** The plugin's hooks work in CuciCode without changing the plugin or the user's system PATH. A terminal `claude` session on the same machine still needs a working `python3`.
+
+## 33. Each pipeline run gets its own chat (2026-12-04)
+
+**Context.** Runs started from the plugin bar showed in the project's main chat, so several runs and the user's own conversation interleaved, and asking about one run meant the agent saw all of them.
+
+**Decision.** A run started from a button, the Tasks list or onboarding gets a chat of its own, `<projectId>::run:<uuid>`, opened as a tab over the conversation. A run the chat agent proposed through `run_pipeline` stays in the chat that proposed it. The chat tools `pipeline_status` and `resume_pipeline` answer only about runs whose chat is the asking chat. Pipeline stage sessions are saved (so a failed stage can be resumed) and their ids are kept in `stage-sessions.json` next to the runs, so the project's session list leaves them out.
+
+**Consequence.** Each run reads as one conversation with its own context, and the main chat stays the user's. Run chats are not part of CuciCode's own story pipeline: its chat-event handler ignores them.

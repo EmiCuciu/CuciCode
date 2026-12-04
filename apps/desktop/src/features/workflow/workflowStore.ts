@@ -3,6 +3,7 @@ import type { Effort, TimelineEvent } from '@cucicode/protocol';
 import { usageApi, workflowApi, type CheckRun, type Story, type Worktree } from '../../bridge/tauri.ts';
 import { chatListeners, useApp } from '../../state/store.ts';
 import { kindOfLogLine, newLogLines, useActivity } from '../activity/activityStore.ts';
+import { isRunChat } from '../orchestration/orchestrationLogic.ts';
 import { defaultConfig, resolveConfig, workerRoute, type WorkflowConfig } from './config.ts';
 import { isUsageLimitText, newRun, pendingItems, step, workerAllowedTools, type Effect, type FeatureRun, type PipelineEvent } from './pipeline.ts';
 
@@ -17,7 +18,7 @@ export function parseChatId(chatId: string): { projectId: string; storyId: strin
   return index === -1 ? { projectId: chatId, storyId: null } : { projectId: chatId.slice(0, index), storyId: chatId.slice(index + WORKER_SEPARATOR.length) };
 }
 
-export type CenterView = { kind: 'main' } | { kind: 'worker'; storyId: string } | { kind: 'diff'; storyId: string };
+export type CenterView = { kind: 'main' } | { kind: 'worker'; storyId: string } | { kind: 'diff'; storyId: string } | { kind: 'chat'; chatId: string };
 
 export interface ProjectWorkflow {
   raw: { shared: Record<string, unknown>; local: Record<string, unknown> };
@@ -306,6 +307,9 @@ const LIMIT_MESSAGE = 'the usage limit was reached; run it again after the limit
 const limitedChats = new Set<string>();
 
 function onChatEvent(chatId: string, event: TimelineEvent): void {
+  if (isRunChat(chatId)) {
+    return;
+  }
   if (event.kind === 'rate_limit' && event.status === 'rejected') {
     limitedChats.add(chatId);
     return;

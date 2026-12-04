@@ -1,11 +1,11 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { query, type CanUseTool, type Options } from '@anthropic-ai/claude-agent-sdk';
 import type { OrchestrationContext } from '@cucicode/protocol';
 import { buildAgentEnv } from '../env.ts';
 import type { AgentOutcome, AgentRequest, Executors } from './engine.ts';
-import { changedFiles, ensureBranch, readRepo } from './repos.ts';
+import { changedFiles, ensureBranch, fileDiff, readRepo } from './repos.ts';
 import { allowedPluginEnv } from './reservedEnv.ts';
 import { argEnv, runScript, SCRIPT_TIMEOUT_MS } from './scripts.ts';
 
@@ -19,6 +19,7 @@ export interface ExecutorDeps {
   runsDir: string;
   canUseTool: (chatId: string, label: string, owner: string) => CanUseTool;
   log: (message: string) => void;
+  onSession?: (sessionId: string) => void;
 }
 
 /** The environment of every process and session a pipeline starts: the plugin's settings and keys, without credential overrides. */
@@ -46,9 +47,11 @@ export function stageOptions(context: OrchestrationContext, request: AgentReques
     plugins: [{ type: 'local', path: context.pluginPath }],
     ...(request.agent ? { agent: request.agent } : {}),
     ...(request.schema ? { outputFormat: { type: 'json_schema' as const, schema: request.schema } } : {}),
+    ...(request.model ? { model: request.model } : {}),
+    ...(request.resume ? { resume: request.resume } : {}),
     permissionMode: request.readOnly ? 'default' : 'acceptEdits',
     disallowedTools: ['AskUserQuestion', ...(request.readOnly ? EDIT_TOOLS : [])],
-    persistSession: false,
+    persistSession: true,
     abortController: linkedController(request.signal),
     canUseTool,
     stderr: (data: string) => log(`[stage ${request.stageId}] ${data.trimEnd()}`),
@@ -87,12 +90,21 @@ export function realExecutors(deps: ExecutorDeps): Executors {
       let report = '';
       let result: Record<string, unknown> | null = null;
       let ok = false;
+      let sessionId: string | null = null;
+      let turns = 0;
+      let cost = 0;
       try {
         for await (const message of query({ prompt, options })) {
+          if ('session_id' in message && typeof message.session_id === 'string' && message.session_id !== sessionId) {
+            sessionId = message.session_id;
+            deps.onSession?.(sessionId);
+          }
           if (message.type !== 'result') {
             continue;
           }
           ok = !message.is_error;
+          turns += message.num_turns ?? 0;
+          cost += message.total_cost_usd ?? 0;
           report = message.subtype === 'success' ? String(message.result ?? '') : `Stopped: ${message.subtype.replace(/_/g, ' ')}`;
           const structured = (message as { structured_output?: unknown }).structured_output;
           if (structured && typeof structured === 'object') {
@@ -100,13 +112,18 @@ export function realExecutors(deps: ExecutorDeps): Executors {
           }
         }
       } catch (error) {
-        return { ok: false, report: (error as Error).message, result: null };
+        return { ok: false, report: request.signal.aborted ? 'Stopped.' : (error as Error).message, result: null, sessionId, turns, cost };
       }
-      return { ok, report: report.trim(), result };
+      return { ok, report: report.trim(), result, sessionId, turns, cost };
     },
 
     ensureBranch,
     changedFiles,
+    fileDiff,
+
+    exists(path) {
+      return existsSync(path);
+    },
 
     writeFile: runFile,
 
