@@ -237,7 +237,7 @@ Each workflow lists: **Use when**, **Steps**, **Expected output**, and **Keep it
 2. Install the plugin (workflow 1). Set **Checks** to the project's real test command if auto-detection shows "none detected".
 3. Set **Protected paths** for anything agents must never touch (migrations, deployment config, generated code).
 4. **Pipeline → Onboard this project.**
-5. **map:** an explorer describes the project. Read `Plans/onboarding/map.md`, then **Approve and continue** (or **Request changes**: "the payments module is missing").
+5. **map:** CuciCode lists the project's modules and asks whether to explore everything or only the ones you pick; explorers then describe the chosen modules. Read `Plans/onboarding/map.md`, then **Approve and continue** (or **Request changes**: "the payments module is missing").
 6. **baseline:** it runs the tests and build and records what passes today without fixing anything. Approve.
 7. **scope:** it asks you which areas agents may work on. Answer in the chat. It writes `scope.md`, including suggested protected paths. Copy any you agree with into Settings → Git.
 8. **audit:** it lists problems inside the scope, with evidence. Approve.
