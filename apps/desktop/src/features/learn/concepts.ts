@@ -80,7 +80,7 @@ export const CONCEPTS: Concept[] = [
       'The hook receives the event as JSON on stdin. For events that can block, exit code 2 stops the action and its stderr is shown to the model as the reason; JSON output can allow, deny or modify instead.',
       'Because they are code, hooks are the right place for rules that must hold: blocking edits to certain files, or running a formatter after every edit.',
     ],
-    inCuciCode: 'Hook runs appear in the timeline with event, name and outcome. Protected paths and Code Rules enforcement are hooks in the CuciCode plugin.',
+    inCuciCode: 'Hook runs appear in the timeline with event, name and outcome. Protected paths and Code Rules enforcement are hooks in the cucicode-extras plugin.',
     docs: 'https://code.claude.com/docs/en/hooks',
   },
   {
@@ -92,7 +92,7 @@ export const CONCEPTS: Concept[] = [
       'Hooks are configured in files and run as separate commands. They work the same whether Claude Code was started from the SDK, the terminal or an IDE.',
       'A rule that must also hold in the terminal belongs in a hook; behaviour that only matters inside one app belongs in that app\'s SDK code.',
     ],
-    inCuciCode: 'CuciCode drives Claude Code through the SDK (the Node sidecar). Its rules that must also apply in the terminal are hooks in the CuciCode plugin.',
+    inCuciCode: 'CuciCode drives Claude Code through the SDK (the Node sidecar). Its rules that must also apply in the terminal are hooks in the cucicode-extras plugin.',
     docs: 'https://code.claude.com/docs/en/agent-sdk/overview',
   },
   {
@@ -127,7 +127,7 @@ export const CONCEPTS: Concept[] = [
       'A marketplace can be any git repository with a .claude-plugin/marketplace.json, on GitHub, Bitbucket or elsewhere. Adding your team\'s repository is how shared agents and skills reach every project.',
       'Plugin items are namespaced (plugin:name), so they never clash with your own.',
     ],
-    inCuciCode: 'Toolkit → Plugins adds marketplaces and installs plugins through the claude command. CuciCode\'s own roles ship as the cucicode plugin.',
+    inCuciCode: 'Toolkit → Plugins adds marketplaces and installs plugins through the claude command. CuciCode\'s own roles ship as the cucicode plugin; its guards, Rust agents and output style as cucicode-extras.',
     docs: 'https://code.claude.com/docs/en/plugins',
   },
   {

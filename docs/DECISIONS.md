@@ -333,3 +333,11 @@ Short architecture decision records. Newest last.
 - The combined style is not a third plugin: `ADHD Caveman` is an output style in the CuciCode plugin. Output styles shape only the main chat, never subagents, and its text names what stays in plain prose.
 
 **Consequence.** Answer styles change what the user reads, not what the team's agents write. Upstream changes to the add-ons' variable names would silently undo the boundary, so each new pinned version is checked for them.
+
+## 44. CuciCode's plugin splits: extras beside the team plugin, the workflow only without one (2026-12-04)
+
+**Context.** The team plugin (nexttech-toolkit) has better agents and skills than CuciCode's workflow and is meant to run in every project, personal ones included. The single `cucicode` plugin mixed two things: a workflow (roles, stage skills, a rule telling the main session to delegate to CuciCode workers) that competes with the team's agents, and things nexttech does not have: the hooks behind CuciCode's settings (protected paths, Code Rules enforcement, tool budget), the Rust agents and rules, and the ADHD Caveman output style. Turning the plugin off to avoid the competition also silently turned those settings off.
+
+**Decision.** Two plugins in the same marketplace. `cucicode-extras` holds every guard hook, `rust-dev` and `rust-checks`, the Rust rules as the `rust` skill (so any agent can load them by name), and the output style; it has no delegation rule and no workflow agents, so it runs beside nexttech-toolkit. `rust-dev` no longer needs a CuciCode story or a worktree: it takes a task, a ticket's component or a story. `cucicode` keeps the workflow and the delegation rule, for projects without a team plugin, and relies on `cucicode-extras` for its guards. Settings → Workflow installs each separately and says which to use; a new project gets `cucicode-extras` for Code Rules or the pipeline, and `cucicode` only for the pipeline. Branch protection stays in `cucicode-extras` (it reads CuciCode's own settings and can be turned off with `git.branchGuard`); beside nexttech-toolkit both refuse the same thing.
+
+**Consequence.** With nexttech-toolkit everywhere, a project enables `cucicode-extras` and never loads a second set of roles. An existing `cucicode` install loses its hooks until `cucicode-extras` is installed.

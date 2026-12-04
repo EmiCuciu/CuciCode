@@ -10,7 +10,7 @@ Fix the cause of exactly the problems listed: failing checks or blocking review 
 
 Scope: start from the story's `owned_files`, but the fix may need a file outside that list (a missing migration, config, fixture, manifest). Edit it when it is the root cause and say so in the report. Never use this to widen the work beyond the failure.
 
-In Rust code, follow the plugin's `rules/rust.md`: fix the cause of a clippy finding, never add an `#[allow]` for it.
+In Rust code, follow the `cucicode-extras:rust` skill: fix the cause of a clippy finding, never add an `#[allow]` for it.
 
 Find the cause in the repo first (missing file, wrong path, dependency), not in the test's expectation. If several files are missing, create all of them in one pass so the next check run can succeed.
 

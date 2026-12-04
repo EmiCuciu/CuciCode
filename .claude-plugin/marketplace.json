@@ -1,14 +1,19 @@
 {
   "name": "cucicode",
-  "description": "The CuciCode workflow: pipeline roles, reviewers and Code Rules for Claude Code",
+  "description": "CuciCode for Claude Code: guards, Rust agents and an output style beside any team plugin, and a full workflow for projects without one",
   "owner": {
     "name": "CuciCode"
   },
   "plugins": [
     {
+      "name": "cucicode-extras",
+      "source": "./plugin/cucicode-extras",
+      "description": "Guards behind CuciCode's settings (protected paths and branches, Code Rules, tool budget), the rust-dev and rust-checks agents with the Rust rules skill, and the ADHD Caveman output style. Works beside nexttech-toolkit."
+    },
+    {
       "name": "cucicode",
       "source": "./plugin/cucicode",
-      "description": "Roles (planner, story-writer, explorer, worker, reviewers) and pipeline stages (brainstorm, plan, stories, build, review) as Claude Code agents and skills"
+      "description": "The CuciCode workflow (planner, story-writer, workers, reviewers; brainstorm, plan, stories, build, review) for projects without a team plugin. Needs cucicode-extras for its guards."
     }
   ]
 }

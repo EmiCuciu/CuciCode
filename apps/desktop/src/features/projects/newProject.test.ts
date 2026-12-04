@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultForm, joinPath, summary, validateForm } from './newProject.ts';
+import { cucicodePlugins, defaultForm, joinPath, summary, validateForm } from './newProject.ts';
 
 describe('new project form', () => {
   it('validates the name, the location and the remote options', () => {
@@ -32,5 +32,13 @@ describe('new project form', () => {
 
     const bare = summary({ ...defaultForm('/x'), name: 'a', gitInit: false, gitignore: false, claudeMd: false, stories: false, codeRules: false, pipeline: false, brainstorm: false });
     expect(bare).toEqual(['Create /x/a', 'Set the output style to Concise in .claude/settings.json', 'Open the project']);
+  });
+});
+
+describe('cucicodePlugins', () => {
+  it('installs the guards for Code Rules or the pipeline, and the workflow only for the pipeline', () => {
+    expect(cucicodePlugins({ codeRules: false, pipeline: false })).toEqual([]);
+    expect(cucicodePlugins({ codeRules: true, pipeline: false })).toEqual(['cucicode-extras']);
+    expect(cucicodePlugins({ codeRules: false, pipeline: true })).toEqual(['cucicode-extras', 'cucicode']);
   });
 });

@@ -1,0 +1,15 @@
+{
+  "name": "cucicode-extras",
+  "version": "0.1.0",
+  "description": "What CuciCode adds beside any team plugin such as nexttech-toolkit: the guards behind CuciCode's settings (protected paths and branches, Code Rules, tool budget), Rust agents and rules, and the ADHD Caveman output style",
+  "author": {
+    "name": "CuciCode"
+  },
+  "license": "MIT",
+  "keywords": [
+    "guards",
+    "code-rules",
+    "rust",
+    "output-style"
+  ]
+}

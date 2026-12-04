@@ -1,10 +1,15 @@
 {
   "name": "cucicode",
-  "version": "0.7.0",
-  "description": "The CuciCode agentic workflow: pipeline roles, reviewers and protected-path enforcement",
+  "version": "0.8.0",
+  "description": "The CuciCode workflow for projects without a team plugin: pipeline roles (planner, story writer, workers, reviewers) and stages (brainstorm, plan, stories, build, review)",
   "author": {
     "name": "CuciCode"
   },
   "license": "MIT",
-  "keywords": ["workflow", "pipeline", "stories", "review"]
+  "keywords": [
+    "workflow",
+    "pipeline",
+    "stories",
+    "review"
+  ]
 }

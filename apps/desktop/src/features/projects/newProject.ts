@@ -67,6 +67,11 @@ export function joinPath(parent: string, name: string): string {
 }
 
 /** What will happen, in order, shown before anything is created. */
+/** The CuciCode plugins a new project needs: the guards behind Code Rules and the pipeline, and the workflow itself only for the pipeline. */
+export function cucicodePlugins(form: Pick<NewProjectForm, 'codeRules' | 'pipeline'>): string[] {
+  return [...(form.codeRules || form.pipeline ? ['cucicode-extras'] : []), ...(form.pipeline ? ['cucicode'] : [])];
+}
+
 export function summary(form: NewProjectForm): string[] {
   const template = TEMPLATES.find((entry) => entry.id === form.template);
   const lines = [`Create ${joinPath(form.parent, form.name)}`];
@@ -99,8 +104,8 @@ export function summary(form: NewProjectForm): string[] {
     const host = form.remote === 'github' ? 'GitHub' : 'Bitbucket';
     lines.push(`Create a private ${host} repository${form.remoteOwner ? ` under ${form.remoteOwner}` : ''}, add it as origin and push`);
   }
-  if (form.codeRules || form.pipeline) {
-    lines.push('Install the CuciCode plugin at user scope if it is missing');
+  for (const plugin of cucicodePlugins(form)) {
+    lines.push(`Install the ${plugin} plugin at user scope if it is missing`);
   }
   for (const plugin of form.sharedPlugins) {
     lines.push(`Install ${plugin} for this project`);

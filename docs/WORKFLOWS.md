@@ -11,7 +11,7 @@ This guide explains how the CuciCode plugin and app work together, then walks th
 | Piece | What it is | Where it lives |
 |---|---|---|
 | **Claude Code** | Does all the work: reads code, edits files, runs commands | The `claude` binary bundled with the Agent SDK |
-| **The CuciCode plugin** | A normal Claude Code plugin with the roles (agents), the pipeline stages (skills) and the enforcement hooks | `plugin/cucicode`, installed at user scope |
+| **The CuciCode plugins** | `cucicode-extras`: the enforcement hooks, Rust agents and the ADHD Caveman style, for every project and beside nexttech-toolkit. `cucicode`: the roles (agents) and pipeline stages (skills), for projects without a team plugin | `plugin/cucicode-extras` and `plugin/cucicode`, installed at user scope |
 | **The CuciCode app** | Starts sessions, sends the right stage command at the right time, runs checks, manages git worktrees, waits for your approvals | This desktop app |
 
 The plugin contains:
@@ -111,7 +111,7 @@ At the top you choose where changes go: **project** (`.claude/cucicode/settings.
 
 | Card | Setting | Default | What it changes |
 |---|---|---|---|
-| CuciCode plugin | Install | not installed | Without it there are no roles, stages or enforcement hooks |
+| CuciCode plugins | Install, per plugin | not installed | Without `cucicode-extras` there are no enforcement hooks; without `cucicode` there are no CuciCode roles or stages (a team plugin brings its own) |
 | Checkpoints | After the plan | on | Pipeline waits for **Approve plan** |
 | | After stories | on | Waits for **Approve stories and build** |
 | | After checks pass | off | Each story waits for **Start review** |
@@ -164,7 +164,7 @@ Each workflow lists: **Use when**, **Steps**, **Expected output**, and **Keep it
 1. Make sure `claude` works in a terminal and you are logged in.
 2. Run `npm run dev` in the CuciCode folder.
 3. **Projects → +** and pick a project folder (or use workflow 2 for a new one).
-4. **Settings → Workflow (CuciCode) → Install the CuciCode plugin.**
+4. **Settings → Workflow (CuciCode) → CuciCode plugins:** install `cucicode-extras`, and `cucicode` too if the project has no team plugin.
 5. Still on that page, set **Roles and model routing → Predefined** if you care about usage (see 1.5).
 6. Open **Usage** once to see your current 5-hour and weekly figures.
 

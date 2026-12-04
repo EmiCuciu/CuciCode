@@ -1,3 +1,8 @@
+---
+name: rust
+description: The Rust rules for writing, fixing and reviewing Rust code (errors, unsafe, logging, ownership, async, docs, dependencies, tests). Use whenever a change touches .rs files or Cargo manifests.
+---
+
 # Rust rules
 
 Apply to `.rs` files and Cargo manifests. The project's own rules, `clippy.toml`, `rustfmt.toml` and `[lints]` win over these.
