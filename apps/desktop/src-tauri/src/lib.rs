@@ -1,3 +1,4 @@
+mod agent_engine;
 mod pty;
 mod sidecar;
 mod toolkit_watch;
@@ -51,7 +52,7 @@ fn param_path(params: &Value, key: &str) -> Option<PathBuf> {
 /// that uses an orchestration plugin, its context. The UI never sees either.
 #[tauri::command]
 #[specta::specta]
-async fn sidecar_request(sidecar: State<'_, Sidecar>, method: String, params: Option<Value>) -> AppResult<Value> {
+async fn sidecar_request(sidecar: State<'_, Sidecar>, engine: State<'_, agent_engine::AgentEngine>, method: String, params: Option<Value>) -> AppResult<Value> {
     let mut params = params.unwrap_or(Value::Null);
     if let Some(object) = params.as_object_mut() {
         object.remove("orchestration");
@@ -88,6 +89,9 @@ async fn sidecar_request(sidecar: State<'_, Sidecar>, method: String, params: Op
         }
     } else if method.starts_with("orchestration.") {
         return Err(AppError::Invalid(format!("{method} is only called by the core")));
+    }
+    if let Some(answer) = engine.route(&method, &params).await {
+        return answer;
     }
     sidecar.request(&method, params).await
 }
@@ -887,6 +891,7 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .setup(|app| {
             app.manage(Sidecar::new(app.handle().clone()));
+            app.manage(agent_engine::AgentEngine::new(app.handle().clone()));
             app.manage(toolkit_watch::ToolkitWatcher::default());
             app.manage(pty::Terminals::default());
             let models = app.path().app_data_dir()?.join("models");

@@ -20,6 +20,18 @@ describe('resolveAppSettings', () => {
     });
   });
 
+  it('starts sessions early unless turned off', () => {
+    expect(defaultAppSettings().chat.prewarm).toBe(true);
+    expect(resolveAppSettings({ chat: { prewarm: false } }).chat.prewarm).toBe(false);
+    expect(resolveAppSettings({ chat: { prewarm: 'no' } }).chat.prewarm).toBe(true);
+  });
+
+  it('runs chats on the Node SDK unless Rust is chosen', () => {
+    expect(defaultAppSettings().agent.engine).toBe('node');
+    expect(resolveAppSettings({ agent: { engine: 'rust' } }).agent.engine).toBe('rust');
+    expect(resolveAppSettings({ agent: { engine: 'python' } }).agent.engine).toBe('node');
+  });
+
   it('resolves missing or non-object input to defaults', () => {
     expect(resolveAppSettings(undefined)).toEqual(defaultAppSettings());
     expect(resolveAppSettings(null)).toEqual(defaultAppSettings());

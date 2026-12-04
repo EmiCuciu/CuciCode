@@ -79,6 +79,10 @@ interface AppState {
   setPermissionMode: (projectId: string, mode: PermissionMode) => Promise<void>;
   toggleCategory: (projectId: string, category: EventCategory) => Promise<void>;
   receive: (chatId: string, event: TimelineEvent) => void;
+  /** Starts the chat's Claude Code session before the first message, so its start-up time is spent while the user reads or types. */
+  prewarm: (chatId: string) => Promise<void>;
+  /** Ends a session that `prewarm` started and nobody used, when its project is left. */
+  releasePrewarm: (chatId: string) => Promise<void>;
   refreshInfo: (projectId: string) => Promise<void>;
   dismissError: () => void;
 }
@@ -121,11 +125,19 @@ export const useApp = create<AppState>((set, get) => {
     await sidecar('chat.close', { chatId: id });
     patchChat(id, { open: false, info: null, resumeSessionId: current.timeline.init?.sessionId ?? current.resumeSessionId });
   };
-  const ensureOpen = async (id: string): Promise<void> => {
-    const current = chat(id);
-    if (current.open) {
-      return;
+  const opening = new Map<string, Promise<void>>();
+  const prewarmed = new Set<string>();
+  const prewarmFailed = new Set<string>();
+  const ensureOpen = (id: string): Promise<void> => {
+    if (chat(id).open) {
+      return Promise.resolve();
     }
+    const pending = opening.get(id) ?? openNow(id).finally(() => opening.delete(id));
+    opening.set(id, pending);
+    return pending;
+  };
+  const openNow = async (id: string): Promise<void> => {
+    const current = chat(id);
     await sidecar('chat.open', {
       chatId: id,
       cwd: current.cwd ?? project(id).path,
@@ -227,6 +239,8 @@ export const useApp = create<AppState>((set, get) => {
 
     send: (projectId, text, attachments, interruptFirst) =>
       guard(async () => {
+        prewarmed.delete(projectId);
+        prewarmFailed.delete(projectId);
         await ensureOpen(projectId);
         if (interruptFirst) {
           await sidecar('chat.interrupt', { chatId: projectId });
@@ -289,6 +303,26 @@ export const useApp = create<AppState>((set, get) => {
         const next = current.includes(category) ? current.filter((item) => item !== category) : [...current, category];
         set((state) => ({ hiddenCategories: { ...state.hiddenCategories, [projectId]: next } }));
         await settingsApi.setProjectUi(project(projectId).path, { hiddenCategories: next });
+      }),
+
+    prewarm: async (chatId) => {
+      if (chat(chatId).open || opening.has(chatId) || prewarmFailed.has(chatId)) {
+        return;
+      }
+      prewarmed.add(chatId);
+      try {
+        await ensureOpen(chatId);
+      } catch {
+        prewarmed.delete(chatId);
+        prewarmFailed.add(chatId);
+      }
+    },
+
+    releasePrewarm: (chatId) =>
+      guard(async () => {
+        if (prewarmed.delete(chatId)) {
+          await restartLater(chatId);
+        }
       }),
 
     receive: (chatId, event) => {

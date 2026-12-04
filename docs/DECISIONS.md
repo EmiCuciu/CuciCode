@@ -341,3 +341,37 @@ Short architecture decision records. Newest last.
 **Decision.** Two plugins in the same marketplace. `cucicode-extras` holds every guard hook, `rust-dev` and `rust-checks`, the Rust rules as the `rust` skill (so any agent can load them by name), and the output style; it has no delegation rule and no workflow agents, so it runs beside nexttech-toolkit. `rust-dev` no longer needs a CuciCode story or a worktree: it takes a task, a ticket's component or a story. `cucicode` keeps the workflow and the delegation rule, for projects without a team plugin, and relies on `cucicode-extras` for its guards. Settings → Workflow installs each separately and says which to use; a new project gets `cucicode-extras` for Code Rules or the pipeline, and `cucicode` only for the pipeline. Branch protection stays in `cucicode-extras` (it reads CuciCode's own settings and can be turned off with `git.branchGuard`); beside nexttech-toolkit both refuse the same thing.
 
 **Consequence.** With nexttech-toolkit everywhere, a project enables `cucicode-extras` and never loads a second set of roles. An existing `cucicode` install loses its hooks until `cucicode-extras` is installed.
+
+## 45. Chats run in Rust behind a setting; Node stays for pipelines (2026-12-04)
+
+**Context.** CuciCode felt slow and the Node sidecar was the suspect. Measured on this repository (roadmap, "Măsurat"): the Agent SDK and the `claude` CLI started directly take the same 4–8 s to answer a first message; ~5 s of that is Claude Code loading plugins and MCP servers, and a session started 10 s before the message answers in ~2 s. Node itself costs ~70 MB and a process, not seconds.
+
+**Decision.** Two changes. First, the UI opens a project's session when the project is selected (prewarm; Settings → CuciCode app → Sessions), which removes most of the wait for both engines. Second, `crates/agent` became an engine that answers the sidecar's `chat.*`, `permission.respond` and `sessions.*` methods with the same parameters, results and timeline events: it starts the same `claude` binary the SDK bundles with the SDK's flags and environment, sends the SDK's `initialize`, turns stream-json messages into events (`normalize`, ported from `normalize.ts`), answers `can_use_tool` through its permission broker, maps the SDK's control requests (`control`) and reads and writes the session transcripts itself (`sessions`). The Tauri shell routes those methods to it when Settings → CuciCode app → Agent engine is Rust (beta); a chat stays with the engine it was opened in. The Node sidecar is started on first use as before, so with the Rust engine it starts only for pipelines. A chat in Rust has no `run_pipeline` tool (an SDK in-process MCP server) and does not receive the pipeline context the orchestrator adds to messages; pipelines start from their buttons. Stage sessions of pipelines are not hidden from the Rust session list.
+
+**Consequence.** Node is no longer needed to chat, which is also what the native GPUI client builds on. Porting the pipeline engine to `crates/orchestration` is what removes Node completely. The engine follows the CLI's protocol, so a Claude Code release that changes a control message needs the matching change here; the `real_cli` tests check it against the installed CLI.
+
+## 46. A run refuses to branch over someone else's uncommitted work (2026-12-04)
+
+**Context.** In the NextTech orchestrator, which CuciCode's pipeline engine follows, a ticket's PR shipped a colleague's unfinished feature: the run's new branch carried their uncommitted files along, and the implementer's commit took them. The same history showed two gaps on Windows:
+
+- Stopping a run ended `bash.exe` or `py.exe`, but not the build, Docker or test processes they had started.
+- Without the `py` launcher, the Microsoft Store's `python3` stub exits 9009. That read as a failing script and started a fix round.
+
+**Decision.**
+
+- Before creating a run's branch, `ensureBranch` stops and lists the uncommitted files it found, except onboarding's `.claude/repo.json` and `.claude/rules/`. Switching to a branch the run already made works as before.
+- When a run is stopped or a script reaches its time limit, the script ends with its whole process tree (`taskkill /T` on Windows).
+- On Windows, exit code 9009 counts as a missing interpreter, the same as a launcher that isn't on the PATH.
+
+**Consequence.** Anyone with work in progress commits, stashes or discards it before a run can start in that repo. No process a script started outlives a stopped run.
+
+## 47. CuciCode Native ships as a separate experimental app from the `gpui` branch (2026-12-04)
+
+**Context.** ADR 42 kept GPUI as a trial screen. The `claude` CLI's cold start, not Node, makes a first answer slow (ADR 45). Even so, the user wanted to see how smooth a client feels with no webview and no Node, installed beside the Tauri app rather than replacing it.
+
+**Decision.** `apps/native` becomes CuciCode Native, a client focused on daily chat work, not a copy of the Tauri app:
+- **Screens:** projects and sessions with prewarm; a virtualized transcript with collapsible tool and subagent rows; inline permission and `AskUserQuestion` cards; model and permission mode pickers; context and cost.
+- **Engine:** it runs `crates/agent` in its own process on a Tokio runtime owned by `bridge.rs`, and reads the project list through `crates/core`.
+- **Releases:** it lives on the `gpui` branch. Tags `native-v*` build it on Windows (`release-native.yml`) and publish a pre-release, so the Tauri updater, which follows the latest release, never picks it up.
+
+**Consequence.** Two apps share the Rust crates. Changes to `crates/agent` reach the native app when `gpui` takes in `tauri`. Pipelines, settings, add-ons, the terminal and voice exist only in the Tauri app until pipelines move to Rust.

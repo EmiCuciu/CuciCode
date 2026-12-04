@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { type ChildProcess, execFile, execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { basename, extname, join } from 'node:path';
 import type { JsonScriptResult, ScriptResult } from '@cucicode/protocol';
@@ -6,6 +6,7 @@ import type { JsonScriptResult, ScriptResult } from '@cucicode/protocol';
 const OUTPUT_LIMIT = 60_000;
 export const SCRIPT_TIMEOUT_MS = 15 * 60_000;
 export const JSON_SCRIPT_TIMEOUT_MS = 60_000;
+const WINDOWS_COMMAND_NOT_FOUND = 9009;
 
 export interface Launch {
   file: string;
@@ -58,21 +59,57 @@ function clipOutput(text: string): string {
 
 type Attempt = ScriptResult & { missing: boolean };
 
+/**
+ * Whether a launch failed because its interpreter isn't there: not on the PATH, or on Windows the Microsoft Store's
+ * python stub, which exits 9009 instead of running the script.
+ */
+export function launcherMissing(code: number | string | undefined, platform: NodeJS.Platform): boolean {
+  return code === 'ENOENT' || (platform === 'win32' && code === WINDOWS_COMMAND_NOT_FOUND);
+}
+
+function stopTree(child: ChildProcess): void {
+  if (process.platform !== 'win32' || child.pid === undefined) {
+    child.kill();
+    return;
+  }
+  try {
+    execFileSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+  } catch {
+    child.kill();
+  }
+}
+
 function attempt(launch: Launch, cwd: string, env: Record<string, string | undefined>, timeoutMs: number, signal: AbortSignal | undefined): Promise<Attempt> {
   return new Promise((resolve) => {
-    execFile(launch.file, launch.args, { cwd, env, timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024, windowsHide: true, ...(signal ? { signal } : {}) }, (error, stdout, stderr) => {
+    let stopped: 'run' | 'timeout' | null = null;
+    let child: ChildProcess | null = null;
+    const stop = (reason: 'run' | 'timeout') => {
+      if (!stopped && child) {
+        stopped = reason;
+        stopTree(child);
+      }
+    };
+    const onAbort = () => stop('run');
+    const timer = setTimeout(() => stop('timeout'), timeoutMs);
+    signal?.addEventListener('abort', onAbort, { once: true });
+    child = execFile(launch.file, launch.args, { cwd, env, maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (error, stdout, stderr) => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
       const output = clipOutput(`${stdout}${stderr ? (stdout ? '\n' : '') + stderr : ''}`.trimEnd());
-      const failure = error as (NodeJS.ErrnoException & { code?: number | string; killed?: boolean }) | null;
-      if (failure?.code === 'ENOENT') {
-        resolve({ output: '', exitCode: null, stdout: '', missing: true });
-      } else if (failure?.name === 'AbortError' || failure?.code === 'ABORT_ERR') {
+      const failure = error as (NodeJS.ErrnoException & { code?: number | string }) | null;
+      if (stopped === 'run') {
         resolve({ output: `${output}\n(stopped with the run)`.trim(), exitCode: null, stdout, missing: false });
-      } else if (failure?.killed) {
+      } else if (stopped === 'timeout') {
         resolve({ output: `${output}\n(stopped after ${Math.round(timeoutMs / 60_000)} min)`.trim(), exitCode: null, stdout, missing: false });
+      } else if (launcherMissing(failure?.code, process.platform)) {
+        resolve({ output: '', exitCode: null, stdout: '', missing: true });
       } else {
         resolve({ output, exitCode: failure ? (typeof failure.code === 'number' ? failure.code : 1) : 0, stdout, missing: false });
       }
     });
+    if (signal?.aborted) {
+      stop('run');
+    }
   });
 }
 

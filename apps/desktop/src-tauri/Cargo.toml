@@ -15,6 +15,7 @@ tauri-build = { version = "=2.7.4", features = [] }
 [dependencies]
 cucicode-core.workspace = true
 cucicode-orchestration.workspace = true
+cucicode-agent.workspace = true
 tauri = { version = "=2.12.5", features = [] }
 tauri-plugin-dialog = "=2.8.4"
 tauri-plugin-opener = "=2.7.3"

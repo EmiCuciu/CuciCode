@@ -4,9 +4,16 @@
  */
 import { ENGLISH_LOCALE, type MessageTimeFormat, type MessageTimeHourCycle } from '../chat/messageTime.ts';
 
+export type AgentEngine = 'node' | 'rust';
+export const AGENT_ENGINES: readonly AgentEngine[] = ['node', 'rust'];
+
 export type AppSettings = {
+  agent: {
+    engine: AgentEngine;
+  };
   chat: {
     timestamps: MessageTimeFormat;
+    prewarm: boolean;
   };
 };
 
@@ -17,6 +24,9 @@ export const MAX_MIN_RESPONSE_MS = 60_000;
 
 export function defaultAppSettings(): AppSettings {
   return {
+    agent: {
+      engine: 'node',
+    },
     chat: {
       timestamps: {
         show: true,
@@ -29,6 +39,7 @@ export function defaultAppSettings(): AppSettings {
         dateTimeSeparator: ', ',
         locale: 'en-GB',
       },
+      prewarm: true,
     },
   };
 }
@@ -103,9 +114,14 @@ function resolveTimestamps(raw: unknown, defaults: MessageTimeFormat): MessageTi
 export function resolveAppSettings(raw: unknown): AppSettings {
   const defaults = defaultAppSettings();
   const chat = asRecord(asRecord(raw).chat);
+  const agent = asRecord(asRecord(raw).agent);
   return {
+    agent: {
+      engine: AGENT_ENGINES.find((engine) => engine === agent.engine) ?? defaults.agent.engine,
+    },
     chat: {
       timestamps: resolveTimestamps(chat.timestamps, defaults.chat.timestamps),
+      prewarm: resolveBoolean(chat.prewarm, defaults.chat.prewarm),
     },
   };
 }

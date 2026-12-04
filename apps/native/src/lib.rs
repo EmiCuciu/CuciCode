@@ -1,8 +1,16 @@
-//! Phase 7 trial: the CuciCode chat drawn natively with GPUI (through gpui-kit) instead of a webview.
-//! It checks that a long transcript, Markdown, text input with diacritics and the system file dialog
-//! work before any screen moves off Tauri.
+//! CuciCode Native: a GPU-drawn desktop client for Claude Code. The chat runs on the Rust engine in this process,
+//! with no Node and no webview; GPUI (through gpui-kit) draws the screens.
 
+pub mod app;
+pub mod bridge;
 pub mod chat;
+pub mod format;
+pub mod info;
+pub mod logging;
+pub mod question;
+pub mod rows;
+pub mod timeline;
 pub mod transcript;
 
+pub use app::AppView;
 pub use chat::ChatView;

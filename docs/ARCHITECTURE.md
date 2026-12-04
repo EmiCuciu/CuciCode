@@ -39,7 +39,7 @@ Why three processes: the Agent SDK is a Node library, so it needs a Node host (t
 | `crates/core` | Rust library without a window: projects, settings, git, the toolkit scan, stories, checks, usage, memory, keys |
 | `crates/orchestration` | Rust library for the team plugin: `orchestration.json`, its settings, keys, repos and the context a chat or pipeline gets |
 | `crates/agent` | Phase 5 trial, not used by the app yet: runs Claude Code sessions from Rust over the `claude` CLI's stream-json protocol (messages, control requests, permission prompts over stdio), the protocol the Node Agent SDK speaks (ADR 41) |
-| `apps/native` | Phase 7 trial, not shipped: the chat drawn natively with GPUI through gpui-kit (a 5,000-message Markdown transcript, a message box, the system file dialog). Its own Cargo workspace, outside the root one, so the app's builds do not compile GPUI (ADR 42) |
+| `apps/native` | CuciCode Native, a separate app on the `gpui` branch: GPUI through gpui-kit draws projects, sessions and the chat, and `crates/agent` runs the chats in the same process (`bridge.rs` owns the engine's Tokio runtime; `timeline.rs` folds its events into rows). Its own Cargo workspace, outside the root one, so the Tauri app's builds do not compile GPUI (ADR 42, ADR 47) |
 | `apps/desktop/src-tauri` | The desktop shell: Tauri commands and events over the crates, plus what needs the window (sidecar supervisor, terminal, voice, file watching) |
 | `plugin/cucicode-extras` | What CuciCode adds beside any team plugin: the guard hooks behind its settings, the Rust agents and rules, the ADHD Caveman output style (ADR 44) |
 | `plugin/cucicode` | CuciCode's own workflow (roles, stage skills, delegation rule) for projects without a team plugin (Phase 3) |
@@ -91,8 +91,23 @@ Every request is validated against its schema before it runs; an invalid request
 | `sessions.ts` | Wrappers over the SDK's session functions |
 | `env.ts` | Builds the environment for Claude Code; removes credential overrides |
 
+### The Rust engine
+
+With Settings → CuciCode app → Agent engine set to Rust (beta), `agent_engine.rs` in the shell sends `chat.*`, `permission.respond` and `sessions.*` to `crates/agent` instead of the sidecar; a chat stays with the engine it was opened in, and the sidecar starts only for pipelines (ADR 45).
+
+| Module | Responsibility |
+|---|---|
+| `engine.rs` | The sidecar's chat, permission and session methods, same parameters and results |
+| `chat.rs` | One `claude` process with the SDK's flags and environment, `initialize`, the reader that turns its output into events |
+| `normalize.rs` | Port of `normalize.ts`: a stream-json message to timeline events |
+| `permissions.rs` | `can_use_tool` requests to `permission_request` events and back |
+| `control.rs` | Control requests (model, mode, interrupt, context, MCP, rewind, settings) and `ChatInfo` |
+| `sessions.rs` | List, read, rename, delete and fork the transcripts in `~/.claude/projects`, as the SDK does |
+| `events.rs` | The timeline types, serialised like `packages/protocol` |
+
 ### How a chat turn flows
 
+0. When a project is opened (Settings → CuciCode app → Sessions, on by default), the UI calls `chat.open` at once, so Claude Code spends its start-up time, mostly plugins and MCP servers, before the user sends anything: measured, the first token comes after about 2 s instead of 8 s. A prewarmed session nobody wrote to is closed when another project is opened. `chat.open` requests for the same chat share one call.
 1. The UI calls `chat.send`. The sidecar emits a `user_message` event and pushes the message onto the session's input queue.
 2. The SDK consumes the queue and streams messages back. `normalize.ts` converts each one into typed timeline events (`assistant_text`, `tool_call`, `hook`, `subagent`, ...).
 3. If Claude Code needs approval for a tool, the SDK calls `canUseTool`. The broker emits `permission_request` and holds a promise open until `permission.respond` arrives.
@@ -223,7 +238,7 @@ A plugin that ships `orchestration.json` drives the workflow of the projects tha
 | Repos | The project folder if it is a git repo, otherwise the repos up to two levels inside it; passed as `ORCH_REPOS` |
 | Runs | `~/.claude/cucicode/runs/project-<hash>.json` (newest 30), with summaries and files for scripts next to it |
 
-Command kinds: `pipeline` opens the start form and runs on the engine; `skill` and `agent` send a message to the chat; `script` runs the plugin script directly (`py -3` / `node` / Git Bash) with `ARG_*` variables and shows its output. Commands with a `confirm` text, arguments or several repos open a form first.
+Command kinds: `pipeline` opens the start form and runs on the engine; `skill` and `agent` send a message to the chat; `script` runs the plugin script directly (`py -3` / `node` / Git Bash) with `ARG_*` variables and shows its output (on Windows the Microsoft Store's python stub counts as no Python, so the next launcher is tried). Stopping a run ends its agent sessions and its scripts together with every process a script started. A run creates its branch only in a repo with no uncommitted changes besides onboarding's `.claude/repo.json` and `.claude/rules/`; otherwise the stage stops and lists the files. Commands with a `confirm` text, arguments or several repos open a form first.
 
 A run started from a button, the Tasks list or onboarding gets its own chat (`<projectId>::run:<id>`), shown as a tab over the conversation while it runs or is open; a run the chat agent proposed stays in that chat. In a run's chat, `pipeline_status` and `resume_pipeline` see only that run. The Inspector's drawer lists the tracker's tasks (Tasks), the project's run history (Pipelines) and sessions; chips under the plugin bar show each repo's branch, uncommitted changes and the run using it. A run shows as a live block in its chat: each stage with its status, items per component, notes and report, and what it waits for (approve a gate, confirm, fill a form, retry/skip/stop a failure). Waiting runs and pending proposals also appear in the Inbox. A repo without `.claude/repo.json` gets an "Onboard" button that runs the plugin's onboarding pipeline on that repo only. When a project uses a team plugin, the Inspector hides CuciCode's own story pipeline panels.
 

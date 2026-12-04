@@ -33,7 +33,11 @@ Both are installed from Settings → Workflow (CuciCode). See [ADR 44](docs/DECI
 | Agent runtime | Node.js sidecar on the Claude Agent SDK |
 | Contracts | zod schemas shared by the interface and the sidecar; Rust types exported to TypeScript |
 | Terminal and voice | xterm.js over a native pseudo-terminal; on-device Whisper transcription |
-| Native trial | GPUI, evaluated for a future native interface (`apps/native`); not used by the app |
+| CuciCode Native | GPUI through gpui-kit, on the Rust engine (`apps/native`); a separate, experimental app |
+
+## CuciCode Native (experimental)
+
+A second, smaller app drawn with GPUI: projects, sessions, the chat with tool rows, permission and question cards, model and permission mode, context and cost. It runs Claude Code through the Rust engine in the same process, with no Node and no webview, and installs beside the main app. Download it from the `native-v*` pre-releases; it needs the `claude` CLI on the PATH. See [apps/native/README.md](apps/native/README.md).
 
 ## Install
 
