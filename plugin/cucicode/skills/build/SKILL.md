@@ -10,7 +10,7 @@ Find its file in `Stories/` (the name starts with the id). If you are already wo
 
 Worker instructions:
 
-1. Read the story and the plan it refers to in `Plans/`.
+1. Read the story and the plan it refers to in `Plans/`. If the story changes Rust code, follow the plugin's `rules/rust.md` as well.
 2. Set `status: in_progress` in the story's frontmatter.
 3. Change the files matched by the story's `owned_files`. If the story cannot pass without another file, create it and say so in the report. If a hook or permission blocks a write, follow `cucicode:unblock`: do not retry or bypass it, and end with `RESULT: blocked`.
 4. Run the checks named in the plan. Fix what fails without weakening tests.

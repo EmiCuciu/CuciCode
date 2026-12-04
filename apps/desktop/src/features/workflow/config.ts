@@ -37,7 +37,12 @@ export interface WorkflowConfig {
   };
   codeRules: { enforce: { secrets: boolean; envValues: boolean; envIgnored: boolean } };
   workers: { permissionMode: WorkerPermissionMode; allowedTools: string[] };
+  /** Rust Mode: `auto` turns it on when the project has a Cargo.toml; strict adds formatting, pedantic lints and every checkpoint. */
+  rust: { mode: RustModeSetting; strict: boolean };
 }
+
+export const RUST_MODE_SETTINGS = ['auto', 'on', 'off'] as const;
+export type RustModeSetting = (typeof RUST_MODE_SETTINGS)[number];
 
 export const OVER_TOOL_LIMIT_ACTIONS = ['ask', 'block'] as const;
 export type OverToolLimit = (typeof OVER_TOOL_LIMIT_ACTIONS)[number];
@@ -84,6 +89,7 @@ export function defaultConfig(): WorkflowConfig {
     git: { pushMode: 'local', mergeMode: 'approval', requireCi: false, maxParallelWorktrees: 2, protectedPaths: [...DEFAULT_PROTECTED_PATHS], protectedBranches: [...DEFAULT_PROTECTED_BRANCHES], branchGuard: 'block' },
     checks: { commands: [] },
     stories: { target: 'folder', folder: 'Stories' },
+    rust: { mode: 'auto', strict: false },
     budget: { maxTurnsPerTask: 0, toolCallsPerTurn: 0, overToolLimit: 'ask', warnAtPercent: 80, downgrade: { enabled: false, atPercent: 90, model: 'haiku' } },
     codeRules: { enforce: { secrets: true, envValues: true, envIgnored: true } },
     workers: { permissionMode: 'acceptEdits', allowedTools: [] },
@@ -130,6 +136,7 @@ function applyLayer(base: WorkflowConfig, layer: Dict | undefined): WorkflowConf
   const downgrade = pick(budget, 'downgrade');
   const enforce = pick(pick(layer, 'codeRules'), 'enforce');
   const workers = pick(layer, 'workers');
+  const rust = pick(layer, 'rust');
   return {
     pipeline: {
       approvals: Object.fromEntries(APPROVAL_STAGES.map((stage) => [stage, bool(approvals?.[stage], base.pipeline.approvals[stage])])) as Record<ApprovalStage, boolean>,
@@ -178,6 +185,7 @@ function applyLayer(base: WorkflowConfig, layer: Dict | undefined): WorkflowConf
       permissionMode: oneOf(workers?.permissionMode, WORKER_PERMISSION_MODES, base.workers.permissionMode),
       allowedTools: strings(workers?.allowedTools, base.workers.allowedTools),
     },
+    rust: { mode: oneOf(rust?.mode, RUST_MODE_SETTINGS, base.rust.mode), strict: bool(rust?.strict, base.rust.strict) },
   };
 }
 
@@ -216,6 +224,15 @@ export function workerRoute(config: WorkflowConfig, fiveHourUtilization: number 
     return { model, effort: route.effort, maxTurns, downgraded: true };
   }
   return { ...route, maxTurns, downgraded: false };
+}
+
+/** What the pipeline runs with: strict Rust Mode, when it is active, stops at every checkpoint whatever the project set. */
+export function withRustMode(config: WorkflowConfig, rust: { active: boolean; strict: boolean } | null): WorkflowConfig {
+  if (!rust?.active || !rust.strict) {
+    return config;
+  }
+  const approvals = Object.fromEntries(APPROVAL_STAGES.map((stage) => [stage, true])) as Record<ApprovalStage, boolean>;
+  return { ...config, pipeline: { ...config.pipeline, approvals } };
 }
 
 /** The model and effort a session should start with for a role, or nothing when routing is automatic. */

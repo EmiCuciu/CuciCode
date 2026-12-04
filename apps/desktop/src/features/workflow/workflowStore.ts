@@ -1,10 +1,10 @@
 import { create } from 'zustand';
 import type { Effort, TimelineEvent } from '@cucicode/protocol';
-import { usageApi, workflowApi, type CheckRun, type Story, type Worktree } from '../../bridge/tauri.ts';
+import { usageApi, workflowApi, type CheckRun, type RustModeStatus, type Story, type Worktree } from '../../bridge/tauri.ts';
 import { chatListeners, useApp } from '../../state/store.ts';
 import { kindOfLogLine, newLogLines, useActivity } from '../activity/activityStore.ts';
 import { isRunChat } from '../orchestration/orchestrationLogic.ts';
-import { defaultConfig, resolveConfig, workerRoute, type WorkflowConfig } from './config.ts';
+import { defaultConfig, resolveConfig, withRustMode, workerRoute, type WorkflowConfig } from './config.ts';
 import { isUsageLimitText, newRun, pendingItems, step, workerAllowedTools, type Effect, type FeatureRun, type PipelineEvent } from './pipeline.ts';
 
 const WORKER_SEPARATOR = '::';
@@ -34,6 +34,7 @@ export interface ProjectWorkflow {
   stories: Story[];
   worktrees: Worktree[];
   checkCommands: string[];
+  rust: RustModeStatus | null;
   checks: Record<string, CheckRun>;
   run: FeatureRun | null;
   view: CenterView;
@@ -204,12 +205,13 @@ export const useWorkflow = create<WorkflowState>((set, get) => {
     load: async (projectId) => {
       try {
         const path = projectPath(projectId);
-        const [raw, state, stories, worktrees, checkCommands] = await Promise.all([
+        const [raw, state, stories, worktrees, checkCommands, rust] = await Promise.all([
           workflowApi.settings(path),
           workflowApi.state(path),
           workflowApi.stories(path),
           workflowApi.worktrees(path).catch(() => []),
           workflowApi.checkCommands(path),
+          workflowApi.rustMode(path).catch(() => null),
         ]);
         const existing = current(projectId);
         const saved = state.run as FeatureRun | undefined;
@@ -223,6 +225,7 @@ export const useWorkflow = create<WorkflowState>((set, get) => {
               stories,
               worktrees,
               checkCommands,
+              rust,
               checks: existing?.checks ?? {},
               run,
               view: existing?.view ?? { kind: 'main' },
@@ -250,7 +253,7 @@ export const useWorkflow = create<WorkflowState>((set, get) => {
       if (!workflow) {
         return;
       }
-      const result = step(workflow.run ?? newRun(), event, workflow.config);
+      const result = step(workflow.run ?? newRun(), event, withRustMode(workflow.config, workflow.rust));
       if (result.run === workflow.run && result.effects.length === 0) {
         return;
       }

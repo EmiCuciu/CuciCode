@@ -8,6 +8,8 @@ use tokio::process::Command;
 
 use crate::error::AppResult;
 use crate::jsonfile::read_optional;
+use crate::rust_mode;
+use crate::settings::cucicode::{effective_setting, read_project_settings, ProjectSettings};
 
 const MAX_OUTPUT_CHARS: usize = 20_000;
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(15 * 60);
@@ -54,6 +56,34 @@ pub fn detect(project: &Path) -> Vec<String> {
     if project.join("pyproject.toml").is_file() || project.join("pytest.ini").is_file() {
         commands.push("pytest".into());
     }
+    commands
+}
+
+const DETECTED_CARGO_TEST: &str = "cargo test";
+
+/// The commands that verify a project: the ones it configures, otherwise the detected ones, with Rust Mode's cargo checks in place of a bare `cargo test`.
+pub fn project_commands(project: &Path) -> AppResult<Vec<String>> {
+    let settings = read_project_settings(project)?;
+    Ok(commands_for(project, &settings))
+}
+
+fn commands_for(project: &Path, settings: &ProjectSettings) -> Vec<String> {
+    let configured: Vec<String> = effective_setting(settings, &["checks", "commands"])
+        .and_then(|value| value.as_array().cloned())
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|command| command.as_str().map(str::trim).filter(|command| !command.is_empty()).map(str::to_owned))
+        .collect();
+    if !configured.is_empty() {
+        return configured;
+    }
+    let detected = detect(project);
+    let mode = rust_mode::resolve(project, settings);
+    if !(mode.active && mode.cargo) {
+        return detected;
+    }
+    let mut commands: Vec<String> = detected.into_iter().filter(|command| command != DETECTED_CARGO_TEST).collect();
+    commands.extend(rust_mode::check_commands(&mode));
     commands
 }
 
@@ -167,6 +197,21 @@ mod tests {
         fs::write(dir.join("Cargo.toml"), "[package]").unwrap();
         fs::write(dir.join("go.mod"), "module x").unwrap();
         assert_eq!(detect(&dir), vec!["cargo test", "go test ./..."]);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn rust_mode_replaces_the_bare_cargo_test_unless_commands_are_configured() {
+        let dir = project("rust-mode");
+        fs::write(dir.join("Cargo.toml"), "[package]").unwrap();
+        let empty = ProjectSettings { shared: serde_json::Map::new(), local: serde_json::Map::new() };
+        let commands = commands_for(&dir, &empty);
+        assert_eq!(commands.len(), 2);
+        assert!(commands.iter().all(|command| command.starts_with("cargo ")) && !commands.contains(&"cargo test".to_owned()));
+        let off = ProjectSettings { shared: serde_json::json!({ "rust": { "mode": "off" } }).as_object().cloned().unwrap(), local: serde_json::Map::new() };
+        assert_eq!(commands_for(&dir, &off), vec!["cargo test"]);
+        let configured = ProjectSettings { shared: serde_json::Map::new(), local: serde_json::json!({ "checks": { "commands": [" make check ", ""] } }).as_object().cloned().unwrap() };
+        assert_eq!(commands_for(&dir, &configured), vec!["make check"]);
         fs::remove_dir_all(dir).unwrap();
     }
 

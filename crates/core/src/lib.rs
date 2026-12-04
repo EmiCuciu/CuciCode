@@ -12,6 +12,7 @@ pub mod memory;
 pub mod paths;
 pub mod project_files;
 pub mod projects;
+pub mod rust_mode;
 pub mod scaffold;
 pub mod secrets;
 pub mod settings;

@@ -93,6 +93,15 @@ export interface Story {
   problem: string | null;
 }
 
+/** Whether a project works in Rust Mode and why, as the core resolves it. */
+export interface RustModeStatus {
+  setting: 'auto' | 'on' | 'off';
+  strict: boolean;
+  cargo: boolean;
+  workspace: boolean;
+  active: boolean;
+}
+
 export interface Worktree {
   storyId: string;
   path: string;
@@ -179,6 +188,7 @@ export const workflowApi = {
   hostInfo: (projectPath: string): Promise<GitHostInfo> => invoke('git_host_info', { projectPath }),
   finish: (projectPath: string, storyId: string, push: boolean): Promise<FinishedStory> => invoke('story_finish', { projectPath, storyId, push }),
   checkCommands: (projectPath: string): Promise<string[]> => invoke('checks_commands', { projectPath }),
+  rustMode: (projectPath: string): Promise<RustModeStatus> => invoke('rust_mode_get', { projectPath }),
   runChecks: (projectPath: string, storyId: string | null): Promise<CheckRun> => invoke('checks_run', { projectPath, storyId }),
   commitDocs: (projectPath: string, message: string): Promise<boolean> => invoke('pipeline_commit_docs', { projectPath, message }),
   pluginSource: (): Promise<string> => invoke('plugin_source'),
