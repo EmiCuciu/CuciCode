@@ -95,6 +95,10 @@ export interface StageView {
   turns: number;
   /** Its agents' cost at API prices in USD: a measure of how heavy it was. */
   cost: number;
+  /** While it runs: what its agents are doing now ("Read src/a.ts"), one line per agent; null otherwise. Never saved. */
+  activity: string | null;
+  /** While it runs: the tool calls its agents have made so far; 0 otherwise. */
+  steps: number;
 }
 
 export interface RunView {
