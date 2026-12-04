@@ -5,7 +5,7 @@ import { emptyTimeline } from '../../state/timeline.ts';
 import { TerminalPane } from '../terminal/TerminalPane.tsx';
 import { useTerminal } from '../terminal/terminalStore.ts';
 import { StoryDiffView } from '../workflow/StoryDiffView.tsx';
-import { useWorkflow, workerChatId, type CenterView } from '../workflow/workflowStore.ts';
+import { useWorkflow, viewChatId, type CenterView } from '../workflow/workflowStore.ts';
 import { useAppSettings } from '../settings/appSettingsStore.ts';
 import { MessageTimeContext } from './MessageTime.tsx';
 import { Composer } from './Composer.tsx';
@@ -76,13 +76,6 @@ function emptyText(projectId: string, chatId: string): string {
   return 'This worker has not started in this app session. Its work is in the diff tab.';
 }
 
-function centerChatId(projectId: string, view: CenterView): string {
-  if (view.kind === 'worker') {
-    return workerChatId(projectId, view.storyId);
-  }
-  return view.kind === 'chat' ? view.chatId : projectId;
-}
-
 function Conversation({ projectId, chatId }: { projectId: string; chatId: string }) {
   const chat = useApp(selectChat(chatId));
   const hiddenList = useApp((state) => state.hiddenCategories[projectId] ?? NO_HIDDEN);
@@ -144,7 +137,7 @@ export function ChatView({ projectId }: { projectId: string }) {
       {view.kind === 'diff' ? (
         <StoryDiffView projectId={projectId} storyId={view.storyId} />
       ) : (
-        <Conversation key={centerChatId(projectId, view)} projectId={projectId} chatId={centerChatId(projectId, view)} />
+        <Conversation key={viewChatId(projectId, view)} projectId={projectId} chatId={viewChatId(projectId, view)} />
       )}
       {terminalOpen && cwd && <TerminalPane key={projectId} projectId={projectId} cwd={cwd} />}
     </section>

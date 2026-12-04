@@ -1,11 +1,71 @@
-import { useState } from 'react';
-import type { SessionSummary } from '@cucicode/protocol';
+import { useMemo, useState } from 'react';
+import type { RunView, SessionSummary } from '@cucicode/protocol';
 import { selectChat, useApp } from '../../state/store.ts';
 import { totalTokens } from '../../state/timeline.ts';
 import { PipelinePanel } from '../workflow/PipelinePanel.tsx';
 import { WorktreesPanel } from '../workflow/WorktreesPanel.tsx';
 import { useOrchestration } from '../orchestration/orchestrationStore.ts';
 import { Collapsible } from '../layout/SidePanel.tsx';
+import { runLabel } from '../orchestration/orchestrationLogic.ts';
+import { useWorkflow, viewChatId, type CenterView } from '../workflow/workflowStore.ts';
+import { subagentsOf, subagentTotals } from './subagents.ts';
+
+const MAIN: CenterView = { kind: 'main' };
+const NO_RUNS: Record<string, RunView> = {};
+
+function useViewedChat(projectId: string): { chatId: string; label: string } {
+  const view = useWorkflow((state) => state.projects[projectId]?.view ?? MAIN);
+  const runs = useOrchestration((state) => state.projects[projectId]?.runs ?? NO_RUNS);
+  const chatId = viewChatId(projectId, view);
+  if (view.kind === 'worker' || view.kind === 'diff') {
+    return { chatId, label: view.storyId };
+  }
+  if (view.kind === 'chat') {
+    const run = Object.values(runs).find((entry) => entry.chatId === chatId);
+    return { chatId, label: run ? runLabel(run) : 'pipeline chat' };
+  }
+  return { chatId, label: 'main thread' };
+}
+
+function formatDuration(ms: number): string {
+  const seconds = Math.round(ms / 1000);
+  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+}
+
+function Subagents({ chatId }: { chatId: string }) {
+  const events = useApp((state) => state.chats[chatId]?.timeline.events);
+  const subagents = useMemo(() => subagentsOf(events ?? []), [events]);
+  if (subagents.length === 0) {
+    return null;
+  }
+  const totals = subagentTotals(subagents);
+  return (
+    <Section title={`Subagents (${totals.count}${totals.running > 0 ? `, ${totals.running} running` : ''})`} id="subagents">
+      <div className="mb-2 font-mono text-[11px] text-muted">
+        {totals.tokens.toLocaleString()} tokens · {totals.toolUses} tool uses · {formatDuration(totals.durationMs)}
+      </div>
+      <ul className="flex flex-col gap-1">
+        {subagents.map((subagent) => (
+          <li key={subagent.taskId} className="text-[12px]">
+            <div className="flex items-baseline gap-2">
+              <span className={subagent.status === 'running' ? 'text-accent' : subagent.status === 'completed' ? 'text-ok' : 'text-bad'}>●</span>
+              <span className="min-w-0 flex-1 truncate" title={subagent.description}>
+                {subagent.description || subagent.subagentType || subagent.taskId}
+              </span>
+              {subagent.subagentType && <span className="shrink-0 font-mono text-[11px] text-muted">{subagent.subagentType}</span>}
+            </div>
+            {subagent.usage && (
+              <div className="pl-4 font-mono text-[11px] text-muted">
+                {subagent.usage.totalTokens.toLocaleString()} tokens · {subagent.usage.toolUses} tools · {formatDuration(subagent.usage.durationMs)}
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+      <div className="mt-2 text-[11px] text-muted">Each subagent has its own context; only its final answer enters this chat.</div>
+    </Section>
+  );
+}
 import { PipelinesPanel } from '../orchestration/PipelinesPanel.tsx';
 import { TasksPanel } from '../orchestration/TasksPanel.tsx';
 
@@ -18,22 +78,22 @@ const DRAWERS: { id: Drawer; label: string }[] = [
 
 const NO_SESSIONS: SessionSummary[] = [];
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+function Section({ title, id, children }: { title: string; id?: string; children: React.ReactNode }) {
   return (
-    <Collapsible id={`inspector:${title}`} title={title}>
+    <Collapsible id={`inspector:${id ?? title}`} title={title}>
       {children}
     </Collapsible>
   );
 }
 
-function ContextMeter({ projectId }: { projectId: string }) {
-  const chat = useApp(selectChat(projectId));
+function ContextMeter({ chatId, label }: { chatId: string; label: string }) {
+  const chat = useApp(selectChat(chatId));
   const send = useApp((state) => state.send);
   const context = chat?.info?.context ?? null;
   const running = chat !== null && chat.timeline.runState !== 'idle';
   const percentage = context ? Math.min(100, Math.round(context.percentage)) : 0;
   return (
-    <Section title="Context">
+    <Section title={`Context · ${label}`} id="context">
       <div className="h-2 overflow-hidden rounded bg-raised">
         <div className={`h-full ${percentage > 80 ? 'bg-warn' : 'bg-accent'}`} style={{ width: `${percentage}%` }} />
       </div>
@@ -41,10 +101,10 @@ function ContextMeter({ projectId }: { projectId: string }) {
         {context ? `${context.usedTokens.toLocaleString()} / ${context.maxTokens.toLocaleString()} tokens (${percentage}%)` : 'Known after the first turn'}
       </div>
       <div className="mt-2 flex gap-2">
-        <button type="button" disabled={!chat?.open || running} className="rounded border border-line px-2 py-0.5 hover:bg-raised disabled:opacity-40" onClick={() => void send(projectId, '/compact', [], false)}>
+        <button type="button" disabled={!chat?.open || running} className="rounded border border-line px-2 py-0.5 hover:bg-raised disabled:opacity-40" onClick={() => void send(chatId, '/compact', [], false)}>
           Compact
         </button>
-        <button type="button" disabled={!chat?.open || running} className="rounded border border-line px-2 py-0.5 hover:bg-raised disabled:opacity-40" onClick={() => void send(projectId, '/clear', [], false)}>
+        <button type="button" disabled={!chat?.open || running} className="rounded border border-line px-2 py-0.5 hover:bg-raised disabled:opacity-40" onClick={() => void send(chatId, '/clear', [], false)}>
           Clear
         </button>
       </div>
@@ -52,14 +112,14 @@ function ContextMeter({ projectId }: { projectId: string }) {
   );
 }
 
-function LastTurn({ projectId }: { projectId: string }) {
-  const result = useApp((state) => state.chats[projectId]?.timeline.lastResult ?? null);
+function LastTurn({ chatId }: { chatId: string }) {
+  const result = useApp((state) => state.chats[chatId]?.timeline.lastResult ?? null);
   if (!result) {
     return null;
   }
   const tokens = totalTokens(result);
   return (
-    <Section title="Last turn">
+    <Section title="Last turn" id="last-turn">
       <div className="grid grid-cols-2 gap-x-3 font-mono text-[11px]">
         <span className="text-muted">input</span>
         <span>{tokens.input.toLocaleString()}</span>
@@ -187,6 +247,7 @@ function TeamDrawer({ projectId }: { projectId: string }) {
 
 export function Inspector({ projectId }: { projectId: string }) {
   const teamPlugin = useOrchestration((state) => state.projects[projectId]?.overview ?? null);
+  const viewed = useViewedChat(projectId);
   return (
     <aside className="flex w-full min-w-0 flex-col overflow-y-auto border-l border-line bg-panel">
       {teamPlugin === null && (
@@ -195,8 +256,9 @@ export function Inspector({ projectId }: { projectId: string }) {
           <WorktreesPanel projectId={projectId} />
         </>
       )}
-      <ContextMeter projectId={projectId} />
-      <LastTurn projectId={projectId} />
+      <ContextMeter chatId={viewed.chatId} label={viewed.label} />
+      <LastTurn chatId={viewed.chatId} />
+      <Subagents chatId={viewed.chatId} />
       {teamPlugin === null ? <Sessions projectId={projectId} /> : <TeamDrawer projectId={projectId} />}
     </aside>
   );
