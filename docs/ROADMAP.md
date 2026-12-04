@@ -1,24 +1,64 @@
 # CuciCode roadmap
 
-Plan scris la 2026-12-04; starea e mai jos. Sursele: `TODO.md` (1–16), discuția despre Rust/GPUI și analiza proiectelor de referință (Orchestrator, nexttech-toolkit, ArtCraft, OpenIDEA, Discord Phoenix).
+Plan scris la 2026-12-04; starea, măsurătorile și etapa următoare sunt mai jos. Sursele: `TODO.md` (1–16), discuția despre Rust/GPUI și analiza proiectelor de referință (Orchestrator, nexttech-toolkit, ArtCraft, OpenIDEA, Discord Phoenix).
 
-## Stare (v0.2.1)
+## Stare (v0.2.2)
 
 | Fază | Stare | Unde |
 |---|---|---|
 | 0 – punctul 12 | gata | PR #1 |
 | 1 – paritate cu Orchestrator | gata | PR #2 |
 | 2 – UX și cost | gata | PR #3–#6, #12 |
-| 3 – pluginul CuciCode pe contractul nexttech | gata | PR #7–#10, #13 |
+| 3 – pluginul CuciCode pe contractul nexttech | parțial: dispecer, memorie, scope la onboarding, cost per chat și plafon de tool-uri sunt gata; pluginul `cucicode` nu are `orchestration.json` și `pipelines/*.yaml` (3.1), pipeline-ul propriu a rămas fallback (ADR 31) | PR #7–#10, #13 |
 | 4 – add-on-uri | gata, cu limitele din ADR 43 | PR #11, #22 |
-| 5 – nucleul Rust | crate-uri, tipuri generate, sesiuni din Rust (trial) | PR #14, #15, #17, #18, #20; ADR 37–41 |
-| 6 – Rust Mode | gata | PR #16 |
-| 7 – GPUI | trial reușit pe Windows; Tauri rămâne | PR #19; ADR 42 |
+| 5 – nucleul Rust | **doar început**: crate-urile `core`, `orchestration`, `agent`, tipuri generate; sesiunile și pipeline-urile rulează tot în sidecar-ul Node; `crates/agent` e un trial nefolosit de aplicație; `protocol` și `trackers` nu există | PR #14, #15, #17, #18, #20; ADR 37–41 |
+| 6 – Rust Mode | gata, fără skill-ul gpui și fără `ship-rust` (ADR 39) | PR #16 |
+| 7 – GPUI | **doar trial**: un chat de test în `apps/native`, nefolosit de aplicație | PR #19; ADR 42 |
+| – pluginul împărțit în `cucicode-extras` și `cucicode` | gata | PR #24, #25; ADR 44 |
 
-**Rămâne, ca fază separată:**
-- Motorul de sesiuni din Rust ajunge la nivelul sidecar-ului Node: hook callbacks, MCP, context, output styles, rewind, lista de sesiuni și, la final, pipeline-urile. Apoi devine setarea „Agent engine: Rust (beta)”.
-- Crate-urile `protocol` și `trackers`, după motor.
-- Terminalul în GPUI și UI-ul nativ ecran cu ecran, tot după motor.
+## Ramuri și release-uri (din 2026-12-04)
+
+- `main` nu se mai modifică.
+- `tauri`: aplicația de azi (Tauri + React). Release-uri `v*`, pe care le urmează updater-ul.
+- `gpui`: aplicația nativă, 100% Rust, ca experiment. Release-uri `native-v*`, marcate pre-release, ca updater-ul aplicației Tauri să nu le ia drept „latest”. Se instalează alături de cea Tauri.
+- Fiecare schimbare: branch propriu, PR în `tauri` sau `gpui`. `gpui` preia periodic din `tauri` crate-urile comune.
+
+## Măsurat: de unde vine încetineala (2026-12-04)
+
+Mesajul „Reply with ok” pe Haiku, în acest repo, Claude Code 2.1.336:
+
+| Caz | `init` | primul token | rezultat |
+|---|---|---|---|
+| prin Agent SDK (Node), pornire la rece | 4,4–5,5 s | 5,2–6,2 s | 7,0–7,9 s |
+| CLI `claude` direct (cum îl pornește Rust), la rece | 3,9–6,6 s | 4,7–7,2 s | 5,8–8,5 s |
+| CLI la rece, fără pluginuri și MCP | 2,5 s | 3,3 s | 4,4 s |
+| CLI pornit cu 10 s înainte de mesaj | 0,9 s | 1,6–2,2 s | 2,8–3,5 s |
+
+Concluzii:
+- Sidecar-ul Node nu e cauza principală: SDK-ul și CLI-ul direct au aceleași timpi. Node costă ~70 MB RAM și un proces în plus.
+- Costul mare e pornirea CLI-ului pentru fiecare chat, iar pluginurile și serverele MCP adaugă ~5 s.
+- Pornirea sesiunii din timp (pre-warm) ascunde aproape tot: primul token vine în ~2 s în loc de ~8 s.
+
+## Etapa următoare: motorul Rust și aplicația GPUI
+
+1. **Pre-warm în aplicația Tauri** (`tauri`, S). Sesiunea se deschide când alegi proiectul sau după o repornire, nu la primul mesaj. Cel mai mare câștig, independent de Node sau Rust.
+2. **Motorul de sesiuni în Rust** (`tauri`, L). `crates/agent` primește ce folosește sidecar-ul pentru chat:
+   - opțiunile de pornire (setări, pluginuri, env, `--replay-user-messages`, file checkpointing);
+   - normalizarea mesajelor în evenimentele din `packages/protocol`, aceleași pe care le afișează UI-ul;
+   - permisiunile și AskUserQuestion prin `can_use_tool`;
+   - control: interrupt, model, permission mode, info, output style, MCP per chat, rewind;
+   - lista de sesiuni din `~/.claude/projects`.
+
+   Setarea „Agent engine: Node SDK / Rust (beta)” alege motorul pentru chat. Pipeline-urile rămân în sidecar-ul Node, pornit doar când e nevoie de ele, până la portarea motorului de pipeline în `crates/orchestration` (pasul 4).
+3. **Aplicația GPUI** (`gpui`, L). Nu e o copie a aplicației Tauri, ci un client nativ concentrat pe ce se folosește zilnic și pe senzația de fluiditate:
+   - proiecte și sesiuni, cu pre-warm;
+   - chat cu streaming, Markdown și cod, timeline-ul de tool-uri și subagenți pliabil;
+   - permisiuni și întrebări inline, model, effort și mod de permisiuni;
+   - context și cost pe chat;
+   - totul peste `crates/agent` și `crates/core`, fără Node și fără webview.
+
+   Se măsoară față de Tauri: memorie, pornire, cadre pe secundă la 5.000 de mesaje.
+4. **Pipeline-urile în Rust** (`tauri`, apoi `gpui`, XL). Motorul din `sidecar/src/orchestration` se portează în `crates/orchestration`, plus `crates/trackers` (Linear, Kaneo, Bitbucket). Abia după asta Node nu mai e necesar deloc.
 
 ## Reguli de cost (se aplică la tot ce urmează)
 
