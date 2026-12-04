@@ -1,6 +1,24 @@
 # CuciCode roadmap
 
-Stare la 2026-12-04. Sursele: `TODO.md` (1–16), discuția despre Rust/GPUI și analiza proiectelor de referință (Orchestrator, nexttech-toolkit, ArtCraft, OpenIDEA, Discord Phoenix).
+Plan scris la 2026-12-04; starea e mai jos. Sursele: `TODO.md` (1–16), discuția despre Rust/GPUI și analiza proiectelor de referință (Orchestrator, nexttech-toolkit, ArtCraft, OpenIDEA, Discord Phoenix).
+
+## Stare (v0.2.1)
+
+| Fază | Stare | Unde |
+|---|---|---|
+| 0 – punctul 12 | gata | PR #1 |
+| 1 – paritate cu Orchestrator | gata | PR #2 |
+| 2 – UX și cost | gata | PR #3–#6, #12 |
+| 3 – pluginul CuciCode pe contractul nexttech | gata | PR #7–#10, #13 |
+| 4 – add-on-uri | gata, cu limitele din ADR 43 | PR #11, #22 |
+| 5 – nucleul Rust | crate-uri, tipuri generate, sesiuni din Rust (trial) | PR #14, #15, #17, #18, #20; ADR 37–41 |
+| 6 – Rust Mode | gata | PR #16 |
+| 7 – GPUI | trial reușit pe Windows; Tauri rămâne | PR #19; ADR 42 |
+
+**Rămâne, ca fază separată:**
+- Motorul de sesiuni din Rust ajunge la nivelul sidecar-ului Node: hook callbacks, MCP, context, output styles, rewind, lista de sesiuni și, la final, pipeline-urile. Apoi devine setarea „Agent engine: Rust (beta)”.
+- Crate-urile `protocol` și `trackers`, după motor.
+- Terminalul în GPUI și UI-ul nativ ecran cu ecran, tot după motor.
 
 ## Reguli de cost (se aplică la tot ce urmează)
 
