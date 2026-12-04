@@ -1,8 +1,15 @@
-//! Phase 5 trial: Claude Code sessions run from Rust over the `claude` CLI's stream-json protocol, the same
-//! protocol the Node Agent SDK speaks, so the sidecar could one day be dropped. Not wired into the app yet.
+//! Claude Code chats and stored sessions run from Rust over the `claude` CLI's stream-json protocol, the same
+//! protocol the Node Agent SDK speaks; the app uses it when Agent engine is Rust (beta).
 
+pub mod chat;
+pub mod control;
+pub mod engine;
+pub mod events;
+pub mod normalize;
+pub mod permissions;
 pub mod protocol;
 pub mod session;
+pub mod sessions;
 
 pub use protocol::{Incoming, SessionOptions};
 pub use session::{AgentSession, Launcher};

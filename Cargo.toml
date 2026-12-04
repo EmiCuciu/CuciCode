@@ -10,6 +10,7 @@ publish = false
 [workspace.dependencies]
 cucicode-core = { path = "crates/core" }
 cucicode-orchestration = { path = "crates/orchestration" }
+cucicode-agent = { path = "crates/agent" }
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = { version = "=1.0.154", features = ["preserve_order"] }
 tokio = { version = "=1.54.1", features = ["process", "io-util", "sync", "time", "macros", "rt", "rt-multi-thread"] }
@@ -24,6 +25,9 @@ specta = { version = "=2.0.0-rc.28", features = ["derive", "function", "serde_js
 specta-typescript = "=0.0.15"
 tauri-specta = { version = "=2.0.0-rc.29", features = ["derive", "typescript"] }
 winreg = "=0.56.0"
+uuid = { version = "=1.29.2", features = ["v4"] }
+base64 = "=0.23.1"
+time = { version = "=0.3.55", features = ["parsing"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

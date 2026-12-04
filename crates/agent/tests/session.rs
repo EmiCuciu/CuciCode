@@ -105,3 +105,35 @@ async fn real_cli_asks_before_running_a_tool() {
     assert_eq!(asked.as_deref(), Some("Bash"));
     session.close().await.unwrap();
 }
+
+/// Sends `initialize`, `get_context_usage` and `mcp_status` to the real CLI and checks the parsers accept the answers; no user message is sent.
+/// `cargo test -p cucicode-agent real_cli_control -- --ignored --nocapture`
+#[tokio::test]
+#[ignore = "starts the real claude CLI"]
+async fn real_cli_control_answers_parse() {
+    use cucicode_agent::control;
+    let options = SessionOptions { model: Some("haiku".into()), ..SessionOptions::default() };
+    let mut session = AgentSession::start(&Launcher::claude(), &std::env::temp_dir(), &options).unwrap();
+    let init_id = session.control(control::initialize(&control::InitializeOptions { forward_subagent_text: true, ..Default::default() })).await.unwrap();
+    let usage_id = session.control(control::context_usage_request()).await.unwrap();
+    let mcp_id = session.control(control::mcp_status()).await.unwrap();
+    let mut answers = std::collections::HashMap::new();
+    while answers.len() < 3 {
+        match tokio::time::timeout(std::time::Duration::from_secs(60), session.next()).await {
+            Ok(Some(Incoming::ControlResponse { request_id, response })) => {
+                answers.insert(request_id, response);
+            }
+            Ok(Some(_)) => {}
+            other => panic!("no answer: {other:?}"),
+        }
+    }
+    let init = answers.remove(&init_id).unwrap().unwrap();
+    let usage = answers.remove(&usage_id).unwrap();
+    let mcp = answers.remove(&mcp_id).unwrap();
+    println!("initialize keys: {:?}", init.as_object().map(|map| map.keys().collect::<Vec<_>>()));
+    println!("usage: {usage:?}\nmcp: {mcp:?}");
+    let info = control::chat_info(Some(&init), None, usage.as_ref().ok(), mcp.as_ref().ok());
+    println!("{}", serde_json::to_string_pretty(&info).unwrap());
+    assert!(!info.models.is_empty());
+    session.close().await.unwrap();
+}

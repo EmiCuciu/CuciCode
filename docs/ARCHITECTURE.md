@@ -91,6 +91,20 @@ Every request is validated against its schema before it runs; an invalid request
 | `sessions.ts` | Wrappers over the SDK's session functions |
 | `env.ts` | Builds the environment for Claude Code; removes credential overrides |
 
+### The Rust engine
+
+With Settings → CuciCode app → Agent engine set to Rust (beta), `agent_engine.rs` in the shell sends `chat.*`, `permission.respond` and `sessions.*` to `crates/agent` instead of the sidecar; a chat stays with the engine it was opened in, and the sidecar starts only for pipelines (ADR 45).
+
+| Module | Responsibility |
+|---|---|
+| `engine.rs` | The sidecar's chat, permission and session methods, same parameters and results |
+| `chat.rs` | One `claude` process with the SDK's flags and environment, `initialize`, the reader that turns its output into events |
+| `normalize.rs` | Port of `normalize.ts`: a stream-json message to timeline events |
+| `permissions.rs` | `can_use_tool` requests to `permission_request` events and back |
+| `control.rs` | Control requests (model, mode, interrupt, context, MCP, rewind, settings) and `ChatInfo` |
+| `sessions.rs` | List, read, rename, delete and fork the transcripts in `~/.claude/projects`, as the SDK does |
+| `events.rs` | The timeline types, serialised like `packages/protocol` |
+
 ### How a chat turn flows
 
 0. When a project is opened (Settings → CuciCode app → Sessions, on by default), the UI calls `chat.open` at once, so Claude Code spends its start-up time, mostly plugins and MCP servers, before the user sends anything: measured, the first token comes after about 2 s instead of 8 s. A prewarmed session nobody wrote to is closed when another project is opened. `chat.open` requests for the same chat share one call.
