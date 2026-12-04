@@ -1,0 +1,22 @@
+{
+  "tagline": "A desktop workspace for Claude Code that makes agentic software development visible, controllable and repeatable.",
+  "summary": "CuciCode runs Claude Code through the official Claude Agent SDK and shows every step of its work: messages, tool calls, subagents, hooks, permissions and cost. It does not replace Claude Code or keep its own copy of the configuration. It reads and edits the same files Claude Code uses, so a project set up in CuciCode behaves the same when opened with claude in a terminal.",
+  "capabilities": [
+    { "title": "Transparent sessions", "text": "Chat with a live timeline of tool calls, nested subagent threads, hook runs and permission requests, with context, rewind and per-turn cost." },
+    { "title": "Agentic workflows", "text": "Plan, stories, build, review and merge as approval-gated pipelines, each story in its own git worktree, or the team plugin's own pipelines with their commands and settings." },
+    { "title": "Guardrails", "text": "Code Rules, protected paths, branch protection and tool budgets enforced by hooks, so they hold in the app and in the terminal alike." },
+    { "title": "Toolkit", "text": "Agents, skills, commands, MCP servers, plugins, marketplaces and memory, with secrets kept in the operating system keychain." },
+    { "title": "Usage and cost", "text": "Token and cost figures per session and project, plan limits, and tips grounded in the recorded usage." },
+    { "title": "Built for daily work", "text": "Integrated terminal, local voice input, Rust Mode, a command palette, notifications and signed automatic updates." }
+  ],
+  "stack": [
+    { "layer": "Desktop shell", "technology": "Tauri 2 and Rust" },
+    { "layer": "Interface", "technology": "React, TypeScript, Vite, Tailwind CSS, Zustand" },
+    { "layer": "Agent runtime", "technology": "Node.js sidecar on the Claude Agent SDK" },
+    { "layer": "Contracts", "technology": "zod schemas shared by the interface and the sidecar; Rust types exported to TypeScript" },
+    { "layer": "Terminal and voice", "technology": "xterm.js over a native pseudo-terminal; on-device Whisper transcription" },
+    { "layer": "Native trial", "technology": "GPUI, evaluated for a future native interface; not used by the app" }
+  ],
+  "repository": "https://github.com/EmiCuciu/CuciCode",
+  "author": "Emilian Cuciurean"
+}
