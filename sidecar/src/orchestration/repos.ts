@@ -67,6 +67,23 @@ export function checkRef(ref: string): string {
   return ref;
 }
 
+const STRAY_SHOWN = 8;
+
+function porcelainFiles(porcelain: string): string[] {
+  return porcelain
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => line.slice(3).replace(/^.* -> /, '').replace(/^"|"$/g, ''));
+}
+
+/**
+ * Uncommitted files a run didn't make, from `git status --porcelain --untracked-files=all`: everything except
+ * onboarding's `.claude/repo.json` and `.claude/rules/`. A new branch would carry them into the run's commit.
+ */
+export function strayChanges(porcelain: string): string[] {
+  return porcelainFiles(porcelain).filter((file) => file !== '.claude/repo.json' && !file.startsWith('.claude/rules/'));
+}
+
 /**
  * Switches a repo to the run's branch, creating it from `from` (preferring the remote) the first time.
  * `strict`: fail when `from` exists neither on origin nor locally, instead of branching from where the repo is.
@@ -95,6 +112,11 @@ export async function ensureBranch(repo: string, name: string, from: string | nu
   if (from && !start && strict) {
     throw new Error(`${basename(repo)} has no branch ${from} (on origin or here) to start from.`);
   }
+  const stray = strayChanges(await git(repo, ['status', '--porcelain', '--untracked-files=all'], { allowFail: true }));
+  if (stray.length) {
+    const more = stray.length > STRAY_SHOWN ? `\n… (${stray.length - STRAY_SHOWN} more)` : '';
+    throw new Error(`${basename(repo)} has uncommitted changes this run didn't make. Commit, stash or discard them, then retry:\n${stray.slice(0, STRAY_SHOWN).join('\n')}${more}`);
+  }
   await git(repo, start ? ['switch', '--no-track', '-c', name, start] : ['switch', '-c', name]);
 }
 
@@ -113,9 +135,5 @@ export async function fileDiff(repo: string, base: string, file: string): Promis
 export async function changedFiles(repo: string, base: string | null): Promise<string[]> {
   const committed = base ? await git(repo, ['diff', '--name-only', `${await remoteBase(repo, base)}...HEAD`], { allowFail: true }) : '';
   const status = await git(repo, ['status', '--porcelain', '--untracked-files=all'], { allowFail: true });
-  const open = status
-    .split('\n')
-    .filter(Boolean)
-    .map((line) => line.slice(3).replace(/^.* -> /, '').replace(/^"|"$/g, ''));
-  return [...new Set([...committed.split('\n').filter(Boolean), ...open])];
+  return [...new Set([...committed.split('\n').filter(Boolean), ...porcelainFiles(status)])];
 }
