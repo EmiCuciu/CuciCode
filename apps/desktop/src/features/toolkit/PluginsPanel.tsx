@@ -4,8 +4,11 @@ import type { Marketplace, PluginInfo } from '../../bridge/types.ts';
 import { useToolkit } from './toolkitStore.ts';
 
 function sourceText(source: Marketplace['source']): string {
-  if (!source) {
+  if (source === null) {
     return '';
+  }
+  if (typeof source !== 'object' || Array.isArray(source)) {
+    return String(source);
   }
   return String(source.repo ?? source.url ?? source.path ?? JSON.stringify(source));
 }

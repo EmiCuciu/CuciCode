@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { attribute, burnRate, FIVE_HOURS_MS, formatTokens, HOUR_MS, isStale, outlook, roleOf, since, sumBy, type UsageRow } from './usageMath.ts';
+import { attribute, burnRate, FIVE_HOURS_MS, formatTokens, HOUR_MS, isStale, outlook, percentUsed, roleOf, since, sumBy, type UsageRow } from './usageMath.ts';
 
 const row = (partial: Partial<UsageRow>): UsageRow => ({ project: 'C--work-app', sessionId: 's1', agent: 'main', model: 'sonnet', hourStartMs: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, messages: 1, ...partial });
 const at = (text: string): number => Date.parse(text);
@@ -60,6 +60,14 @@ describe('outlook', () => {
     expect(outlook({ utilization: 50, resetsAt: null }, 0, FIVE_HOURS_MS).kind).toBe('unknown');
     expect(outlook(window(0), at('2026-11-16T12:00:00Z'), FIVE_HOURS_MS).kind).toBe('unknown');
     expect(outlook(window(50), at('2026-11-16T09:00:00Z'), FIVE_HOURS_MS).kind).toBe('unknown');
+  });
+
+  it('treats a window without a reported utilisation as unknown', () => {
+    const unreported = { utilization: null, resetsAt };
+    expect(outlook(unreported, at('2026-11-16T12:00:00Z'), FIVE_HOURS_MS)).toEqual({ kind: 'unknown', reason: 'no utilisation was reported' });
+    expect(percentUsed(unreported)).toBeNull();
+    expect(percentUsed(null)).toBeNull();
+    expect(percentUsed(window(44.6))).toBe(45);
   });
 
   it('marks a window as stale once its reset time has passed', () => {

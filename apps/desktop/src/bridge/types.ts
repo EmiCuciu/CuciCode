@@ -1,4 +1,5 @@
 import type { EventCategory } from '@cucicode/protocol';
+import type { Value } from './bindings.ts';
 
 export interface Project {
   id: string;
@@ -67,7 +68,7 @@ export interface PluginInfo {
 
 export interface Marketplace {
   name: string;
-  source: Record<string, unknown> | null;
+  source: Value;
   path: string;
   lastUpdated: string | null;
   plugins: { name: string; description: string | null }[];

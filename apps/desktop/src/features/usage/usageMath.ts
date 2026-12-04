@@ -1,26 +1,6 @@
-export interface UsageRow {
-  project: string;
-  sessionId: string;
-  agent: string;
-  model: string;
-  hourStartMs: number;
-  input: number;
-  output: number;
-  cacheRead: number;
-  cacheWrite: number;
-  messages: number;
-}
+import type { ReportedLimits, UsageRow, WindowUsage } from '../../bridge/bindings.ts';
 
-export interface WindowUsage {
-  utilization: number;
-  resetsAt: string | null;
-}
-
-export interface ReportedLimits {
-  fetchedAtMs: number;
-  fiveHour: WindowUsage | null;
-  sevenDay: WindowUsage | null;
-}
+export type { ReportedLimits, UsageRow, WindowUsage };
 
 export const HOUR_MS = 3_600_000;
 export const FIVE_HOURS_MS = 5 * HOUR_MS;
@@ -97,20 +77,29 @@ export function outlook(window: WindowUsage | null, fetchedAtMs: number, windowM
   if (!window) {
     return { kind: 'unknown', reason: 'Claude Code has not reported this window yet' };
   }
+  const utilization = window.utilization;
+  if (utilization === null) {
+    return { kind: 'unknown', reason: 'no utilisation was reported' };
+  }
   const resetsAtMs = window.resetsAt === null ? Number.NaN : Date.parse(window.resetsAt);
   if (!Number.isFinite(resetsAtMs)) {
     return { kind: 'unknown', reason: 'no reset time was reported' };
   }
-  if (window.utilization >= 100) {
+  if (utilization >= 100) {
     return { kind: 'exhausted', resetsAtMs };
   }
   const elapsedMs = fetchedAtMs - (resetsAtMs - windowMs);
-  if (elapsedMs <= 0 || window.utilization <= 0) {
+  if (elapsedMs <= 0 || utilization <= 0) {
     return { kind: 'unknown', reason: 'not enough usage in this window to project from' };
   }
-  const ratePerHour = (window.utilization / elapsedMs) * HOUR_MS;
-  const runsOutAtMs = fetchedAtMs + ((100 - window.utilization) / ratePerHour) * HOUR_MS;
+  const ratePerHour = (utilization / elapsedMs) * HOUR_MS;
+  const runsOutAtMs = fetchedAtMs + ((100 - utilization) / ratePerHour) * HOUR_MS;
   return runsOutAtMs < resetsAtMs ? { kind: 'runs_out', ratePerHour, resetsAtMs, runsOutAtMs } : { kind: 'fine', ratePerHour, resetsAtMs };
+}
+
+/** The window's utilisation as a whole percentage, or null when the window or its figure was not reported. */
+export function percentUsed(window: WindowUsage | null): number | null {
+  return window && window.utilization !== null ? Math.round(window.utilization) : null;
 }
 
 /** A window whose reset time has passed is stale: the real figure is back near zero. */

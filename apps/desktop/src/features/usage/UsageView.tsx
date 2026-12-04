@@ -11,6 +11,7 @@ import {
   HOUR_MS,
   isStale,
   outlook,
+  percentUsed,
   roleOf,
   SEVEN_DAYS_MS,
   since,
@@ -50,7 +51,8 @@ function outlookText(result: Outlook, long: boolean): string {
 
 function Meter({ title, window, fetchedAtMs, windowMs, warnAt }: { title: string; window: WindowUsage | null; fetchedAtMs: number; windowMs: number; warnAt: number }) {
   const stale = isStale(window, Date.now());
-  const percent = window ? Math.min(100, Math.round(window.utilization)) : 0;
+  const used = percentUsed(window);
+  const percent = used === null ? 0 : Math.min(100, used);
   const result = outlook(window, fetchedAtMs, windowMs);
   const tone = percent >= 100 || result.kind === 'runs_out' ? 'bg-bad' : percent >= warnAt ? 'bg-warn' : 'bg-accent';
   return (
@@ -58,7 +60,7 @@ function Meter({ title, window, fetchedAtMs, windowMs, warnAt }: { title: string
       <div className="flex items-baseline gap-2">
         <span className="font-semibold">{title}</span>
         <span className="flex-1" />
-        <span className="font-mono text-lg">{window ? `${percent}%` : '—'}</span>
+        <span className="font-mono text-lg">{used === null ? '—' : `${percent}%`}</span>
       </div>
       <div className="mt-2 h-2 overflow-hidden rounded bg-raised">
         <div className={`h-full ${stale ? 'bg-muted' : tone}`} style={{ width: `${percent}%` }} />

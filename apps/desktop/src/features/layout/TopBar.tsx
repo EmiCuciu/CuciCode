@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { usageApi } from '../../bridge/tauri.ts';
 import { useNav } from '../../state/nav.ts';
 import type { ChatState } from '../../state/store.ts';
-import { FIVE_HOURS_MS, isStale, outlook, type ReportedLimits } from '../usage/usageMath.ts';
+import { FIVE_HOURS_MS, isStale, outlook, percentUsed, type ReportedLimits } from '../usage/usageMath.ts';
 import { Inbox } from '../workflow/Inbox.tsx';
 import { PanelToggles, ZoomControls } from './ZoomControls.tsx';
 
@@ -26,14 +26,14 @@ function ReportedWindow({ refreshKey }: { refreshKey: unknown }) {
     return () => clearInterval(timer);
   }, [refreshKey]);
   const window = limits?.fiveHour ?? null;
-  if (!limits || !window) {
+  const percent = percentUsed(window);
+  if (!limits || !window || percent === null) {
     return <span className="font-mono text-[11px] text-muted">usage window: no data yet</span>;
   }
   if (isStale(window, Date.now())) {
     return <span className="font-mono text-[11px] text-muted">5h window: reset since last check</span>;
   }
   const result = outlook(window, limits.fetchedAtMs, FIVE_HOURS_MS);
-  const percent = Math.round(window.utilization);
   const tone = percent >= 100 || result.kind === 'runs_out' ? 'text-bad' : percent >= 80 ? 'text-warn' : 'text-ok';
   const at = (ms: number): string => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const tail = result.kind === 'runs_out' ? `runs out ~${at(result.runsOutAtMs)}` : result.kind === 'fine' || result.kind === 'exhausted' ? `resets ${at(result.resetsAtMs)}` : '';

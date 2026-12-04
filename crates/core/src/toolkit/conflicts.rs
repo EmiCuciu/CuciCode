@@ -69,7 +69,7 @@ pub fn annotate(items: &mut [ToolkitItem]) {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
+    use serde_json::Map;
 
     use super::*;
 
@@ -84,8 +84,8 @@ mod tests {
             path: String::new(),
             relative_path: String::new(),
             plugin: None,
-            frontmatter: json!({}),
-            detail: json!({}),
+            frontmatter: Map::new(),
+            detail: Map::new(),
             editable: true,
             problem: None,
             conflict: None,

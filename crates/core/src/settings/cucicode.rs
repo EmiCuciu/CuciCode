@@ -12,11 +12,27 @@ pub const SETTINGS_VERSION: u64 = 1;
 const LOCAL_IGNORE_ENTRY: &str = ".claude/cucicode/*.local.json";
 const RESERVED_USER_KEYS: [&str; 3] = ["version", "projects", "secretNames"];
 
+/// A kind of chat timeline event the user can hide.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum EventCategory {
+    Message,
+    Thinking,
+    Tool,
+    Subagent,
+    Skill,
+    Mcp,
+    Hook,
+    Permission,
+    Compaction,
+    System,
+    Result,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectUiSettings {
-    #[serde(default)]
-    pub hidden_categories: Vec<String>,
+    pub hidden_categories: Vec<EventCategory>,
 }
 
 pub fn user_settings_path() -> AppResult<PathBuf> {
@@ -140,7 +156,7 @@ pub fn read_project_ui(project_path: &Path) -> AppResult<ProjectUiSettings> {
         .get("timeline")
         .and_then(|timeline| timeline.get("hiddenCategories"))
         .and_then(Value::as_array)
-        .map(|items| items.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+        .map(|items| items.iter().filter_map(|item| EventCategory::deserialize(item).ok()).collect())
         .unwrap_or_default();
     Ok(ProjectUiSettings { hidden_categories })
 }
@@ -195,13 +211,23 @@ mod tests {
         let path = project_local_settings_path(&project);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(&path, r#"{"version":1,"budgets":{"maxTurns":5},"timeline":{"density":"compact"}}"#).unwrap();
-        let settings = ProjectUiSettings { hidden_categories: vec!["hook".into(), "system".into()] };
+        let settings = ProjectUiSettings { hidden_categories: vec![EventCategory::Hook, EventCategory::System] };
         write_project_ui(&project, &settings).unwrap();
         assert_eq!(read_project_ui(&project).unwrap(), settings);
         let document = load_document(&path).unwrap();
         assert_eq!(document["budgets"]["maxTurns"], json!(5));
         assert_eq!(document["timeline"]["density"], json!("compact"));
         assert!(!project.join(".gitignore").exists(), "no .gitignore outside a git repository");
+        fs::remove_dir_all(&project).unwrap();
+    }
+
+    #[test]
+    fn unknown_hidden_categories_are_dropped_without_failing_the_file() {
+        let project = temp_project("unknown-categories");
+        let path = project_local_settings_path(&project);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, r#"{"version":1,"timeline":{"hiddenCategories":["hook","retired",7,"thinking"]}}"#).unwrap();
+        assert_eq!(read_project_ui(&project).unwrap(), ProjectUiSettings { hidden_categories: vec![EventCategory::Hook, EventCategory::Thinking] });
         fs::remove_dir_all(&project).unwrap();
     }
 

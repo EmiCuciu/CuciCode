@@ -1,5 +1,6 @@
 //! What Claude Code remembers and is told about a project: its auto memory, the CLAUDE.md files and the rules, with the tokens each adds to a session.
 
+use crate::settings::claude::Scope;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -34,7 +35,7 @@ pub enum Group {
 #[serde(rename_all = "camelCase")]
 pub struct MemoryFile {
     pub group: Group,
-    pub scope: &'static str,
+    pub scope: Scope,
     pub label: String,
     pub path: PathBuf,
     pub text: String,
@@ -75,7 +76,7 @@ pub fn memory_dir(config: &Path, project: &Path) -> PathBuf {
     config.join("projects").join(encode_project_path(project)).join("memory")
 }
 
-fn file(group: Group, scope: &'static str, label: String, path: &Path, loading: Loading, editable: bool) -> Option<MemoryFile> {
+fn file(group: Group, scope: Scope, label: String, path: &Path, loading: Loading, editable: bool) -> Option<MemoryFile> {
     let text = fs::read_to_string(path).ok()?;
     let counted = match loading {
         Loading::Always => estimate_tokens(&text),
@@ -96,7 +97,7 @@ fn markdown_under(dir: &Path) -> Vec<PathBuf> {
     found
 }
 
-fn rules(dir: &Path, scope: &'static str, out: &mut Vec<MemoryFile>) {
+fn rules(dir: &Path, scope: Scope, out: &mut Vec<MemoryFile>) {
     for path in markdown_under(dir) {
         let label = path.strip_prefix(dir).map(|relative| relative.to_string_lossy().replace('\\', "/")).unwrap_or_default();
         let loading = fs::read_to_string(&path).map(|text| if path_scoped(&text) { Loading::OnDemand } else { Loading::Always }).unwrap_or(Loading::Always);
@@ -107,23 +108,23 @@ fn rules(dir: &Path, scope: &'static str, out: &mut Vec<MemoryFile>) {
 /// Every file that shapes what Claude Code knows in this project, user-wide ones included, in the order they load.
 pub fn overview(roots: &Roots) -> MemoryOverview {
     let mut files = Vec::new();
-    files.extend(file(Group::Instructions, "managed", "CLAUDE.md (organization)".into(), &roots.managed.join("CLAUDE.md"), Loading::Always, false));
-    files.extend(file(Group::Instructions, "user", "~/.claude/CLAUDE.md".into(), &roots.config.join("CLAUDE.md"), Loading::Always, true));
-    rules(&roots.config.join("rules"), "user", &mut files);
+    files.extend(file(Group::Instructions, Scope::Managed, "CLAUDE.md (organization)".into(), &roots.managed.join("CLAUDE.md"), Loading::Always, false));
+    files.extend(file(Group::Instructions, Scope::User, "~/.claude/CLAUDE.md".into(), &roots.config.join("CLAUDE.md"), Loading::Always, true));
+    rules(&roots.config.join("rules"), Scope::User, &mut files);
     let mut dir = None;
     if let Some(project) = &roots.project {
-        files.extend(file(Group::Instructions, "project", "CLAUDE.md".into(), &project.join("CLAUDE.md"), Loading::Always, true));
-        files.extend(file(Group::Instructions, "project", ".claude/CLAUDE.md".into(), &project.join(".claude").join("CLAUDE.md"), Loading::Always, true));
-        files.extend(file(Group::Instructions, "local", "CLAUDE.local.md".into(), &project.join("CLAUDE.local.md"), Loading::Always, true));
-        rules(&project.join(".claude").join("rules"), "project", &mut files);
+        files.extend(file(Group::Instructions, Scope::Project, "CLAUDE.md".into(), &project.join("CLAUDE.md"), Loading::Always, true));
+        files.extend(file(Group::Instructions, Scope::Project, ".claude/CLAUDE.md".into(), &project.join(".claude").join("CLAUDE.md"), Loading::Always, true));
+        files.extend(file(Group::Instructions, Scope::Local, "CLAUDE.local.md".into(), &project.join("CLAUDE.local.md"), Loading::Always, true));
+        rules(&project.join(".claude").join("rules"), Scope::Project, &mut files);
         let memory = memory_dir(&roots.config, project);
-        files.extend(file(Group::Memory, "project", MEMORY_INDEX.into(), &memory.join(MEMORY_INDEX), Loading::Index, true));
+        files.extend(file(Group::Memory, Scope::Project, MEMORY_INDEX.into(), &memory.join(MEMORY_INDEX), Loading::Index, true));
         for path in markdown_under(&memory) {
             if path.file_name().is_some_and(|name| name == MEMORY_INDEX) {
                 continue;
             }
             let label = path.strip_prefix(&memory).map(|relative| relative.to_string_lossy().replace('\\', "/")).unwrap_or_default();
-            files.extend(file(Group::Memory, "project", label, &path, Loading::OnDemand, true));
+            files.extend(file(Group::Memory, Scope::Project, label, &path, Loading::OnDemand, true));
         }
         dir = Some(memory);
     }

@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::Path;
 
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use walkdir::WalkDir;
 
 use super::frontmatter;
@@ -23,7 +23,7 @@ fn relative(path: &Path, base: &Path) -> String {
     path.strip_prefix(base).unwrap_or(path).to_string_lossy().replace('\\', "/")
 }
 
-fn text_field(frontmatter: &serde_json::Map<String, Value>, key: &str) -> Option<String> {
+fn text_field(frontmatter: &Map<String, Value>, key: &str) -> Option<String> {
     frontmatter.get(key).and_then(Value::as_str).map(str::trim).filter(|text| !text.is_empty()).map(str::to_owned)
 }
 
@@ -73,8 +73,8 @@ pub fn item_from_file(kind: ItemKind, file: &Path, root: &Root, name_base: &Path
         relative_path: relative(file, root.base),
         path,
         plugin: root.plugin.map(str::to_owned),
-        detail: json!({ "bodyLength": document.body.len() }),
-        frontmatter: Value::Object(document.frontmatter),
+        detail: Map::from_iter([("bodyLength".to_owned(), json!(document.body.len()))]),
+        frontmatter: document.frontmatter,
         editable: !matches!(root.scope, ItemScope::Managed | ItemScope::Plugin),
         problem: document.error,
         conflict: None,

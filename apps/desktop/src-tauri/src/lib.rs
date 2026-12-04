@@ -244,7 +244,7 @@ async fn orchestration_run_command(sidecar: State<'_, Sidecar>, project_path: Pa
     let lookup = project_path.clone();
     let view = blocking(move || orchestration::view(Some(&lookup))).await?.ok_or_else(|| AppError::Invalid("this project has no orchestration plugin".into()))?;
     let command = view.manifest.commands.iter().find(|command| command.id == command_id).ok_or_else(|| AppError::Invalid(format!("the plugin has no command \"{command_id}\"")))?;
-    if command.kind != "script" {
+    if command.kind != orchestration::manifest::CommandKind::Script {
         return Err(AppError::Invalid(format!("\"{}\" is not a script command", command.label)));
     }
     let context = required_context(project_path.clone()).await?;

@@ -224,7 +224,14 @@ pub struct ScopeFile {
     pub path: String,
     pub exists: bool,
     pub writable: bool,
-    pub value: Value,
+    pub value: Map<String, Value>,
+}
+
+fn object_or_empty(value: Value) -> Map<String, Value> {
+    match value {
+        Value::Object(object) => object,
+        _ => Map::new(),
+    }
 }
 
 fn writable_file(locations: &SettingsLocations, scope: Scope, project_path: Option<&Path>) -> AppResult<PathBuf> {
@@ -241,13 +248,13 @@ fn writable_file(locations: &SettingsLocations, scope: Scope, project_path: Opti
 pub fn scope_files(locations: &SettingsLocations, project_path: Option<&Path>) -> AppResult<Vec<ScopeFile>> {
     let mut files: Vec<ScopeFile> = managed_source(locations)?
         .into_iter()
-        .map(|source| ScopeFile { scope: Scope::Managed, path: source.path, exists: true, writable: false, value: source.value })
+        .map(|source| ScopeFile { scope: Scope::Managed, path: source.path, exists: true, writable: false, value: object_or_empty(source.value) })
         .collect();
     let scopes: &[Scope] = if project_path.is_some() { &[Scope::Local, Scope::Project, Scope::User] } else { &[Scope::User] };
     for scope in scopes {
         let path = writable_file(locations, *scope, project_path)?;
         let value = read_optional(&path)?;
-        files.push(ScopeFile { scope: *scope, path: path.display().to_string(), exists: value.is_some(), writable: true, value: value.unwrap_or_else(|| Value::Object(Map::new())) });
+        files.push(ScopeFile { scope: *scope, path: path.display().to_string(), exists: value.is_some(), writable: true, value: value.map(object_or_empty).unwrap_or_default() });
     }
     Ok(files)
 }
@@ -398,8 +405,13 @@ mod tests {
         let files = scope_files(&locations, Some(&project)).unwrap();
         let summary: Vec<(Scope, bool, bool)> = files.iter().map(|file| (file.scope, file.exists, file.writable)).collect();
         assert_eq!(summary, vec![(Scope::Local, false, true), (Scope::Project, false, true), (Scope::User, true, true)]);
-        assert_eq!(files[2].value, json!({ "model": "haiku" }));
+        assert_eq!(Value::Object(files[2].value.clone()), json!({ "model": "haiku" }));
+        assert!(files[0].value.is_empty());
         assert_eq!(scope_files(&locations, None).unwrap().len(), 1);
+        fs::create_dir_all(project.join(".claude")).unwrap();
+        fs::write(project.join(".claude").join("settings.json"), "[1, 2]").unwrap();
+        let project_file = &scope_files(&locations, Some(&project)).unwrap()[1];
+        assert!(project_file.exists && project_file.value.is_empty());
         fs::remove_dir_all(base).unwrap();
     }
 
