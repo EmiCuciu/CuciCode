@@ -67,8 +67,11 @@ export function checkRef(ref: string): string {
   return ref;
 }
 
-/** Switches a repo to the run's branch, creating it from `from` (preferring the remote) the first time. */
-export async function ensureBranch(repo: string, name: string, from: string | null): Promise<void> {
+/**
+ * Switches a repo to the run's branch, creating it from `from` (preferring the remote) the first time.
+ * `strict`: fail when `from` exists neither on origin nor locally, instead of branching from where the repo is.
+ */
+export async function ensureBranch(repo: string, name: string, from: string | null, strict = false): Promise<void> {
   checkRef(name);
   if (from) {
     checkRef(from);
@@ -89,12 +92,26 @@ export async function ensureBranch(repo: string, name: string, from: string | nu
       start = from;
     }
   }
+  if (from && !start && strict) {
+    throw new Error(`${basename(repo)} has no branch ${from} (on origin or here) to start from.`);
+  }
   await git(repo, start ? ['switch', '--no-track', '-c', name, start] : ['switch', '-c', name]);
+}
+
+/** The base as origin has it when there is a remote copy (the local branch may be behind or missing), else as given. */
+async function remoteBase(repo: string, base: string): Promise<string> {
+  checkRef(base);
+  return (await git(repo, ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${base}`], { allowFail: true })) ? `origin/${base}` : base;
+}
+
+/** One file's change against the base, with git's usual context; empty when git can't say. */
+export async function fileDiff(repo: string, base: string, file: string): Promise<string> {
+  return git(repo, ['diff', '--no-color', '--no-ext-diff', `${checkRef(base)}...HEAD`, '--', file], { allowFail: true });
 }
 
 /** Files changed against the base branch, committed or not, relative to the repo. */
 export async function changedFiles(repo: string, base: string | null): Promise<string[]> {
-  const committed = base ? await git(repo, ['diff', '--name-only', `${checkRef(base)}...HEAD`], { allowFail: true }) : '';
+  const committed = base ? await git(repo, ['diff', '--name-only', `${await remoteBase(repo, base)}...HEAD`], { allowFail: true }) : '';
   const status = await git(repo, ['status', '--porcelain', '--untracked-files=all'], { allowFail: true });
   const open = status
     .split('\n')
