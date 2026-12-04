@@ -152,6 +152,27 @@ async fn orchestration_choose_folder(app: AppHandle) -> AppResult<bool> {
     .await
 }
 
+/// Keeps or removes one of the project's folders from the repos its pipelines and sessions work in.
+#[tauri::command]
+async fn orchestration_set_repo(project_path: PathBuf, repo: PathBuf, included: bool) -> AppResult<()> {
+    blocking(move || orchestration::set_repo_included(&project_path, &repo, included)).await
+}
+
+/// Adds a git repo from anywhere on disk to the project, picked in a native dialog. Returns false when cancelled.
+#[tauri::command]
+async fn orchestration_add_repo(app: AppHandle, project_path: PathBuf) -> AppResult<bool> {
+    use tauri_plugin_dialog::DialogExt;
+    blocking(move || {
+        let Some(picked) = app.dialog().file().set_title("Choose a git repository to add to this project").set_directory(&project_path).blocking_pick_folder() else {
+            return Ok(false);
+        };
+        let folder = picked.into_path().map_err(|error| AppError::Invalid(format!("cannot use that folder: {error}")))?;
+        orchestration::add_repo(&project_path, &folder)?;
+        Ok(true)
+    })
+    .await
+}
+
 /// Goes back to the installed plugin.
 #[tauri::command]
 async fn orchestration_clear_folder() -> AppResult<()> {
@@ -685,6 +706,8 @@ pub fn run() {
             orchestration_set_value,
             orchestration_choose_folder,
             orchestration_clear_folder,
+            orchestration_set_repo,
+            orchestration_add_repo,
             orchestration_json_script,
             orchestration_run_command,
             projects_list,

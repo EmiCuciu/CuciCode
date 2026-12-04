@@ -13,12 +13,45 @@ import {
   parsePickGroups,
   pipelineFields,
   projectOfChat,
+  repoDetails,
   runsOfChat,
   sessionText,
+  visibleSettings,
+  workRepos,
 } from './orchestrationLogic.ts';
-import type { OrchestrationOverview, PluginCommand } from './types.ts';
+import type { OrchestrationOverview, PluginCommand, PluginSetting, RepoState } from './types.ts';
 
 const command = (patch: Partial<PluginCommand>): PluginCommand => ({ id: 'x', label: 'X', kind: 'skill', target: 'x', prompt: null, args: [], confirm: null, ...patch });
+
+const repo = (patch: Partial<RepoState>): RepoState => ({
+  path: '/w/x',
+  name: 'x',
+  onboarded: false,
+  components: [],
+  git: true,
+  included: true,
+  added: false,
+  stacks: [],
+  base: null,
+  protected: [],
+  hotfixBase: null,
+  ...patch,
+});
+
+const setting = (patch: Partial<PluginSetting>): PluginSetting => ({
+  id: 'x',
+  label: 'X',
+  type: 'select',
+  options: [],
+  default: '',
+  env: null,
+  help: '',
+  placeholder: '',
+  context: false,
+  optionsScript: null,
+  when: {},
+  ...patch,
+});
 
 const overview: OrchestrationOverview = {
   plugin: { name: 'nexttech-toolkit', version: '0.4.0', path: '/p', source: 'installed', loadExplicitly: false },
@@ -32,11 +65,16 @@ const overview: OrchestrationOverview = {
     derived: [],
     onboarding: 'onboarding',
     pipelines: [],
+    tasks: null,
+    prs: null,
+    mockups: null,
     problems: [],
   },
   repos: [
-    { path: '/w/api', name: 'api', onboarded: true, components: ['api', 'shared'] },
-    { path: '/w/web', name: 'web', onboarded: false, components: [] },
+    repo({ path: '/w/api', name: 'api', onboarded: true, components: ['api', 'shared'] }),
+    repo({ path: '/w/web', name: 'web' }),
+    repo({ path: '/w/mobile', name: 'mobile', included: false, components: ['mobile'] }),
+    repo({ path: '/w/designs', name: 'designs', git: false, included: false }),
   ],
   values: {},
   secretsSet: ['BITBUCKET_EMAIL'],
@@ -97,6 +135,29 @@ describe('project state', () => {
     expect(notOnboarded({ ...overview, manifest: { ...overview.manifest, onboarding: null } })).toEqual([]);
     expect(componentIds(overview)).toEqual(['api', 'shared']);
     expect(missingSecrets(overview)).toEqual(['Linear API key']);
+  });
+
+  it('works only in the git repos the user kept', () => {
+    expect(workRepos(overview).map((item) => item.name)).toEqual(['api', 'web']);
+    expect(workRepos(null)).toEqual([]);
+  });
+
+  it('describes a repo by its branch flow and component stacks', () => {
+    const onboarded = repo({ base: 'development', protected: ['main', 'development'], hotfixBase: 'main', components: ['svc', 'ui'], stacks: ['java-maven', ''] });
+    expect(repoDetails(onboarded)).toEqual(['base development · protected main, development · hotfix from main', 'components: svc (java-maven), ui']);
+    expect(repoDetails(repo({}))).toEqual([]);
+  });
+
+  it('shows the settings of the chosen tracker only', () => {
+    const settings = [
+      setting({ id: 'tracker', options: ['linear', 'kaneo'], default: 'linear' }),
+      setting({ id: 'linear-team', when: { tracker: 'linear' } }),
+      setting({ id: 'kaneo-project', when: { tracker: 'kaneo' } }),
+      setting({ id: 'orphan', when: { missing: 'x' } }),
+    ];
+    const withSettings = (values: OrchestrationOverview['values']): OrchestrationOverview => ({ ...overview, manifest: { ...overview.manifest, settings }, values });
+    expect(visibleSettings(withSettings({})).map((item) => item.id)).toEqual(['tracker', 'linear-team']);
+    expect(visibleSettings(withSettings({ tracker: 'kaneo' })).map((item) => item.id)).toEqual(['tracker', 'kaneo-project']);
   });
 
   it("keeps a chat's runs in the order they started", () => {

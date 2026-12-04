@@ -215,6 +215,8 @@ export const orchestrationApi = {
   setValue: (projectPath: string, id: string, value: unknown): Promise<void> => invoke('orchestration_set_value', { projectPath, id, value: value ?? null }),
   chooseFolder: (): Promise<boolean> => invoke('orchestration_choose_folder'),
   clearFolder: (): Promise<void> => invoke('orchestration_clear_folder'),
+  setRepo: (projectPath: string, repo: string, included: boolean): Promise<void> => invoke('orchestration_set_repo', { projectPath, repo, included }),
+  addRepo: (projectPath: string): Promise<boolean> => invoke('orchestration_add_repo', { projectPath }),
   jsonScript: (projectPath: string, script: string, args: Record<string, string>): Promise<JsonScriptResult> =>
     invoke('orchestration_json_script', { projectPath, script, args }),
   runCommand: (projectPath: string, commandId: string, args: ArgValues, repo: string | null): Promise<ScriptResult> =>

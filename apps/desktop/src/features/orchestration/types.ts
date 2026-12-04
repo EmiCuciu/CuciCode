@@ -31,6 +31,8 @@ export interface PluginSetting {
   placeholder: string;
   context: boolean;
   optionsScript: ScriptRef | null;
+  /** Applies only while each named setting has this value. */
+  when: Record<string, string>;
 }
 
 export interface PluginSecret {
@@ -48,7 +50,16 @@ export interface Manifest {
   derived: { env: string; basic: [string, string] }[];
   onboarding: string | null;
   pipelines: string[];
+  tasks: TasksSource | null;
+  prs: ScriptRef | null;
+  mockups: { pull: ScriptRef | null; attach: ScriptRef | null } | null;
   problems: string[];
+}
+
+export interface TasksSource {
+  list: ScriptRef;
+  input: string;
+  pipelines: { kind: string | null; pipeline: string }[];
 }
 
 export interface RepoState {
@@ -56,6 +67,17 @@ export interface RepoState {
   name: string;
   onboarded: boolean;
   components: string[];
+  /** False for a folder without git: pipelines can't work in it. */
+  git: boolean;
+  /** False when the user removed it from the project. */
+  included: boolean;
+  /** Added from outside the project folder. */
+  added: boolean;
+  /** Each component's stack, in the order of `components`. */
+  stacks: string[];
+  base: string | null;
+  protected: string[];
+  hotfixBase: string | null;
 }
 
 export interface LocatedPlugin {

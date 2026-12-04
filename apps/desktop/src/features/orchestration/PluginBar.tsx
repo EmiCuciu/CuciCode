@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNav } from '../../state/nav.ts';
-import { missingSecrets, notOnboarded, orderedCommands } from './orchestrationLogic.ts';
+import { missingSecrets, notOnboarded, orderedCommands, workRepos } from './orchestrationLogic.ts';
 import { useOrchestration } from './orchestrationStore.ts';
 import type { PluginCommand } from './types.ts';
 
@@ -48,7 +48,7 @@ export function PluginBar({ projectId }: { projectId: string }) {
   const keys = missingSecrets(overview);
   const onboarding = overview.manifest.onboarding;
   const choose = (command: PluginCommand): void => {
-    if (command.args.length > 0 || command.confirm || command.kind === 'pipeline' || (command.kind === 'script' && overview.repos.length > 1)) {
+    if (command.args.length > 0 || command.confirm || command.kind === 'pipeline' || (command.kind === 'script' && workRepos(overview).length > 1)) {
       openForm(projectId, command.kind === 'pipeline' ? { kind: 'pipeline', pipeline: command.target, repo: null, proposalId: null, given: {} } : { kind: 'command', command });
     } else {
       void runCommand(projectId, command, {}, null);

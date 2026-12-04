@@ -12,9 +12,12 @@ use crate::error::{AppError, AppResult};
 use crate::jsonfile::read_optional;
 use crate::settings::cucicode::{effective_setting, read_project_settings, read_user_settings, set_project_setting, user_settings_path};
 use crate::toolkit::frontmatter::yaml_to_json;
-use manifest::{reserved_env, setting_value, value_text, Manifest, MANIFEST_FILE};
+use manifest::{active_settings, reserved_env, setting_value, value_text, Manifest, MANIFEST_FILE};
 
 const SECTION: &str = "orchestration";
+const REPOS_SECTION: &str = "orchestrationRepos";
+const EXCLUDED_KEY: &str = "excluded";
+const ADDED_KEY: &str = "added";
 const PLUGIN_PATH_KEY: &str = "pluginPath";
 const MODE_ENV: &str = "ORCH_MODE";
 const DEFAULT_MODE: &str = "normal";
@@ -47,6 +50,13 @@ pub struct RepoState {
     pub name: String,
     pub onboarded: bool,
     pub components: Vec<String>,
+    pub git: bool,
+    pub included: bool,
+    pub added: bool,
+    pub stacks: Vec<String>,
+    pub base: Option<String>,
+    pub protected: Vec<String>,
+    pub hotfix_base: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -164,34 +174,146 @@ fn repos_below(folder: &Path, depth: usize, found: &mut Vec<PathBuf>) {
     }
 }
 
-/// The git repos a project stands for: the folder itself, or the repos inside it for a multi-repo product folder.
-pub fn repos(project: &Path) -> Vec<PathBuf> {
+/// The git repos inside a project folder: the folder itself, or the repos inside it for a multi-repo product folder.
+pub fn discovered_repos(project: &Path) -> Vec<PathBuf> {
     let mut found = Vec::new();
     repos_below(project, REPO_SEARCH_DEPTH, &mut found);
     found
 }
 
-fn component_ids(repo_json: &Path) -> Vec<String> {
-    read_optional(repo_json)
-        .ok()
-        .flatten()
-        .and_then(|document| document.get("components").and_then(Value::as_array).cloned())
-        .unwrap_or_default()
-        .iter()
-        .filter_map(|component| component.get("id").and_then(Value::as_str).map(str::to_owned))
-        .collect()
+/// Top-level folders of a product folder that hold no git repo, so the user sees what pipelines can't work in.
+fn folders_without_git(project: &Path, repos: &[PathBuf]) -> Vec<PathBuf> {
+    if is_repo(project) {
+        return Vec::new();
+    }
+    let Ok(entries) = std::fs::read_dir(project) else { return Vec::new() };
+    let mut folders: Vec<PathBuf> = entries
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+        .filter(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            !name.starts_with('.') && !SKIPPED_FOLDERS.contains(&name.as_str())
+        })
+        .map(|entry| entry.path())
+        .filter(|folder| !repos.iter().any(|repo| repo.starts_with(folder)))
+        .collect();
+    folders.sort();
+    folders
 }
 
+/// Which repos the user removed from a project or added to it (personal, not committed).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct RepoChoice {
+    pub excluded: Vec<PathBuf>,
+    pub added: Vec<PathBuf>,
+}
+
+fn path_list(section: Option<&Value>, key: &str) -> Vec<PathBuf> {
+    section.and_then(|value| value.get(key)).and_then(Value::as_array).map(|items| items.iter().filter_map(Value::as_str).map(PathBuf::from).collect()).unwrap_or_default()
+}
+
+pub fn repo_choice(project: &Path) -> AppResult<RepoChoice> {
+    let settings = read_project_settings(project)?;
+    let section = effective_setting(&settings, &[REPOS_SECTION]);
+    Ok(RepoChoice { excluded: path_list(section.as_ref(), EXCLUDED_KEY), added: path_list(section.as_ref(), ADDED_KEY) })
+}
+
+fn save_repo_choice(project: &Path, choice: &RepoChoice) -> AppResult<()> {
+    let list = |paths: &[PathBuf]| Value::Array(paths.iter().map(|path| Value::String(path.display().to_string())).collect());
+    let empty = choice.excluded.is_empty() && choice.added.is_empty();
+    set_project_setting(project, true, REPOS_SECTION, (!empty).then(|| json!({ EXCLUDED_KEY: list(&choice.excluded), ADDED_KEY: list(&choice.added) })))
+}
+
+fn contains_path(paths: &[PathBuf], path: &Path) -> bool {
+    paths.iter().any(|known| same_path(known, path))
+}
+
+/// The repos pipelines and sessions work in: the ones found in the folder and the ones added, minus the ones removed.
+pub fn repos(project: &Path) -> Vec<PathBuf> {
+    let choice = repo_choice(project).unwrap_or_default();
+    let mut selected: Vec<PathBuf> = discovered_repos(project).into_iter().filter(|repo| !contains_path(&choice.excluded, repo)).collect();
+    for added in choice.added.iter().filter(|added| is_repo(added) && !contains_path(&choice.excluded, added)) {
+        if !contains_path(&selected, added) {
+            selected.push(added.clone());
+        }
+    }
+    selected
+}
+
+/// Includes or removes a folder from the project's repos. An added folder that is removed is forgotten.
+pub fn set_repo_included(project: &Path, repo: &Path, included: bool) -> AppResult<()> {
+    let mut choice = repo_choice(project)?;
+    choice.excluded.retain(|known| !same_path(known, repo));
+    if !included {
+        if contains_path(&choice.added, repo) {
+            choice.added.retain(|known| !same_path(known, repo));
+        } else {
+            choice.excluded.push(repo.to_path_buf());
+        }
+    }
+    save_repo_choice(project, &choice)
+}
+
+/// Adds a git repo from anywhere on disk to the project's repos.
+pub fn add_repo(project: &Path, repo: &Path) -> AppResult<()> {
+    if !is_repo(repo) {
+        return Err(AppError::Invalid(format!("{} is not a git repository", repo.display())));
+    }
+    let mut choice = repo_choice(project)?;
+    choice.excluded.retain(|known| !same_path(known, repo));
+    if !contains_path(&discovered_repos(project), repo) && !contains_path(&choice.added, repo) {
+        choice.added.push(repo.to_path_buf());
+    }
+    save_repo_choice(project, &choice)
+}
+
+fn texts(value: Option<&Value>) -> Vec<String> {
+    value.and_then(Value::as_array).map(|items| items.iter().filter_map(Value::as_str).map(str::to_owned).collect()).unwrap_or_default()
+}
+
+/// Component ids and stacks of a `repo.json`, in the same order.
+fn repo_summary(document: &Value) -> (Vec<String>, Vec<String>) {
+    document
+        .get("components")
+        .and_then(Value::as_array)
+        .map(|components| {
+            components
+                .iter()
+                .filter_map(|component| Some((component.get("id")?.as_str()?.to_owned(), component.get("stack").and_then(Value::as_str).unwrap_or_default().to_owned())))
+                .unzip()
+        })
+        .unwrap_or_default()
+}
+
+/// Every folder the project could work in, with whether it is a git repo and whether the user keeps it.
 pub fn repo_states(project: &Path) -> Vec<RepoState> {
-    repos(project)
-        .into_iter()
-        .map(|path| {
+    let choice = repo_choice(project).unwrap_or_default();
+    let found = discovered_repos(project);
+    let added: Vec<PathBuf> = choice.added.iter().filter(|added| !contains_path(&found, added)).cloned().collect();
+    let without_git = folders_without_git(project, &found);
+    found
+        .iter()
+        .map(|path| (path, false))
+        .chain(added.iter().map(|path| (path, true)))
+        .chain(without_git.iter().map(|path| (path, false)))
+        .map(|(path, is_added)| {
             let repo_json = path.join(".claude").join("repo.json");
+            let document = read_optional(&repo_json).ok().flatten().unwrap_or(Value::Null);
+            let (components, stacks) = repo_summary(&document);
+            let branch = |key: &str| document.pointer(&format!("/branches/{key}")).and_then(Value::as_str).map(str::to_owned);
+            let git = is_repo(path);
             RepoState {
                 name: path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default(),
                 onboarded: repo_json.is_file(),
-                components: component_ids(&repo_json),
-                path,
+                components,
+                stacks,
+                base: branch("base"),
+                protected: texts(document.pointer("/branches/protected")),
+                hotfix_base: branch("hotfix_base"),
+                git,
+                included: git && !contains_path(&choice.excluded, path),
+                added: is_added,
+                path: path.clone(),
             }
         })
         .collect()
@@ -254,7 +376,7 @@ pub fn environment(manifest: &Manifest, chosen: &Map<String, Value>, secret: imp
             env.insert(derived.env.clone(), value);
         }
     }
-    for setting in &manifest.settings {
+    for setting in active_settings(manifest, chosen) {
         if let Some(name) = &setting.env {
             env.insert(name.clone(), value_text(&setting_value(setting, chosen)));
         }
@@ -330,6 +452,8 @@ pub fn declared_json_scripts(project: &Path) -> AppResult<Vec<String>> {
         return Ok(Vec::new());
     };
     let mut scripts: Vec<String> = manifest.settings.iter().filter_map(|setting| setting.options_script.as_ref().map(|reference| reference.script.clone())).collect();
+    scripts.extend(manifest.tasks.iter().map(|tasks| tasks.list.script.clone()));
+    scripts.extend(manifest.prs.iter().map(|prs| prs.script.clone()));
     for source in pipeline_sources(&plugin.path, &manifest.pipelines) {
         let inputs = source.definition.as_ref().and_then(|definition| definition.get("inputs")).and_then(Value::as_object).cloned().unwrap_or_default();
         scripts.extend(inputs.values().filter(|input| input.get("type").and_then(Value::as_str) == Some("pick")).filter_map(|input| input.get("source").and_then(Value::as_str).map(str::to_owned)));
@@ -414,6 +538,51 @@ mod tests {
         assert_eq!(states[0].components, ["api-backend"]);
         assert_eq!(repos(&root.join("api")), vec![root.join("api")]);
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn the_user_keeps_only_the_repos_they_need_and_sees_folders_without_git() {
+        let root = temp("choice");
+        for repo in ["service", "ui", "mobile"] {
+            fs::create_dir_all(root.join(repo).join(".git")).unwrap();
+        }
+        fs::create_dir_all(root.join("designs")).unwrap();
+        let elsewhere = temp("choice-elsewhere");
+        fs::create_dir_all(elsewhere.join(".git")).unwrap();
+
+        set_repo_included(&root, &root.join("mobile"), false).unwrap();
+        add_repo(&root, &elsewhere).unwrap();
+        assert!(add_repo(&root, &root.join("designs")).is_err());
+
+        assert_eq!(repos(&root), vec![root.join("service"), root.join("ui"), elsewhere.clone()]);
+        let states = repo_states(&root);
+        let summary: Vec<(&str, bool, bool, bool)> = states.iter().map(|state| (state.name.as_str(), state.git, state.included, state.added)).collect();
+        let elsewhere_name = elsewhere.file_name().unwrap().to_string_lossy().into_owned();
+        assert_eq!(summary, vec![("mobile", true, false, false), ("service", true, true, false), ("ui", true, true, false), (elsewhere_name.as_str(), true, true, true), ("designs", false, false, false)]);
+
+        set_repo_included(&root, &elsewhere, false).unwrap();
+        set_repo_included(&root, &root.join("mobile"), true).unwrap();
+        assert_eq!(repos(&root), vec![root.join("mobile"), root.join("service"), root.join("ui")]);
+        assert_eq!(repo_choice(&root).unwrap(), RepoChoice::default());
+        let _ = fs::remove_dir_all(root);
+        let _ = fs::remove_dir_all(elsewhere);
+    }
+
+    #[test]
+    fn settings_for_the_other_tracker_reach_no_session() {
+        let manifest = manifest::parse(&json!({
+            "settings": [
+                { "id": "tracker", "options": ["linear", "kaneo"], "default": "linear", "env": "TRACKER" },
+                { "id": "linear-team", "type": "text", "env": "LINEAR_TEAM", "context": true, "label": "Linear team", "when": { "tracker": "linear" } },
+                { "id": "kaneo-workspace", "type": "text", "env": "KANEO_WORKSPACE", "context": true, "label": "Kaneo workspace", "when": { "tracker": "kaneo" } }
+            ]
+        }));
+        let chosen = json!({ "tracker": "kaneo", "linear-team": "NEX", "kaneo-workspace": "web" }).as_object().cloned().unwrap_or_default();
+        let env = environment(&manifest, &chosen, |_| None, &[], &[]);
+        assert_eq!(env.get("KANEO_WORKSPACE").map(String::as_str), Some("web"));
+        assert!(!env.contains_key("LINEAR_TEAM"));
+        let context = manifest::settings_context(&manifest, &chosen);
+        assert!(context.contains("Kaneo workspace: web") && !context.contains("NEX"));
     }
 
     #[test]

@@ -1,5 +1,5 @@
 import type { PipelineInput, PipelineSummary, RunView } from '@cucicode/protocol';
-import type { ArgValues, CommandArg, OrchestrationOverview, PickGroup, PluginCommand, RepoState, SettingOption } from './types.ts';
+import type { ArgValues, CommandArg, OrchestrationOverview, PickGroup, PluginCommand, PluginSetting, RepoState, SettingOption } from './types.ts';
 
 /** A field of a command or pipeline form, whichever declared it. */
 export interface FormField {
@@ -80,15 +80,49 @@ export function filterPick(groups: PickGroup[], search: string): PickGroup[] {
   return groups.map((group) => ({ ...group, items: group.items.filter((item) => `${item.value} ${item.label} ${item.detail}`.toLowerCase().includes(needle)) }));
 }
 
+/** The repos pipelines and sessions work in: git repos the user kept in the project. */
+export function workRepos(overview: OrchestrationOverview | null): RepoState[] {
+  return (overview?.repos ?? []).filter((repo) => repo.git && repo.included);
+}
+
 export function notOnboarded(overview: OrchestrationOverview | null): RepoState[] {
   if (!overview?.manifest.onboarding) {
     return [];
   }
-  return overview.repos.filter((repo) => !repo.onboarded);
+  return workRepos(overview).filter((repo) => !repo.onboarded);
 }
 
 export function componentIds(overview: OrchestrationOverview | null): string[] {
-  return [...new Set((overview?.repos ?? []).flatMap((repo) => repo.components))].sort();
+  return [...new Set(workRepos(overview).flatMap((repo) => repo.components))].sort();
+}
+
+/** The plugin settings that apply now: a setting with `when` shows only while those settings have those values. */
+export function visibleSettings(overview: OrchestrationOverview | null): PluginSetting[] {
+  const settings = overview?.manifest.settings ?? [];
+  const valueOf = (id: string): string => {
+    const setting = settings.find((item) => item.id === id);
+    return String(overview?.values[id] ?? setting?.default ?? '');
+  };
+  return settings.filter((setting) => Object.entries(setting.when ?? {}).every(([id, expected]) => settings.some((item) => item.id === id) && valueOf(id) === expected));
+}
+
+/** One line about a repo's branch flow and components, as Settings shows it. */
+export function repoDetails(repo: RepoState): string[] {
+  const lines: string[] = [];
+  if (repo.base) {
+    const flow = [`base ${repo.base}`];
+    if (repo.protected.length > 0) {
+      flow.push(`protected ${repo.protected.join(', ')}`);
+    }
+    if (repo.hotfixBase) {
+      flow.push(`hotfix from ${repo.hotfixBase}`);
+    }
+    lines.push(flow.join(' · '));
+  }
+  if (repo.components.length > 0) {
+    lines.push(`components: ${repo.components.map((id, index) => (repo.stacks[index] ? `${id} (${repo.stacks[index]})` : id)).join(', ')}`);
+  }
+  return lines;
 }
 
 export function missingSecrets(overview: OrchestrationOverview | null): string[] {

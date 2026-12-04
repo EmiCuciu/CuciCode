@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { PipelineInput } from '@cucicode/protocol';
 import { orchestrationApi } from '../../bridge/tauri.ts';
 import { useApp } from '../../state/store.ts';
-import { commandFields, componentIds, filterPick, initialValues, missingRequired, parsePickGroups, pipelineFields, type FormField } from './orchestrationLogic.ts';
+import { commandFields, componentIds, filterPick, initialValues, missingRequired, parsePickGroups, pipelineFields, workRepos, type FormField } from './orchestrationLogic.ts';
 import { useOrchestration } from './orchestrationStore.ts';
 import type { ArgValues, PickGroup } from './types.ts';
 
@@ -134,9 +134,10 @@ export function CommandForm() {
 
   useEffect(() => {
     setValues(initialValues(fields, form?.kind === 'pipeline' ? form.given : {}));
-    const firstPending = overview?.repos.find((item) => !item.onboarded) ?? overview?.repos[0];
+    const repos = workRepos(overview);
+    const firstPending = repos.find((item) => !item.onboarded) ?? repos[0];
     const onboarding = form?.kind === 'pipeline' && overview?.manifest.onboarding === form.pipeline;
-    setRepo(form?.kind === 'pipeline' && form.repo ? form.repo : onboarding && (overview?.repos.length ?? 0) > 1 ? (firstPending?.path ?? '') : '');
+    setRepo(form?.kind === 'pipeline' && form.repo ? form.repo : onboarding && repos.length > 1 ? (firstPending?.path ?? '') : '');
     setProblem(null);
   }, [fields, form, overview]);
 
@@ -146,8 +147,9 @@ export function CommandForm() {
   const projectId = pending.projectId;
   const title = form.kind === 'command' ? form.command.label : (pipeline?.title ?? form.pipeline);
   const confirmText = form.kind === 'command' ? form.command.confirm : null;
-  const scriptRepos = form.kind === 'command' && form.command.kind === 'script' && overview.repos.length > 1;
-  const singleRepo = form.kind === 'pipeline' && overview.manifest.onboarding === form.pipeline && overview.repos.length > 1;
+  const repos = workRepos(overview);
+  const scriptRepos = form.kind === 'command' && form.command.kind === 'script' && repos.length > 1;
+  const singleRepo = form.kind === 'pipeline' && overview.manifest.onboarding === form.pipeline && repos.length > 1;
   const submit = (): void => {
     const missing = missingRequired(fields, values);
     if (missing) {
@@ -201,7 +203,7 @@ export function CommandForm() {
               </label>
               <select id="command-repo" className={input} value={repo} onChange={(event) => setRepo(event.target.value)}>
                 {!singleRepo && <option value="">The first repo</option>}
-                {overview.repos.map((item) => (
+                {repos.map((item) => (
                   <option key={item.path} value={item.path}>
                     {item.name}
                     {item.onboarded ? '' : ' (not onboarded)'}
