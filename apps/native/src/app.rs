@@ -1,7 +1,6 @@
 //! The root view: the projects and sessions sidebar beside the chat of the selected project, and the pump that
 //! carries engine events to the chat they belong to.
 
-use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -19,6 +18,8 @@ use crate::bridge::{Bridge, ChatEvent};
 use crate::chat::ChatView;
 use crate::format::relative_age;
 use crate::info::parse_sessions;
+use crate::tabs::{Tab, Tabs};
+use crate::timeline::RunState;
 
 const SIDEBAR_WIDTH: f32 = 260.0;
 const SESSION_LIMIT: u32 = 50;
@@ -26,6 +27,10 @@ const PROJECT_LIST_MAX_HEIGHT: f32 = 220.0;
 const EVENT_BATCH: usize = 256;
 const APP_TITLE: &str = "CuciCode";
 const NO_PROJECT_HINT: &str = "Add a project to start chatting";
+const NO_TAB_HINT: &str = "No chat is open: start a new one or pick a session";
+const TAB_MAX_WIDTH: f32 = 200.0;
+const TAB_DOT_SIZE: f32 = 8.0;
+const TAB_LIMIT_MESSAGE: &str = "Too many chats are open; close a tab first";
 
 /// The window's content.
 pub struct AppView {
@@ -33,7 +38,7 @@ pub struct AppView {
     projects: Vec<Project>,
     selected: Option<String>,
     sessions: Vec<SessionSummary>,
-    chats: HashMap<String, Entity<ChatView>>,
+    tabs: Tabs<Entity<ChatView>>,
 }
 
 fn now_ms() -> f64 {
@@ -59,12 +64,22 @@ impl AppView {
             }
         })
         .detach();
-        Self { bridge, projects: Vec::new(), selected: None, sessions: Vec::new(), chats: HashMap::new() }
+        Self { bridge, projects: Vec::new(), selected: None, sessions: Vec::new(), tabs: Tabs::default() }
     }
 
-    /// The chat of a project, once it has been selected.
+    /// The chat of a project that was in front most recently, once the project has been selected.
     pub fn chat(&self, project_id: &str) -> Option<&Entity<ChatView>> {
-        self.chats.get(project_id)
+        self.tabs.latest_of(project_id).map(|tab| &tab.payload)
+    }
+
+    /// The open chats, one tab each.
+    pub fn tabs(&self) -> &Tabs<Entity<ChatView>> {
+        &self.tabs
+    }
+
+    /// The chat in front.
+    pub fn active_chat(&self) -> Option<&Entity<ChatView>> {
+        self.tabs.active().map(|tab| &tab.payload)
     }
 
     /// The id of the selected project.
@@ -106,16 +121,23 @@ impl AppView {
         cx.notify();
     }
 
-    /// Selects a project and starts its Claude Code session straight away, so the first message does not wait for it.
+    /// Selects a project: its most recent tab comes forward, or a new tab starts its Claude Code session straight away,
+    /// so the first message does not wait for it.
     pub fn select_project(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(project) = self.projects.iter().find(|project| project.id == id).cloned() else {
             return;
         };
+        let known = self.tabs.latest_of(&project.id).map(|tab| tab.chat_id.clone());
         self.selected = Some(project.id.clone());
         self.sessions.clear();
-        let bridge = Rc::clone(&self.bridge);
-        let chat = self.chats.entry(project.id.clone()).or_insert_with(|| cx.new(|cx| ChatView::new(project.id.clone(), project.path.clone(), project.name.clone(), bridge, window, cx))).clone();
-        chat.update(cx, |chat, cx| chat.prewarm(window, cx));
+        match known {
+            Some(chat_id) => {
+                self.tabs.activate(&chat_id);
+            }
+            None => {
+                self.open_tab(&project, None, window, cx);
+            }
+        }
         self.refresh_sessions(window, cx);
         cx.notify();
     }
@@ -125,8 +147,51 @@ impl AppView {
         self.projects.iter().find(|project| &project.id == id)
     }
 
-    fn selected_chat(&self) -> Option<Entity<ChatView>> {
-        self.chats.get(self.selected.as_ref()?).cloned()
+    fn open_tab(&mut self, project: &Project, session: Option<(&str, &str)>, window: &mut Window, cx: &mut Context<Self>) -> Option<Entity<ChatView>> {
+        if self.tabs.is_full() {
+            self.report("Opening a chat", TAB_LIMIT_MESSAGE.to_owned(), window, cx);
+            return None;
+        }
+        let chat_id = self.tabs.next_chat_id(&project.id);
+        let bridge = Rc::clone(&self.bridge);
+        let chat = cx.new(|cx| ChatView::new(chat_id.clone(), project.path.clone(), project.name.clone(), bridge, window, cx));
+        self.tabs.open(Tab { chat_id, project_id: project.id.clone(), payload: chat.clone() });
+        chat.update(cx, |chat, cx| match session {
+            Some((session_id, title)) => {
+                chat.set_title(Some(title.to_owned()), cx);
+                chat.resume(session_id.to_owned(), window, cx);
+            }
+            None => chat.prewarm(window, cx),
+        });
+        Some(chat)
+    }
+
+    /// Brings a tab to the front; the sidebar follows to the tab's project.
+    pub fn activate_tab(&mut self, chat_id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.tabs.activate(chat_id) {
+            self.follow_active_tab(window, cx);
+        }
+        cx.notify();
+    }
+
+    /// Closes a tab and its chat in the engine.
+    pub fn close_tab(&mut self, chat_id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(tab) = self.tabs.close(chat_id) {
+            tab.payload.update(cx, |chat, cx| chat.close(cx));
+            self.follow_active_tab(window, cx);
+        }
+        cx.notify();
+    }
+
+    fn follow_active_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(project_id) = self.tabs.active().map(|tab| tab.project_id.clone()) else {
+            return;
+        };
+        if self.selected.as_deref() != Some(project_id.as_str()) {
+            self.selected = Some(project_id);
+            self.sessions.clear();
+            self.refresh_sessions(window, cx);
+        }
     }
 
     fn refresh_sessions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -188,10 +253,12 @@ impl AppView {
                 log::debug!("event for {chat_id}: {}", event_kind(&event));
             }
             let ended = matches!(event, TimelineEvent::Result { .. });
-            turn_ended |= ended && self.selected.as_deref() == Some(chat_id.as_str());
-            if let Some(chat) = self.chats.get(&chat_id).cloned() {
-                chat.update(cx, |chat, cx| chat.apply_event(event, window, cx));
-            }
+            let Some(tab) = self.tabs.route(&chat_id) else {
+                continue;
+            };
+            turn_ended |= ended && self.selected.as_deref() == Some(tab.project_id.as_str());
+            let chat = tab.payload.clone();
+            chat.update(cx, |chat, cx| chat.apply_event(event, window, cx));
         }
         if turn_ended {
             self.refresh_sessions(window, cx);
@@ -199,18 +266,28 @@ impl AppView {
         cx.notify();
     }
 
-    fn new_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(chat) = self.selected_chat() {
-            chat.update(cx, |chat, cx| chat.new_chat(window, cx));
+    /// Starts a fresh chat of the selected project in a new tab.
+    pub fn new_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(project) = self.selected_project().cloned() {
+            self.open_tab(&project, None, window, cx);
             self.refresh_sessions(window, cx);
+            cx.notify();
         }
     }
 
-    fn open_session(&mut self, session_id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(chat) = self.selected_chat() {
-            let session_id = session_id.to_owned();
-            chat.update(cx, |chat, cx| chat.resume(session_id, window, cx));
+    /// Opens a stored session in a tab; a session that is open already comes forward instead.
+    pub fn open_session(&mut self, session_id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(project) = self.selected_project().cloned() else {
+            return;
+        };
+        let open = self.tabs.iter().find(|tab| tab.project_id == project.id && tab.payload.read(cx).transcript().session_id.as_deref() == Some(session_id)).map(|tab| tab.chat_id.clone());
+        if let Some(chat_id) = open {
+            self.activate_tab(&chat_id, window, cx);
+            return;
         }
+        let title = self.sessions.iter().find(|session| session.session_id == session_id).map(|session| session.title.clone()).unwrap_or_default();
+        self.open_tab(&project, Some((session_id, &title)), window, cx);
+        cx.notify();
     }
 
     fn project_list(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -232,7 +309,7 @@ impl AppView {
     fn session_list(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         let (hover, active, muted) = (theme.secondary, theme.list_active, theme.muted_foreground);
-        let current = self.selected_chat().and_then(|chat| chat.read(cx).transcript().session_id.clone());
+        let current = self.active_chat().and_then(|chat| chat.read(cx).transcript().session_id.clone());
         let now = now_ms();
         let items = self.sessions.iter().enumerate().map(|(index, session)| {
             let id = session.session_id.clone();
@@ -292,11 +369,56 @@ impl AppView {
             })
     }
 
-    fn main_panel(&self, cx: &Context<Self>) -> AnyElement {
-        match self.selected_chat() {
-            Some(chat) => chat.into_any_element(),
-            None => div().size_full().flex().items_center().justify_center().text_color(cx.theme().muted_foreground).child(NO_PROJECT_HINT).into_any_element(),
-        }
+    fn tab_strip(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme();
+        let (border, background, hover, running, waiting) = (theme.border, theme.background, theme.secondary, theme.primary, theme.warning);
+        let active = self.tabs.active().map(|tab| tab.chat_id.clone());
+        let tabs = self.tabs.iter().enumerate().map(|(index, tab)| {
+            let chat = tab.payload.read(cx);
+            let (state, title) = (chat.transcript().run_state, chat.tab_title());
+            let is_active = active.as_deref() == Some(tab.chat_id.as_str());
+            let dot = match state {
+                RunState::Running => Some(running),
+                RunState::WaitingForYou => Some(waiting),
+                RunState::Idle => None,
+            };
+            let (open_id, close_id) = (tab.chat_id.clone(), tab.chat_id.clone());
+            h_flex()
+                .id(("tab", index))
+                .test_support()
+                .gap_2()
+                .items_center()
+                .max_w(px(TAB_MAX_WIDTH))
+                .px_3()
+                .py_1()
+                .cursor_pointer()
+                .border_r_1()
+                .border_color(border)
+                .when(is_active, move |row| row.bg(background))
+                .when(!is_active, move |row| row.hover(move |style| style.bg(hover)))
+                .on_click(cx.listener(move |app, _, window, cx| app.activate_tab(&open_id, window, cx)))
+                .child(div().id(("tab-state", index)).test_support().flex_shrink_0().size(px(TAB_DOT_SIZE)).rounded_full().when_some(dot, |marker, color| marker.bg(color)))
+                .child(div().flex_1().min_w_0().truncate().text_sm().child(title))
+                .child(Button::new(("close-tab", index)).ghost().xsmall().icon(Icon::new(IconName::Close)).on_click(cx.listener(move |app, _, window, cx| app.close_tab(&close_id, window, cx))))
+        });
+        h_flex()
+            .id("tabs")
+            .items_center()
+            .border_b_1()
+            .border_color(border)
+            .bg(hover)
+            .children(tabs)
+            .child(Button::new("new-tab").ghost().small().icon(Icon::new(IconName::Plus)).on_click(cx.listener(|app, _, window, cx| app.new_chat(window, cx))))
+            .into_any_element()
+    }
+
+    fn main_panel(&self, cx: &mut Context<Self>) -> AnyElement {
+        let muted = cx.theme().muted_foreground;
+        let Some(chat) = self.active_chat().cloned() else {
+            let hint = if self.selected.is_some() { NO_TAB_HINT } else { NO_PROJECT_HINT };
+            return div().size_full().flex().items_center().justify_center().text_color(muted).child(hint).into_any_element();
+        };
+        v_flex().size_full().child(self.tab_strip(cx)).child(div().flex_1().min_h_0().child(chat)).into_any_element()
     }
 }
 
@@ -308,6 +430,7 @@ impl Render for AppView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         let (background, foreground) = (theme.background, theme.foreground);
-        h_flex().size_full().bg(background).text_color(foreground).child(self.sidebar(cx)).child(div().flex_1().min_w_0().h_full().child(self.main_panel(cx)))
+        let panel = self.main_panel(cx);
+        h_flex().size_full().bg(background).text_color(foreground).child(self.sidebar(cx)).child(div().flex_1().min_w_0().h_full().child(panel))
     }
 }

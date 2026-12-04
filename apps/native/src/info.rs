@@ -3,6 +3,8 @@
 use cucicode_agent::events::{SessionSummary, TimelineEvent};
 use serde_json::Value;
 
+use crate::autocomplete::{CommandEntry, CommandKind};
+
 /// A model the person can pick, from `chat.info`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ModelChoice {
@@ -22,6 +24,21 @@ pub fn parse_models(info: &Value) -> Vec<ModelChoice> {
             let value = model.get("value")?.as_str()?.to_owned();
             let name = model.get("displayName").and_then(Value::as_str).filter(|name| !name.is_empty()).unwrap_or(&value).to_owned();
             Some(ModelChoice { value, name, resolved: model.get("resolvedModel").and_then(Value::as_str).map(str::to_owned) })
+        })
+        .collect()
+}
+
+/// The slash commands in a `chat.info` answer.
+pub fn parse_commands(info: &Value) -> Vec<CommandEntry> {
+    let Some(commands) = info.get("commands").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let text = |command: &Value, key: &str| command.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
+    commands
+        .iter()
+        .filter_map(|command| {
+            let name = text(command, "name");
+            (!name.is_empty()).then(|| CommandEntry { name, description: text(command, "description"), argument_hint: text(command, "argumentHint"), kind: CommandKind::Command })
         })
         .collect()
 }

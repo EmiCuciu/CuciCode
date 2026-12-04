@@ -66,7 +66,7 @@ fn selecting_a_project_prewarms_and_a_full_turn_runs_through_the_fake_cli(cx: &m
     cx.read(|cx| {
         let transcript = chat.read(cx).transcript();
         assert_eq!(transcript.run_state, RunState::Idle);
-        assert!(matches!(&transcript.rows[0], Row::User { text } if text == "list the files"));
+        assert!(matches!(&transcript.rows[0], Row::User { text, .. } if text == "list the files"));
         assert!(matches!(&transcript.rows[card], Row::Permission { outcome: Some(Outcome::Allowed), .. }));
         assert!(transcript.rows.iter().any(|row| matches!(row, Row::Assistant { text } if text == "allow: list the files")));
         assert_eq!(chat.read(cx).scroller().read(cx).item_count(), transcript.rows.len());

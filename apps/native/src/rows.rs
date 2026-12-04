@@ -1,32 +1,32 @@
 //! How each transcript row is drawn: bubbles, Markdown, collapsible thinking and tool rows, permission cards and turn lines.
 
+use gpui_kit::assets::IconName as AssetIcon;
 use gpui_kit::base::{ObservedElement, TestSupportExt};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::text::TextView;
-use gpui_kit::component::{h_flex, v_flex, ActiveTheme, Disableable, Icon, IconName, Sizable, StyledExt, Theme};
-use gpui_kit::{div, prelude::*, px, AnyElement, App, ElementId, Entity, IntoElement, SharedString};
+use gpui_kit::component::{h_flex, v_flex, ActiveTheme, Disableable, Icon, IconName, Sizable, StyledExt, Theme, WindowExt};
+use gpui_kit::{div, prelude::*, px, AnyElement, App, ClickEvent, ClipboardItem, ElementId, Entity, Hsla, IntoElement, SharedString, Window};
 
 use crate::chat::ChatView;
-use crate::format::{format_cost, format_duration};
+use crate::diff::{DiffKind, DiffPreview};
+use crate::format::{clip, format_cost, format_duration, pluralize};
 use crate::question::{self, Question, ASK_USER_QUESTION};
 use crate::timeline::{Outcome, Row, RunState};
 
 const CONTENT_WIDTH: f32 = 860.0;
 const BUBBLE_WIDTH: f32 = 680.0;
-const RESULT_PREVIEW_CHARS: usize = 4_000;
+const RESULT_ROW_MAX_CHARS: usize = 100_000;
 const RESULT_MAX_HEIGHT: f32 = 320.0;
+const RESULT_SHOW_ALL_LINES: usize = 12;
+const DIFF_MAX_HEIGHT: f32 = 360.0;
+const DIFF_TINT: f32 = 0.16;
+const FULL_RESULT_WIDTH: f32 = 920.0;
+const FULL_RESULT_HEIGHT: f32 = 560.0;
 const DRAFT_ID: &str = "draft";
-
-fn preview(text: &str) -> String {
-    if text.chars().count() > RESULT_PREVIEW_CHARS {
-        format!("{}…", text.chars().take(RESULT_PREVIEW_CHARS).collect::<String>())
-    } else {
-        text.to_owned()
-    }
-}
+const ENGINE_CUT_NOTE: &str = "The engine keeps only the start of a very long result.";
 
 fn steps_label(nested: usize) -> String {
     if nested == 1 {
@@ -50,12 +50,14 @@ pub fn render_row(chat: &Entity<ChatView>, index: usize, cx: &App) -> AnyElement
     let theme = cx.theme();
     let content = match view.transcript.rows.get(index) {
         None => assistant(DRAFT_ID.into(), view.transcript.draft.clone()),
-        Some(Row::User { text }) => user(index, text, theme),
+        Some(Row::User { text, attachments }) => user(index, text, *attachments, theme),
         Some(Row::Assistant { text }) => assistant(("assistant", index).into(), text.clone()),
         Some(Row::Thinking { text }) => thinking(chat, index, text, view.expanded.contains(&index), theme),
-        Some(Row::Tool { name, summary, result, failed, nested, .. }) => {
+        Some(Row::Tool { name, summary, result, failed, truncated, nested, diff, .. }) => {
             let pending = result.is_none() && view.transcript.run_state != RunState::Idle;
-            tool(chat, index, ToolLine { name, summary, result: result.as_deref(), failed: *failed, nested: *nested, open: view.expanded.contains(&index), pending }, theme)
+            let line =
+                ToolLine { name, summary, result: result.as_deref(), failed: *failed, truncated: *truncated, nested: *nested, open: view.expanded.contains(&index), pending, diff: diff.as_ref() };
+            tool(chat, index, line, theme)
         }
         Some(Row::Permission { request_id, tool, summary, title, description, can_remember, outcome }) => {
             let prompt = Prompt { request_id, tool, summary, title: title.as_deref(), description: description.as_deref(), can_remember: *can_remember, outcome: *outcome };
@@ -67,12 +69,40 @@ pub fn render_row(chat: &Entity<ChatView>, index: usize, cx: &App) -> AnyElement
     div().w_full().flex().justify_center().px_4().child(div().w_full().max_w(px(CONTENT_WIDTH)).child(content)).into_any_element()
 }
 
-fn user(index: usize, text: &str, theme: &Theme) -> AnyElement {
-    div().flex().justify_end().child(div().max_w(px(BUBBLE_WIDTH)).px_3().py_2().rounded_lg().bg(theme.secondary).child(TextView::markdown(("user", index), text.to_owned()))).into_any_element()
+fn user(index: usize, text: &str, attachments: usize, theme: &Theme) -> AnyElement {
+    let note = (attachments > 0).then(|| {
+        h_flex()
+            .id(("user-attachments", index))
+            .gap_1()
+            .items_center()
+            .pt_1()
+            .text_xs()
+            .text_color(theme.muted_foreground)
+            .child(Icon::new(AssetIcon::Paperclip).xsmall())
+            .child(pluralize(attachments, "attachment"))
+    });
+    let bubble = v_flex()
+        .max_w(px(BUBBLE_WIDTH))
+        .px_3()
+        .py_2()
+        .rounded_lg()
+        .bg(theme.secondary)
+        .when(!text.is_empty(), |column| column.child(TextView::markdown(("user", index), text.to_owned())))
+        .children(note);
+    div().flex().justify_end().child(bubble).into_any_element()
 }
 
 fn assistant(id: ElementId, text: String) -> AnyElement {
-    div().py_1().child(TextView::markdown(id, text)).into_any_element()
+    div().py_1().child(TextView::markdown(id, text).code_block_actions(|block, _, cx| code_block_header(block.lang().map(|lang| lang.to_string()), block.code().to_string(), cx))).into_any_element()
+}
+
+fn code_block_header(language: Option<String>, code: String, cx: &App) -> impl IntoElement {
+    let muted = cx.theme().muted_foreground;
+    h_flex()
+        .gap_2()
+        .items_center()
+        .children(language.filter(|language| !language.is_empty()).map(|language| div().text_xs().text_color(muted).child(language)))
+        .child(Button::new("copy-code").ghost().xsmall().icon(Icon::new(IconName::Copy)).label("Copy").on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(code.clone()))))
 }
 
 fn toggle_header(chat: &Entity<ChatView>, id: impl Into<ElementId>, index: usize, theme: &Theme) -> ObservedElement<gpui_kit::Stateful<gpui_kit::Div>> {
@@ -110,9 +140,82 @@ struct ToolLine<'a> {
     summary: &'a str,
     result: Option<&'a str>,
     failed: bool,
+    truncated: bool,
     nested: usize,
     open: bool,
     pending: bool,
+    diff: Option<&'a DiffPreview>,
+}
+
+fn diff_tint(kind: DiffKind, theme: &Theme) -> Option<Hsla> {
+    match kind {
+        DiffKind::Added => Some(theme.success.opacity(DIFF_TINT)),
+        DiffKind::Removed => Some(theme.danger.opacity(DIFF_TINT)),
+        DiffKind::Context | DiffKind::Gap => None,
+    }
+}
+
+fn diff_marker(kind: DiffKind) -> &'static str {
+    match kind {
+        DiffKind::Added => "+ ",
+        DiffKind::Removed => "- ",
+        DiffKind::Context => "  ",
+        DiffKind::Gap => "⋯",
+    }
+}
+
+fn diff_view(index: usize, diff: &DiffPreview, theme: &Theme) -> AnyElement {
+    let (added, removed) = diff.counts();
+    let header = h_flex()
+        .gap_2()
+        .px_2()
+        .pt_1()
+        .text_xs()
+        .child(div().flex_1().min_w_0().truncate().font_family(theme.mono_font_family.clone()).child(diff.path.clone()))
+        .child(div().text_color(theme.success).child(format!("+{added}")))
+        .child(div().text_color(theme.danger).child(format!("-{removed}")));
+    let lines = diff.lines.iter().map(|line| div().w_full().px_2().when_some(diff_tint(line.kind, theme), |row, tint| row.bg(tint)).child(format!("{}{}", diff_marker(line.kind), line.text)));
+    let more = (diff.hidden > 0).then(|| div().px_2().text_color(theme.muted_foreground).child(format!("… {} more lines", diff.hidden)));
+    let body = v_flex().id(("diff", index)).test_support().max_h(px(DIFF_MAX_HEIGHT)).overflow_y_scroll().font_family(theme.mono_font_family.clone()).text_xs().children(lines).children(more);
+    v_flex().rounded_md().bg(theme.secondary).child(header).child(body).into_any_element()
+}
+
+fn show_all_dialog(index: usize, name: String, text: String) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+    move |_, window, cx| {
+        let (name, text) = (name.clone(), SharedString::from(text.clone()));
+        window.open_dialog(cx, move |dialog, _, _| {
+            let text = text.clone();
+            dialog.title(name.clone()).w(px(FULL_RESULT_WIDTH)).content(move |content, _, cx| {
+                let font = cx.theme().mono_font_family.clone();
+                content.child(div().id(("full-result", index)).max_h(px(FULL_RESULT_HEIGHT)).overflow_y_scroll().font_family(font).text_xs().child(text.clone()))
+            })
+        });
+    }
+}
+
+fn result_view(index: usize, name: &str, result: &str, line: &ToolLine, theme: &Theme) -> AnyElement {
+    let (shown, clipped) = clip(result, RESULT_ROW_MAX_CHARS);
+    let long = clipped || line.truncated || result.lines().count() > RESULT_SHOW_ALL_LINES;
+    let text = div()
+        .id(("result", index))
+        .test_support()
+        .p_2()
+        .max_h(px(RESULT_MAX_HEIGHT))
+        .overflow_y_scroll()
+        .rounded_md()
+        .bg(theme.secondary)
+        .text_xs()
+        .font_family(theme.mono_font_family.clone())
+        .text_color(if line.failed { theme.danger } else { theme.foreground })
+        .child(shown.to_owned());
+    let footer = long.then(|| {
+        h_flex()
+            .gap_2()
+            .items_center()
+            .child(Button::new(("show-all", index)).ghost().xsmall().label("Show all").on_click(show_all_dialog(index, name.to_owned(), result.to_owned())))
+            .when(line.truncated, |row| row.child(div().text_xs().text_color(theme.muted_foreground).child(ENGINE_CUT_NOTE)))
+    });
+    v_flex().gap_1().child(text).children(footer).into_any_element()
 }
 
 fn tool(chat: &Entity<ChatView>, index: usize, line: ToolLine, theme: &Theme) -> AnyElement {
@@ -126,20 +229,9 @@ fn tool(chat: &Entity<ChatView>, index: usize, line: ToolLine, theme: &Theme) ->
         .child(div().flex_1().min_w_0().truncate().text_color(tone).child(line.summary.to_owned()))
         .when(line.nested > 0, |row| row.child(div().text_xs().text_color(theme.muted_foreground).child(steps_label(line.nested))))
         .when(line.pending, |row| row.child(Spinner::new().xsmall()));
-    let body = line.result.filter(|_| line.open).map(|result| {
-        div()
-            .ml_6()
-            .mt_1()
-            .p_2()
-            .max_h(px(RESULT_MAX_HEIGHT))
-            .overflow_hidden()
-            .rounded_md()
-            .bg(theme.secondary)
-            .text_xs()
-            .font_family(theme.mono_font_family.clone())
-            .text_color(if line.failed { theme.danger } else { theme.foreground })
-            .child(preview(result))
-    });
+    let body = line
+        .open
+        .then(|| v_flex().ml_6().mt_1().gap_1().children(line.diff.map(|diff| diff_view(index, diff, theme))).children(line.result.map(|result| result_view(index, line.name, result, &line, theme))));
     v_flex().child(header).children(body).into_any_element()
 }
 

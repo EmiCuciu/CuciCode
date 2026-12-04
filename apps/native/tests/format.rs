@@ -1,4 +1,4 @@
-use cucicode_native::format::{format_cost, format_duration, format_share, relative_age};
+use cucicode_native::format::{clip, format_cost, format_duration, format_share, format_size, pluralize, relative_age, shorten};
 
 const NOW: f64 = 1_700_000_000_000.0;
 const MINUTE: f64 = 60_000.0;
@@ -38,4 +38,26 @@ fn durations_switch_to_minutes() {
 fn context_shares_are_whole_percentages() {
     assert_eq!(format_share(0.424), "42%");
     assert_eq!(format_share(1.0), "100%");
+}
+
+#[test]
+fn sizes_read_in_bytes_kilobytes_and_megabytes() {
+    assert_eq!(format_size(512), "512 B");
+    assert_eq!(format_size(1536), "1.5 KB");
+    assert_eq!(format_size(3 * 1024 * 1024), "3.0 MB");
+}
+
+#[test]
+fn counts_take_a_plural_unless_there_is_one() {
+    assert_eq!(pluralize(1, "attachment"), "1 attachment");
+    assert_eq!(pluralize(0, "attachment"), "0 attachments");
+    assert_eq!(pluralize(3, "file"), "3 files");
+}
+
+#[test]
+fn text_is_clipped_on_character_boundaries_and_shortened_to_its_first_line() {
+    assert_eq!(clip("Bună ziua", 4), ("Bună", true));
+    assert_eq!(clip("short", 10), ("short", false));
+    assert_eq!(shorten("  first line\nsecond", 40), "first line");
+    assert_eq!(shorten("abcdef", 3), "abc…");
 }

@@ -8,7 +8,10 @@ use std::time::{Duration, Instant};
 use cucicode_agent::Launcher;
 use cucicode_core::projects::Project;
 use cucicode_native::bridge::{Bridge, ChatEvent};
+use cucicode_native::chat::{ChatView, Link};
+use cucicode_native::AppView;
 use gpui_kit::base::Root;
+use gpui_kit::test::TestWindowExt;
 use gpui_kit::{px, size, App, AppContext, Bounds, Entity, Point, Render, TestAppContext, Window, WindowBounds, WindowHandle, WindowOptions};
 use serde_json::{json, Value};
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -26,6 +29,10 @@ pub fn fake_cli() -> PathBuf {
 
 pub fn ask_cli() -> PathBuf {
     fixture("tests/fixtures/ask-claude.mjs")
+}
+
+pub fn echo_cli() -> PathBuf {
+    fixture("tests/fixtures/echo-claude.mjs")
 }
 
 pub fn node_launcher(script: &Path) -> Launcher {
@@ -85,4 +92,37 @@ pub fn event(value: Value) -> cucicode_agent::events::TimelineEvent {
 pub fn close(cx: &mut TestAppContext, window: WindowHandle<Root>) {
     cx.update_window(window.into(), |_, window, _| window.remove_window()).unwrap();
     cx.run_until_parked();
+}
+
+pub fn start_app_in(cx: &mut TestAppContext, script: &Path, project: Project) -> (WindowHandle<Root>, Entity<AppView>, Entity<ChatView>) {
+    let (bridge, events) = bridge_with(node_launcher(script));
+    let id = project.id.clone();
+    let (window, app) = open(cx, move |window, cx| cx.new(|cx| AppView::new(bridge, events, window, cx)));
+    cx.update_window(window.into(), |_, window, cx| {
+        app.update(cx, |app, cx| {
+            app.set_projects(vec![project], window, cx);
+            app.select_project(&id, window, cx);
+        })
+    })
+    .unwrap();
+    let chat = cx.read(|cx| app.read(cx).chat(&id).cloned()).unwrap();
+    wait_until(cx, "the prewarmed chat to open", |cx| chat.read(cx).link() == Link::Open);
+    (window, app, chat)
+}
+
+pub fn start_app(cx: &mut TestAppContext, script: &Path) -> (WindowHandle<Root>, Entity<AppView>, Entity<ChatView>) {
+    start_app_in(cx, script, temp_project("turn"))
+}
+
+pub fn type_message(cx: &mut TestAppContext, window: WindowHandle<Root>, text: &str) {
+    draw(cx, window);
+    cx.update_window(window.into(), |_, window, cx| {
+        window.click("message", cx);
+        window.input(text, cx);
+    })
+    .unwrap();
+}
+
+pub fn press(cx: &mut TestAppContext, window: WindowHandle<Root>, key: &str) {
+    cx.update_window(window.into(), |_, window, cx| window.press(key, cx)).unwrap();
 }

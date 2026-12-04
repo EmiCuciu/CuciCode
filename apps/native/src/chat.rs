@@ -1,13 +1,17 @@
 //! The chat screen: header with model, permission mode, context and cost, the virtualized transcript, and the composer.
 //! One [`ChatView`] belongs to one chat id and keeps that chat's [`Transcript`]; the app routes engine events to it.
+//! The composer holds attachments and a queue of messages typed while Claude works, and completes `/` and `@`.
 
 use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use cucicode_agent::events::TimelineEvent;
+use cucicode_core::project_files;
+use gpui_kit::assets::IconName as AssetIcon;
 use gpui_kit::base::TestSupportExt;
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
+use gpui_kit::component::input::{Enter, Escape, IndentInline, InputEvent, MoveDown, MoveUp, Position, Textarea, TextareaState};
 use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::progress::Progress;
@@ -15,15 +19,18 @@ use gpui_kit::component::select::{Select, SelectEvent, SelectItem, SelectState};
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{h_flex, v_flex, ActiveTheme, Icon, IconName, IndexPath, Sizable, StyledExt, WindowExt};
-use gpui_kit::{div, prelude::*, px, AnyElement, Context, Entity, IntoElement, Render, SharedString, Window};
+use gpui_kit::{div, prelude::*, px, AnyElement, ClipboardEntry, ClipboardItem, Context, Entity, ExternalPaths, IntoElement, PathPromptOptions, Render, SharedString, Window};
 use serde_json::{json, Value};
 
+use crate::attachments::{send_params, PendingAttachment, MAX_ATTACHMENTS};
+use crate::autocomplete::{caret_position, command_items, file_items, insert_mention, mention_query, merge_entries, slash_query, step, CommandEntry, MentionQuery, MenuItem};
 use crate::bridge::Bridge;
-use crate::format::{format_cost, format_share};
-use crate::info::{parse_context, parse_history, parse_models, pick_model, ModelChoice};
+use crate::format::{format_cost, format_share, shorten};
+use crate::info::{parse_commands, parse_context, parse_history, parse_models, pick_model, ModelChoice};
 use crate::question::{self, Question};
+use crate::queue::{MessageQueue, QueuedMessage};
 use crate::rows::render_row;
-use crate::timeline::{RunState, Transcript};
+use crate::timeline::{Row, RunState, Transcript};
 use crate::transcript::outgoing;
 
 const MESSAGE_PLACEHOLDER: &str = "Message Claude";
@@ -36,11 +43,19 @@ const MENU_WIDTH: f32 = 240.0;
 const METER_WIDTH: f32 = 64.0;
 const METER_HEIGHT: f32 = 4.0;
 const CONTENT_WIDTH: f32 = 860.0;
+const COMPLETION_MAX_HEIGHT: f32 = 288.0;
+const QUEUE_MAX_HEIGHT: f32 = 140.0;
 const FULL_PERCENT: f64 = 100.0;
+const TAB_TITLE_CHARS: usize = 28;
+const NEW_CHAT_TITLE: &str = "New chat";
 const DEFAULT_PERMISSION_MODE: &str = "default";
 const WORKING_LABEL: &str = "Working…";
 const STARTING_LABEL: &str = "Starting Claude Code…";
 const WAITING_LABEL: &str = "Waiting for you";
+const LISTING_FILES_LABEL: &str = "Listing the project files…";
+const NO_FILE_LABEL: &str = "No file matches.";
+const QUEUE_FULL_MESSAGE: &str = "Too many messages are waiting; remove one first";
+const ATTACHMENT_LIMIT_MESSAGE: &str = "A message takes at most 10 files";
 
 /// The permission modes the picker offers, as the engine names them and as the person reads them.
 pub const PERMISSION_MODES: [(&str, &str); 4] = [("default", "Ask before acting"), ("acceptEdits", "Accept edits"), ("plan", "Plan only"), ("bypassPermissions", "Bypass permissions")];
@@ -73,11 +88,28 @@ pub enum Link {
     Failed,
 }
 
+/// What a completion menu completes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MenuKind {
+    Commands,
+    Files,
+}
+
+/// The completion menu over the composer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompletionMenu {
+    pub kind: MenuKind,
+    pub items: Vec<MenuItem>,
+    pub active: usize,
+    mention: Option<MentionQuery>,
+}
+
 /// The chat screen of one project.
 pub struct ChatView {
     chat_id: String,
     cwd: String,
     name: SharedString,
+    title: Option<String>,
     bridge: Rc<Bridge>,
     pub(crate) transcript: Transcript,
     scroller: Entity<MessageScrollerState>,
@@ -89,7 +121,14 @@ pub struct ChatView {
     permission_mode: String,
     link: Link,
     open_generation: u64,
-    pending: Vec<String>,
+    queue: MessageQueue,
+    in_flight: bool,
+    draft_attachments: Vec<PendingAttachment>,
+    pasted_images: usize,
+    reported_commands: Vec<CommandEntry>,
+    project_files: Option<Vec<String>>,
+    files_loading: bool,
+    menu: Option<CompletionMenu>,
     had_draft: bool,
     pub(crate) expanded: HashSet<usize>,
     pub(crate) chosen: HashMap<String, Vec<Vec<String>>>,
@@ -104,10 +143,10 @@ impl ChatView {
     pub fn new(chat_id: String, cwd: String, name: String, bridge: Rc<Bridge>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let scroller = cx.new(|cx| MessageScrollerState::new(0, cx));
         let input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(MIN_COMPOSER_ROWS, MAX_COMPOSER_ROWS).submit_on_enter(true).placeholder(MESSAGE_PLACEHOLDER));
-        cx.subscribe_in(&input, window, |view: &mut Self, _, event: &InputEvent, window, cx| {
-            if let InputEvent::PressEnter { shift: false, .. } = event {
-                view.send(window, cx);
-            }
+        cx.subscribe_in(&input, window, |view: &mut Self, _, event: &InputEvent, window, cx| match event {
+            InputEvent::PressEnter { shift: false, .. } => view.send(window, cx),
+            InputEvent::Change => view.refresh_menu(window, cx),
+            _ => {}
         })
         .detach();
         let model_select = cx.new(|cx| SelectState::new(Vec::<Choice>::new(), None, window, cx));
@@ -128,6 +167,7 @@ impl ChatView {
             chat_id,
             cwd,
             name: name.into(),
+            title: None,
             bridge,
             transcript: Transcript::default(),
             scroller,
@@ -139,7 +179,14 @@ impl ChatView {
             permission_mode: DEFAULT_PERMISSION_MODE.to_owned(),
             link: Link::Closed,
             open_generation: 0,
-            pending: Vec::new(),
+            queue: MessageQueue::default(),
+            in_flight: false,
+            draft_attachments: Vec::new(),
+            pasted_images: 0,
+            reported_commands: Vec::new(),
+            project_files: None,
+            files_loading: false,
+            menu: None,
             had_draft: false,
             expanded: HashSet::new(),
             chosen: HashMap::new(),
@@ -171,6 +218,11 @@ impl ChatView {
         &self.chat_id
     }
 
+    /// The project folder this chat works in.
+    pub fn cwd(&self) -> &str {
+        &self.cwd
+    }
+
     /// Whether the engine has the chat open.
     pub fn link(&self) -> Link {
         self.link
@@ -184,6 +236,49 @@ impl ChatView {
     /// The permission mode in force.
     pub fn permission_mode(&self) -> &str {
         &self.permission_mode
+    }
+
+    /// The messages waiting for the turn to end.
+    pub fn queue(&self) -> &MessageQueue {
+        &self.queue
+    }
+
+    /// The files attached to the message being written.
+    pub fn draft_attachments(&self) -> &[PendingAttachment] {
+        &self.draft_attachments
+    }
+
+    /// The completion menu, when one is open.
+    pub fn menu(&self) -> Option<&CompletionMenu> {
+        self.menu.as_ref()
+    }
+
+    /// The project's files for the `@` menu, once they are listed.
+    pub fn project_files(&self) -> Option<&[String]> {
+        self.project_files.as_deref()
+    }
+
+    /// Whether a message has gone out and its turn has not ended, or Claude is working or waiting.
+    pub fn is_busy(&self) -> bool {
+        self.transcript.run_state != RunState::Idle || self.in_flight
+    }
+
+    /// What the chat's tab says: the stored session's title, else the first message, else "New chat".
+    pub fn tab_title(&self) -> String {
+        if let Some(title) = &self.title {
+            return title.clone();
+        }
+        let first = self.transcript.rows.iter().find_map(|row| match row {
+            Row::User { text, .. } => Some(shorten(text, TAB_TITLE_CHARS)),
+            _ => None,
+        });
+        first.filter(|title| !title.is_empty()).unwrap_or_else(|| NEW_CHAT_TITLE.to_owned())
+    }
+
+    /// Names the chat's tab, for example after the stored session's title.
+    pub fn set_title(&mut self, title: Option<String>, cx: &mut Context<Self>) {
+        self.title = title;
+        cx.notify();
     }
 
     fn visible_rows(&self) -> usize {
@@ -261,15 +356,33 @@ impl ChatView {
 
     /// Drops the conversation and starts a fresh session.
     pub fn new_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.pending.clear();
+        self.forget_unsent();
+        self.title = None;
         self.reset_transcript(Transcript::default(), cx);
         self.open(None, window, cx);
     }
 
+    /// Closes the chat in the engine; the screen is not used afterwards.
+    pub fn close(&self, cx: &mut Context<Self>) {
+        let request = self.bridge.request("chat.close", json!({ "chatId": self.chat_id }));
+        let chat_id = self.chat_id.clone();
+        cx.background_spawn(async move {
+            if let Err(error) = request.await {
+                log::warn!("chat.close failed for chat {chat_id}: {error}");
+            }
+        })
+        .detach();
+    }
+
+    fn forget_unsent(&mut self) {
+        self.queue.clear();
+        self.in_flight = false;
+        self.open_generation += 1;
+    }
+
     /// Shows a stored session and continues it.
     pub fn resume(&mut self, session_id: String, window: &mut Window, cx: &mut Context<Self>) {
-        self.pending.clear();
-        self.open_generation += 1;
+        self.forget_unsent();
         let generation = self.open_generation;
         self.link = Link::Opening;
         cx.notify();
@@ -317,9 +430,7 @@ impl ChatView {
                 Ok(_) => {
                     log::debug!("chat {} is open", view.chat_id);
                     view.link = Link::Open;
-                    for text in std::mem::take(&mut view.pending) {
-                        view.transmit(text, window, cx);
-                    }
+                    view.pump(window, cx);
                     view.refresh_info(window, cx);
                 }
                 Err(error) => {
@@ -331,29 +442,59 @@ impl ChatView {
         });
     }
 
-    fn transmit(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
-        self.call_reporting("chat.send", json!({ "chatId": self.chat_id, "text": text }), window, cx);
+    fn transmit(&mut self, message: QueuedMessage, window: &mut Window, cx: &mut Context<Self>) {
+        self.in_flight = true;
+        let params = send_params(&self.chat_id, &message.text, &message.attachments);
+        self.call("chat.send", params, window, cx, |view, answer, window, cx| {
+            if let Err(error) = answer {
+                view.in_flight = false;
+                view.fail("chat.send", error, window, cx);
+                view.pump(window, cx);
+            }
+        });
     }
 
-    /// Sends what is typed when Claude is idle; whitespace alone is not sent.
-    pub fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.transcript.run_state != RunState::Idle {
+    fn pump(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.queue.is_empty() || self.is_busy() {
             return;
         }
+        match self.link {
+            Link::Open => {
+                if let Some(message) = self.queue.pop_front() {
+                    self.transmit(message, window, cx);
+                }
+            }
+            Link::Opening => {}
+            Link::Closed | Link::Failed => self.open(None, window, cx),
+        }
+        cx.notify();
+    }
+
+    /// Sends what is written: at once when Claude is idle, otherwise into the queue that goes out as turns end.
+    /// Whitespace alone is not sent; attachments alone are.
+    pub fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let typed = self.input.read(cx).value();
-        let Some(text) = outgoing(&typed) else {
+        let text = outgoing(&typed).unwrap_or_default();
+        if text.is_empty() && self.draft_attachments.is_empty() {
             return;
-        };
+        }
+        let message = QueuedMessage { text, attachments: std::mem::take(&mut self.draft_attachments) };
+        if !self.queue.push(message.clone()) {
+            self.draft_attachments = message.attachments;
+            window.push_notification(Notification::error(QUEUE_FULL_MESSAGE), cx);
+            return;
+        }
+        self.menu = None;
         self.input.update(cx, |input, cx| input.set_value("", window, cx));
         self.scroller.update(cx, |scroller, cx| scroller.scroll_to_end(cx));
-        match self.link {
-            Link::Open => self.transmit(text, window, cx),
-            Link::Opening => self.pending.push(text),
-            Link::Closed | Link::Failed => {
-                self.pending.push(text);
-                self.open(None, window, cx);
-            }
-        }
+        self.pump(window, cx);
+        cx.notify();
+    }
+
+    /// Takes a waiting message out of the queue.
+    pub fn unqueue(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.queue.remove(index);
+        cx.notify();
     }
 
     /// Interrupts the turn that is running.
@@ -394,6 +535,7 @@ impl ChatView {
         if let Some((used, max)) = parse_context(info) {
             self.transcript.set_context(used, max);
         }
+        self.reported_commands = parse_commands(info);
         let models = parse_models(info);
         if !models.is_empty() && models != self.models {
             let choices: Vec<Choice> = models.iter().map(|model| Choice { value: model.value.clone(), title: model.name.clone().into() }).collect();
@@ -409,13 +551,17 @@ impl ChatView {
         cx.notify();
     }
 
-    /// Folds an engine event into the transcript and keeps the scroller in step.
+    /// Folds an engine event into the transcript and keeps the scroller in step; when a turn ends, the next queued message goes out.
     pub fn apply_event(&mut self, event: TimelineEvent, window: &mut Window, cx: &mut Context<Self>) {
         let turn_ended = matches!(event, TimelineEvent::Result { .. });
         self.transcript.apply(event);
+        if turn_ended {
+            self.in_flight = false;
+        }
         self.sync_scroller(cx);
         if turn_ended {
             self.refresh_info(window, cx);
+            self.pump(window, cx);
         }
         cx.notify();
     }
@@ -464,6 +610,176 @@ impl ChatView {
         self.respond(request_id, true, false, Some(answers), window, cx);
     }
 
+    /// Adds a file to the message being written; `false` when the message already carries the most it can.
+    pub fn attach(&mut self, attachment: PendingAttachment, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.draft_attachments.len() >= MAX_ATTACHMENTS {
+            window.push_notification(Notification::error(ATTACHMENT_LIMIT_MESSAGE), cx);
+            return false;
+        }
+        self.draft_attachments.push(attachment);
+        cx.notify();
+        true
+    }
+
+    /// Takes a file off the message being written.
+    pub fn detach(&mut self, index: usize, cx: &mut Context<Self>) {
+        if index < self.draft_attachments.len() {
+            self.draft_attachments.remove(index);
+            cx.notify();
+        }
+    }
+
+    /// Reads files off the UI thread and attaches them; files that cannot be attached are reported one by one.
+    pub fn attach_paths(&mut self, paths: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+        cx.spawn_in(window, async move |this, cx| {
+            let loaded = cx.background_spawn(async move { paths.iter().map(|path| PendingAttachment::from_path(path)).collect::<Vec<_>>() }).await;
+            this.update_in(cx, |view, window, cx| {
+                for outcome in loaded {
+                    match outcome {
+                        Ok(attachment) => {
+                            view.attach(attachment, window, cx);
+                        }
+                        Err(error) => view.fail("Attaching a file", error, window, cx),
+                    }
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Asks for files with the system dialog and attaches them.
+    pub fn pick_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let picked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: true, prompt: None });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = picked.await else {
+                return;
+            };
+            this.update_in(cx, |view, window, cx| view.attach_paths(paths, window, cx)).ok();
+        })
+        .detach();
+    }
+
+    /// Handles a paste: pictures and copied files become attachments; returns whether the paste was taken, so text pastes as usual.
+    pub fn paste(&mut self, item: &ClipboardItem, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let has_text = item.entries().iter().any(|entry| matches!(entry, ClipboardEntry::String(text) if !text.text().is_empty()));
+        if has_text {
+            return false;
+        }
+        let mut taken = false;
+        for entry in item.entries() {
+            match entry {
+                ClipboardEntry::Image(image) => {
+                    taken = true;
+                    self.pasted_images += 1;
+                    match PendingAttachment::pasted_image(self.pasted_images, image.format().mime_type(), image.bytes()) {
+                        Ok(attachment) => {
+                            self.attach(attachment, window, cx);
+                        }
+                        Err(error) => self.fail("Pasting an image", error, window, cx),
+                    }
+                }
+                ClipboardEntry::ExternalPaths(paths) => {
+                    taken = true;
+                    self.attach_paths(paths.paths().to_vec(), window, cx);
+                }
+                ClipboardEntry::String(_) => {}
+            }
+        }
+        taken
+    }
+
+    fn ensure_project_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.project_files.is_some() || self.files_loading {
+            return;
+        }
+        self.files_loading = true;
+        let root = Path::new(&self.cwd).to_path_buf();
+        cx.spawn_in(window, async move |this, cx| {
+            let files = cx.background_spawn(async move { project_files::list(&root, project_files::MAX_PROJECT_FILES) }).await;
+            this.update_in(cx, |view, window, cx| {
+                view.files_loading = false;
+                view.project_files = Some(files);
+                view.refresh_menu(window, cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn caret(&self, cx: &gpui_kit::App, text: &str) -> usize {
+        self.input.read(cx).cursor().min(text.len())
+    }
+
+    /// Opens, updates or closes the completion menu for what is typed before the caret.
+    pub fn refresh_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let text = self.input.read(cx).value();
+        let caret = self.caret(cx, &text);
+        let previous = self.menu.as_ref().map(|menu| menu.active);
+        let menu = if let Some(query) = slash_query(&text) {
+            let entries = merge_entries(&self.reported_commands, &self.transcript.slash_commands, &self.transcript.skills, &self.transcript.agents);
+            let items = command_items(&entries, query);
+            (!items.is_empty()).then_some(CompletionMenu { kind: MenuKind::Commands, items, active: 0, mention: None })
+        } else if let Some(mention) = mention_query(&text, caret) {
+            self.ensure_project_files(window, cx);
+            let items = self.project_files.as_deref().map(|files| file_items(files, &mention.query)).unwrap_or_default();
+            Some(CompletionMenu { kind: MenuKind::Files, items, active: 0, mention: Some(mention) })
+        } else {
+            None
+        };
+        self.menu = menu.map(|mut menu| {
+            menu.active = previous.unwrap_or(0).min(menu.items.len().saturating_sub(1));
+            menu
+        });
+        cx.notify();
+    }
+
+    /// Moves the highlight of the completion menu by `delta` rows.
+    pub fn move_menu(&mut self, delta: isize, cx: &mut Context<Self>) {
+        if let Some(menu) = &mut self.menu {
+            menu.active = step(menu.active, menu.items.len(), delta);
+            cx.notify();
+        }
+    }
+
+    /// Closes the completion menu.
+    pub fn close_menu(&mut self, cx: &mut Context<Self>) {
+        if self.menu.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// Completes the row `index` of the menu into the message box.
+    pub fn choose_item(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(menu) = self.menu.take() else {
+            return;
+        };
+        let Some(item) = menu.items.get(index) else {
+            return;
+        };
+        let text = self.input.read(cx).value().to_string();
+        let caret = self.caret(cx, &text);
+        let (completed, caret) = match (&menu.kind, &menu.mention) {
+            (MenuKind::Files, Some(mention)) => insert_mention(&text, mention, caret, &item.value),
+            _ => (item.value.clone(), item.value.len()),
+        };
+        let (line, column) = caret_position(&completed, caret);
+        self.input.update(cx, |input, cx| {
+            input.set_value(completed, window, cx);
+            input.set_cursor_position(Position::new(line, column), window, cx);
+        });
+        cx.notify();
+    }
+
+    /// Completes the highlighted row.
+    pub fn choose_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(active) = self.menu.as_ref().filter(|menu| !menu.items.is_empty()).map(|menu| menu.active) {
+            self.choose_item(active, window, cx);
+        } else {
+            self.close_menu(cx);
+        }
+    }
+
     fn run_indicator(&self, cx: &gpui_kit::App) -> AnyElement {
         let muted = cx.theme().muted_foreground;
         let working = |label: SharedString| h_flex().gap_2().items_center().text_sm().text_color(muted).child(Spinner::new().small()).child(label).into_any_element();
@@ -505,28 +821,140 @@ impl ChatView {
             .child(Select::new(&self.mode_select).id("permission-mode").small().w(px(MODE_SELECT_WIDTH)).menu_width(px(MENU_WIDTH)))
     }
 
-    fn composer(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let running = self.transcript.run_state != RunState::Idle;
-        let action = if running {
-            Button::new("stop").danger().icon(Icon::new(IconName::Square)).label("Stop").on_click(cx.listener(|view, _, window, cx| view.stop(window, cx)))
-        } else {
-            Button::new("send").primary().icon(Icon::new(IconName::ArrowUp)).label("Send").on_click(cx.listener(|view, _, window, cx| view.send(window, cx)))
-        };
-        h_flex().gap_2().p_3().items_end().justify_center().child(
+    fn completion_menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let menu = self.menu.as_ref()?;
+        let theme = cx.theme();
+        let (border, background, active_background, muted, accent) = (theme.border, theme.popover, theme.list_active, theme.muted_foreground, theme.primary);
+        let rows = menu.items.iter().enumerate().map(|(index, item)| {
             h_flex()
+                .id(("completion", index))
+                .test_support()
+                .gap_2()
+                .items_baseline()
+                .px_2()
+                .py_1()
+                .cursor_pointer()
+                .when(index == menu.active, move |row| row.bg(active_background))
+                .on_click(cx.listener(move |view, _, window, cx| view.choose_item(index, window, cx)))
+                .child(div().font_family(cx.theme().mono_font_family.clone()).text_sm().text_color(accent).child(item.label.clone()))
+                .child(div().flex_1().min_w_0().truncate().text_xs().text_color(muted).child(item.detail.clone()))
+                .when(!item.tag.is_empty(), |row| row.child(div().text_xs().text_color(muted).child(item.tag.clone())))
+        });
+        let empty = menu.items.is_empty().then(|| div().px_2().py_1().text_sm().text_color(muted).child(if self.files_loading { LISTING_FILES_LABEL } else { NO_FILE_LABEL }));
+        Some(
+            v_flex()
+                .id("completions")
+                .max_h(px(COMPLETION_MAX_HEIGHT))
+                .overflow_y_scroll()
+                .rounded_md()
+                .border_1()
+                .border_color(border)
+                .bg(background)
+                .children(empty)
+                .children(rows)
+                .into_any_element(),
+        )
+    }
+
+    fn queue_list(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.queue.is_empty() {
+            return None;
+        }
+        let theme = cx.theme();
+        let (border, muted, secondary) = (theme.border, theme.muted_foreground, theme.secondary);
+        let rows = self.queue.iter().enumerate().map(|(index, message)| {
+            h_flex()
+                .id(("queued", index))
+                .test_support()
+                .gap_2()
+                .items_center()
+                .px_2()
+                .py_1()
+                .text_sm()
+                .child(div().text_xs().text_color(muted).child(format!("{}.", index + 1)))
+                .child(div().flex_1().min_w_0().truncate().child(message.preview()))
+                .when(!message.attachments.is_empty(), |row| row.child(div().text_xs().text_color(muted).child(crate::format::pluralize(message.attachments.len(), "file"))))
+                .child(Button::new(("unqueue", index)).ghost().xsmall().icon(Icon::new(IconName::Close)).on_click(cx.listener(move |view, _, _, cx| view.unqueue(index, cx))))
+        });
+        let header = div().px_2().pt_1().text_xs().font_semibold().text_color(muted).child(format!("Queued · sent in order when the turn ends ({})", self.queue.len()));
+        Some(v_flex().id("queue").max_h(px(QUEUE_MAX_HEIGHT)).overflow_y_scroll().rounded_md().border_1().border_color(border).bg(secondary).child(header).children(rows).into_any_element())
+    }
+
+    fn attachment_chips(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.draft_attachments.is_empty() {
+            return None;
+        }
+        let theme = cx.theme();
+        let (border, muted) = (theme.border, theme.muted_foreground);
+        let chips = self.draft_attachments.iter().enumerate().map(|(index, attachment)| {
+            let icon = if attachment.is_image() { AssetIcon::Image } else { AssetIcon::File };
+            h_flex()
+                .id(("attachment", index))
+                .test_support()
+                .gap_1()
+                .items_center()
+                .pl_2()
+                .rounded_md()
+                .border_1()
+                .border_color(border)
+                .text_xs()
+                .child(Icon::new(icon).xsmall().text_color(muted))
+                .child(attachment.label())
+                .child(Button::new(("detach", index)).ghost().xsmall().icon(Icon::new(IconName::Close)).on_click(cx.listener(move |view, _, _, cx| view.detach(index, cx))))
+        });
+        Some(h_flex().id("attachments").flex_wrap().gap_2().children(chips).into_any_element())
+    }
+
+    fn composer(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let busy = self.is_busy();
+        let running = self.transcript.run_state != RunState::Idle;
+        let send_label = if busy { "Queue" } else { "Send" };
+        let chat = cx.entity();
+        let menu_open = self.menu.is_some();
+        let message = div()
+            .id("message")
+            .test_support()
+            .flex_1()
+            .on_click(cx.listener(|view, _, window, cx| view.input.update(cx, |input, cx| input.focus(window, cx))))
+            .when(menu_open, |field| {
+                field
+                    .capture_action(cx.listener(|view, _: &MoveUp, _, cx| {
+                        view.move_menu(-1, cx);
+                        cx.stop_propagation();
+                    }))
+                    .capture_action(cx.listener(|view, _: &MoveDown, _, cx| {
+                        view.move_menu(1, cx);
+                        cx.stop_propagation();
+                    }))
+                    .capture_action(cx.listener(|view, _: &Enter, window, cx| {
+                        view.choose_active(window, cx);
+                        cx.stop_propagation();
+                    }))
+                    .capture_action(cx.listener(|view, _: &IndentInline, window, cx| {
+                        view.choose_active(window, cx);
+                        cx.stop_propagation();
+                    }))
+                    .capture_action(cx.listener(|view, _: &Escape, _, cx| {
+                        view.close_menu(cx);
+                        cx.stop_propagation();
+                    }))
+            })
+            .child(Textarea::new(&self.input).aria_label(MESSAGE_PLACEHOLDER).on_paste(move |item, window, cx| chat.update(cx, |view, cx| view.paste(item, window, cx))));
+        let buttons = h_flex()
+            .gap_2()
+            .items_end()
+            .child(Button::new("attach").ghost().icon(Icon::new(AssetIcon::Paperclip)).on_click(cx.listener(|view, _, window, cx| view.pick_files(window, cx))))
+            .when(running, |row| row.child(Button::new("stop").danger().icon(Icon::new(IconName::Square)).label("Stop").on_click(cx.listener(|view, _, window, cx| view.stop(window, cx)))))
+            .child(Button::new("send").primary().icon(Icon::new(IconName::ArrowUp)).label(send_label).on_click(cx.listener(|view, _, window, cx| view.send(window, cx))));
+        h_flex().p_3().justify_center().child(
+            v_flex()
                 .w_full()
                 .max_w(px(CONTENT_WIDTH))
                 .gap_2()
-                .items_end()
-                .child(
-                    div()
-                        .id("message")
-                        .test_support()
-                        .flex_1()
-                        .on_click(cx.listener(|view, _, window, cx| view.input.update(cx, |input, cx| input.focus(window, cx))))
-                        .child(Textarea::new(&self.input).aria_label(MESSAGE_PLACEHOLDER)),
-                )
-                .child(action),
+                .children(self.queue_list(cx))
+                .children(self.completion_menu(cx))
+                .children(self.attachment_chips(cx))
+                .child(h_flex().gap_2().items_end().child(message).child(buttons)),
         )
     }
 
@@ -543,8 +971,17 @@ impl ChatView {
 impl Render for ChatView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
-        let (background, foreground) = (theme.background, theme.foreground);
+        let (background, foreground, drop_background) = (theme.background, theme.foreground, theme.drop_target);
         let transcript = self.transcript_view(cx);
-        v_flex().size_full().bg(background).text_color(foreground).child(self.header(cx)).child(transcript).child(self.composer(cx))
+        v_flex()
+            .id("chat")
+            .size_full()
+            .bg(background)
+            .text_color(foreground)
+            .drag_over::<ExternalPaths>(move |style, _, _, _| style.bg(drop_background))
+            .on_drop(cx.listener(|view, paths: &ExternalPaths, window, cx| view.attach_paths(paths.paths().to_vec(), window, cx)))
+            .child(self.header(cx))
+            .child(transcript)
+            .child(self.composer(cx))
     }
 }
