@@ -28,6 +28,10 @@ winreg = "=0.56.0"
 uuid = { version = "=1.29.2", features = ["v4"] }
 base64 = "=0.23.1"
 time = { version = "=0.3.55", features = ["parsing"] }
+async-trait = "=0.1.92"
+futures-util = { version = "=0.3.34", default-features = false, features = ["alloc"] }
+regex = "=1.13.1"
+sha2 = "=0.10.9"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

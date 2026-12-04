@@ -10,6 +10,8 @@ pub mod permissions;
 pub mod protocol;
 pub mod session;
 pub mod sessions;
+pub mod stage;
+pub mod stop;
 
 pub use protocol::{Incoming, SessionOptions};
 pub use session::{AgentSession, Launcher};
