@@ -106,6 +106,20 @@ function NumberField({ value, min, max, onCommit }: { value: number; min: number
   );
 }
 
+function SessionsCard() {
+  const prewarm = useAppSettings((state) => state.settings.chat.prewarm);
+  const raw = useAppSettings((state) => state.raw);
+  const saveSection = useAppSettings((state) => state.saveSection);
+
+  return (
+    <Card title="Sessions" note="Claude Code needs several seconds to start, most of it loading plugins and MCP servers. Starting it when a project opens means the first message is answered in about two seconds instead of eight. It costs one idle Claude Code process for the open project.">
+      <Row label="Start the session when a project opens">
+        <input type="checkbox" checked={prewarm} onChange={(event) => void saveSection('chat', { ...asRecord(raw.chat), prewarm: event.target.checked })} />
+      </Row>
+    </Card>
+  );
+}
+
 function TimestampsCard() {
   const settings = useAppSettings((state) => state.settings.chat.timestamps);
   const raw = useAppSettings((state) => state.raw);
@@ -188,7 +202,14 @@ export function AppSettingsView() {
           </button>
         </div>
       )}
-      {loaded ? <TimestampsCard /> : <div role="status" className="text-muted">Loading settings...</div>}
+      {loaded ? (
+        <>
+          <SessionsCard />
+          <TimestampsCard />
+        </>
+      ) : (
+        <div role="status" className="text-muted">Loading settings...</div>
+      )}
     </div>
   );
 }

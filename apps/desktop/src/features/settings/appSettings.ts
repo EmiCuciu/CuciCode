@@ -7,6 +7,7 @@ import { ENGLISH_LOCALE, type MessageTimeFormat, type MessageTimeHourCycle } fro
 export type AppSettings = {
   chat: {
     timestamps: MessageTimeFormat;
+    prewarm: boolean;
   };
 };
 
@@ -29,6 +30,7 @@ export function defaultAppSettings(): AppSettings {
         dateTimeSeparator: ', ',
         locale: 'en-GB',
       },
+      prewarm: true,
     },
   };
 }
@@ -106,6 +108,7 @@ export function resolveAppSettings(raw: unknown): AppSettings {
   return {
     chat: {
       timestamps: resolveTimestamps(chat.timestamps, defaults.chat.timestamps),
+      prewarm: resolveBoolean(chat.prewarm, defaults.chat.prewarm),
     },
   };
 }
