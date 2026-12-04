@@ -2,8 +2,9 @@ import { useMemo, useState } from 'react';
 import type { RunView, RunWaiting, StageStatus } from '@cucicode/protocol';
 import { Markdown } from '../chat/Markdown.tsx';
 import { CommentCards, PostedComments } from './CommentCards.tsx';
-import { isActive, runsOfChat, shownStages, stageMeta } from './orchestrationLogic.ts';
+import { activitySummary, isActive, runLabel, runsOfChat, shownStages, stageActivity, stageMeta, stepCount } from './orchestrationLogic.ts';
 import { useOrchestration } from './orchestrationStore.ts';
+import { ReportDialog } from './ReportDialog.tsx';
 
 const STATUS_MARK: Record<StageStatus, { mark: string; tone: string }> = {
   pending: { mark: '○', tone: 'text-muted' },
@@ -18,7 +19,9 @@ const button = 'rounded px-3 py-1';
 
 function Waiting({ projectId, run, waiting }: { projectId: string; run: RunView; waiting: RunWaiting }) {
   const answer = useOrchestration((state) => state.answer);
+  const exportReport = useOrchestration((state) => state.exportReport);
   const [sent, setSent] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const [values, setValues] = useState<Record<string, string>>(() => (waiting.kind === 'ask' ? Object.fromEntries(waiting.fields.map((field) => [field.name, field.value])) : {}));
   const send = (value: Parameters<typeof answer>[2]): void => {
     if (sent) {
@@ -31,8 +34,19 @@ function Waiting({ projectId, run, waiting }: { projectId: string; run: RunView;
     <fieldset disabled={sent} className="mt-2 rounded border border-warn/50 bg-raised p-2 disabled:opacity-60">
       {waiting.kind === 'gate' && (
         <>
-          <div className="mb-1 text-warn">Approve {waiting.stageId} before the run goes on?</div>
+          <div className="mb-1 flex items-center gap-2">
+            <span className="flex-1 text-warn">Approve {waiting.stageId} before the run goes on?</span>
+            {waiting.report && (
+              <>
+                <button type="button" className="rounded px-2 py-0.5 text-[12px] text-muted hover:bg-bg hover:text-fg" title={`Show the whole ${waiting.stageId} in a large view`} onClick={() => setExpanded(true)}>Expand</button>
+                <button type="button" className="rounded px-2 py-0.5 text-[12px] text-muted hover:bg-bg hover:text-fg" title={`Save the whole ${waiting.stageId} as a Markdown file`} onClick={() => void exportReport(run, waiting.stageId, waiting.report)}>Export (.md)</button>
+              </>
+            )}
+          </div>
           {waiting.report && <div className="max-h-80 overflow-y-auto rounded border border-line bg-bg p-2"><Markdown text={waiting.report} /></div>}
+          {expanded && waiting.report && (
+            <ReportDialog title={`${runLabel(run)}: ${waiting.stageId}`} report={waiting.report} onExport={() => void exportReport(run, waiting.stageId, waiting.report)} onClose={() => setExpanded(false)} />
+          )}
           <div className="mt-2 flex gap-2">
             <button type="button" className={`${button} bg-ok/20 text-ok hover:bg-ok/30`} onClick={() => send({ kind: 'gate', approve: true })}>Approve</button>
             <button type="button" className={`${button} bg-bad/20 text-bad hover:bg-bad/30`} onClick={() => send({ kind: 'gate', approve: false })}>Stop the run</button>
@@ -107,8 +121,16 @@ function Stage({ stage }: { stage: RunView['stages'][number] }) {
         )}
         {stage.note && <span className="truncate text-[11px] text-muted">{stage.note.split('\n')[0]}</span>}
         {stageMeta(stage) && <span className="shrink-0 font-mono text-[11px] text-muted" title="Time it ran, its agents' turns and their cost at API prices">{stageMeta(stage)}</span>}
+        {stepCount(stage.steps) && <span className="shrink-0 font-mono text-[11px] text-accent" title="Tool calls its agents have made so far">{stepCount(stage.steps)}</span>}
         {stage.report && <span className="ml-auto font-mono text-[11px] text-muted">{open ? 'hide report' : 'report'}</span>}
       </button>
+      {stageActivity(stage).length > 0 && (
+        <div className="ml-5 font-mono text-[11px] text-muted" title={activitySummary(stage)}>
+          {stageActivity(stage).map((line) => (
+            <div key={line} className="truncate">{line}</div>
+          ))}
+        </div>
+      )}
       {open && stage.report && <div className="mt-1 ml-5 max-h-80 overflow-y-auto rounded border border-line bg-bg p-2"><Markdown text={stage.report} /></div>}
     </li>
   );

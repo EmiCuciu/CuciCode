@@ -1,4 +1,4 @@
-mod audio;
+pub mod audio;
 
 use std::fs;
 use std::io::{Read, Write};
@@ -10,19 +10,24 @@ use std::thread::JoinHandle;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, Sample, SampleFormat};
 use serde::Serialize;
-use tauri::{AppHandle, Emitter};
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
 
-use crate::error::{AppError, AppResult};
 use audio::{to_mono_16k, WHISPER_SAMPLE_RATE};
+use cucicode_core::error::{AppError, AppResult};
 
-pub const DOWNLOAD_EVENT: &str = "voice://download";
-const MODEL_FILE: &str = "ggml-base.bin";
-const MODEL_URL: &str = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin";
+pub const MODEL_FILE: &str = "ggml-base.bin";
+pub const MODEL_URL: &str = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin";
+const PARTIAL_EXTENSION: &str = "bin.part";
+const DOWNLOAD_CHUNK_BYTES: usize = 256 * 1024;
+const PROGRESS_STEP_BYTES: u64 = 2 * 1024 * 1024;
+const DEFAULT_TRANSCRIBE_THREADS: usize = 4;
+const MAX_TRANSCRIBE_THREADS: usize = 8;
+const TRANSCRIBE_LANGUAGE: &str = "auto";
 const MODEL_MAX_BYTES: u64 = 1024 * 1024 * 1024;
 const MAX_RECORDING_SECONDS: usize = 300;
 const MIN_RECORDING_SAMPLES: usize = WHISPER_SAMPLE_RATE as usize / 3;
 
+/// Whether the speech model is on disk, whether the microphone is recording, and where the model lives.
 #[derive(Debug, Clone, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct VoiceStatus {
@@ -31,10 +36,11 @@ pub struct VoiceStatus {
     pub model_path: String,
 }
 
-#[derive(Debug, Clone, Serialize, specta::Type)]
-struct DownloadProgress {
-    received: u64,
-    total: Option<u64>,
+/// How much of the speech model has been downloaded; `total` is unknown when the server does not say.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+pub struct DownloadProgress {
+    pub received: u64,
+    pub total: Option<u64>,
 }
 
 struct Captured {
@@ -116,14 +122,17 @@ fn capture(stop: mpsc::Receiver<()>, started: mpsc::Sender<Result<(), String>>) 
 }
 
 impl Voice {
+    /// Creates a recorder whose model is stored in `model_dir`.
     pub fn new(model_dir: PathBuf) -> Self {
         Self { model_dir, recording: Mutex::new(None), context: Mutex::new(None) }
     }
 
-    fn model_path(&self) -> PathBuf {
+    /// Where the speech model is stored.
+    pub fn model_path(&self) -> PathBuf {
         self.model_dir.join(MODEL_FILE)
     }
 
+    /// Reports the model and recorder state.
     pub fn status(&self) -> VoiceStatus {
         VoiceStatus {
             model_ready: self.model_path().is_file(),
@@ -132,18 +141,24 @@ impl Voice {
         }
     }
 
-    pub fn download_model(&self, app: &AppHandle) -> AppResult<()> {
+    /// Downloads the speech model from `MODEL_URL`, reporting progress to `on_progress`; does nothing when the model is already stored.
+    pub fn download_model(&self, on_progress: &dyn Fn(DownloadProgress)) -> AppResult<()> {
+        self.download_model_from(MODEL_URL, on_progress)
+    }
+
+    /// Downloads the speech model from `url` into the model folder.
+    pub fn download_model_from(&self, url: &str, on_progress: &dyn Fn(DownloadProgress)) -> AppResult<()> {
         let target = self.model_path();
         if target.is_file() {
             return Ok(());
         }
         fs::create_dir_all(&self.model_dir)?;
-        let partial = target.with_extension("bin.part");
-        let mut response = ureq::get(MODEL_URL).call().map_err(|error| voice_error(format!("model download failed: {error}")))?;
+        let partial = target.with_extension(PARTIAL_EXTENSION);
+        let mut response = ureq::get(url).call().map_err(|error| voice_error(format!("model download failed: {error}")))?;
         let total = response.body().content_length();
         let mut reader = response.body_mut().with_config().limit(MODEL_MAX_BYTES).reader();
         let mut file = fs::File::create(&partial)?;
-        let mut chunk = vec![0u8; 256 * 1024];
+        let mut chunk = vec![0u8; DOWNLOAD_CHUNK_BYTES];
         let mut received = 0u64;
         let mut reported = 0u64;
         loop {
@@ -153,9 +168,9 @@ impl Voice {
             }
             file.write_all(&chunk[..read])?;
             received += read as u64;
-            if received - reported >= 2 * 1024 * 1024 {
+            if received - reported >= PROGRESS_STEP_BYTES {
                 reported = received;
-                let _ = app.emit(DOWNLOAD_EVENT, DownloadProgress { received, total });
+                on_progress(DownloadProgress { received, total });
             }
         }
         file.flush()?;
@@ -165,10 +180,11 @@ impl Voice {
             return Err(voice_error("model download was incomplete; try again"));
         }
         fs::rename(&partial, &target)?;
-        let _ = app.emit(DOWNLOAD_EVENT, DownloadProgress { received, total });
+        on_progress(DownloadProgress { received, total });
         Ok(())
     }
 
+    /// Starts recording from the default microphone; does nothing when already recording.
     pub fn start(&self) -> AppResult<()> {
         if !self.model_path().is_file() {
             return Err(voice_error("the speech model is not downloaded yet"));
@@ -190,6 +206,7 @@ impl Voice {
         }
     }
 
+    /// Stops recording and returns the transcription; an empty string when the recording was too short.
     pub fn stop_and_transcribe(&self) -> AppResult<String> {
         let recording = self.recording.lock().map_err(|_| voice_error("recorder state is poisoned"))?.take();
         let Some(recording) = recording else {
@@ -219,9 +236,9 @@ impl Voice {
     fn transcribe(&self, audio: &[f32]) -> AppResult<String> {
         let context = self.context()?;
         let mut state = context.create_state().map_err(voice_error)?;
-        let threads = std::thread::available_parallelism().map_or(4, |count| count.get().min(8));
+        let threads = std::thread::available_parallelism().map_or(DEFAULT_TRANSCRIBE_THREADS, |count| count.get().min(MAX_TRANSCRIBE_THREADS));
         let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
-        params.set_language(Some("auto"));
+        params.set_language(Some(TRANSCRIBE_LANGUAGE));
         params.set_n_threads(threads as i32);
         params.set_no_context(true);
         params.set_suppress_blank(true);

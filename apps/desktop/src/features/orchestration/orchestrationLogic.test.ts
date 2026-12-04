@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { RunView } from '@cucicode/protocol';
 import {
+  activitySummary,
   componentIds,
+  reportFileName,
+  reportMarkdown,
+  stageActivity,
+  stepCount,
   fillPrompt,
   filterPick,
   initialValues,
@@ -173,6 +178,29 @@ describe('project state', () => {
     expect(projectOfChat(['p1', 'p2'], 'p2')).toBe('p2');
     expect(projectOfChat(['p1', 'p2'], 'p1::S-3')).toBe('p1');
     expect(projectOfChat(['p1'], 'other')).toBeNull();
+  });
+
+  describe('stage reports and activity', () => {
+    it('names an exported report after the ticket, else the pipeline, and the stage', () => {
+      expect(reportFileName({ pipeline: 'ship-ticket', inputs: { ticket: ' NEX-142 ' } }, 'plan')).toBe('NEX-142-plan.md');
+      expect(reportFileName({ pipeline: 'onboarding', inputs: { ticket: '' } }, 'plan')).toBe('onboarding-plan.md');
+      expect(reportFileName({ pipeline: 'ship', inputs: { ticket: 'a/b:c' } }, 'de sign')).toBe('a-b-c-de-sign.md');
+      expect(reportFileName({ pipeline: '', inputs: {} }, '')).toBe('report.md');
+    });
+
+    it('exports a report under a heading naming the run and the stage', () => {
+      expect(reportMarkdown({ chatTitle: 'NEX-142 · Ship a ticket', title: 'Ship a ticket' }, 'plan', '\n## Plan\n- a\n\n')).toBe('# NEX-142 · Ship a ticket: plan\n\n## Plan\n- a\n');
+    });
+
+    it("shows a running stage's agents and its steps", () => {
+      expect(stageActivity({ activity: 'api: Read src/A.java\nweb: Bash: npm test' })).toEqual(['api: Read src/A.java', 'web: Bash: npm test']);
+      expect(stageActivity({ activity: null })).toEqual([]);
+      expect(stepCount(0)).toBe('');
+      expect(stepCount(1)).toBe('1 step');
+      expect(stepCount(12)).toBe('12 steps');
+      expect(activitySummary({ activity: 'Read src/a.ts', steps: 12 })).toBe('Read src/a.ts · 12 steps');
+      expect(activitySummary({ activity: null, steps: 0 })).toBe('');
+    });
   });
 
   describe('run chats', () => {

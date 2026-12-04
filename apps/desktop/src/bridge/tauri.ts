@@ -268,6 +268,7 @@ export const orchestrationApi = {
   clearFolder: (): Promise<void> => done(commands.orchestrationClearFolder()),
   setRepo: (projectPath: string, repo: string, included: boolean): Promise<void> => done(commands.orchestrationSetRepo(projectPath, repo, included)),
   addRepo: (projectPath: string): Promise<boolean> => commands.orchestrationAddRepo(projectPath),
+  exportReport: (fileName: string, text: string): Promise<boolean> => commands.orchestrationExportReport(fileName, text),
   repoStatus: (projectPath: string): Promise<RepoStatus[]> => commands.orchestrationRepoStatus(projectPath),
   jsonScript: (projectPath: string, script: string, args: Record<string, string>): Promise<JsonScriptResult> =>
     narrowed<JsonScriptResult>(commands.orchestrationJsonScript(projectPath, script, args)),
