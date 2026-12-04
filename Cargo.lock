@@ -933,6 +933,7 @@ name = "cucicode"
 version = "0.1.0"
 dependencies = [
  "cpal",
+ "cucicode-agent",
  "cucicode-core",
  "cucicode-orchestration",
  "log",
@@ -960,8 +961,13 @@ dependencies = [
 name = "cucicode-agent"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
+ "dirs",
+ "serde",
  "serde_json",
+ "time",
  "tokio",
+ "uuid",
 ]
 
 [[package]]

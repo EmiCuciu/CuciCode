@@ -108,6 +108,7 @@ function NumberField({ value, min, max, onCommit }: { value: number; min: number
 
 function SessionsCard() {
   const prewarm = useAppSettings((state) => state.settings.chat.prewarm);
+  const engine = useAppSettings((state) => state.settings.agent.engine);
   const raw = useAppSettings((state) => state.raw);
   const saveSection = useAppSettings((state) => state.saveSection);
 
@@ -116,6 +117,13 @@ function SessionsCard() {
       <Row label="Start the session when a project opens">
         <input type="checkbox" checked={prewarm} onChange={(event) => void saveSection('chat', { ...asRecord(raw.chat), prewarm: event.target.checked })} />
       </Row>
+      <Row label="Agent engine">
+        <select className={`${input} w-56`} value={engine} onChange={(event) => void saveSection('agent', { ...asRecord(raw.agent), engine: event.target.value })}>
+          <option value="node">Node SDK</option>
+          <option value="rust">Rust (beta)</option>
+        </select>
+      </Row>
+      <p className="mt-2 text-muted">Rust runs chats and the session list without the Node sidecar, which then starts only for pipelines. It applies to chats opened from now on; a chat in Rust has no run_pipeline tool, so pipelines start from their buttons.</p>
     </Card>
   );
 }
