@@ -5,7 +5,8 @@ import { setFrontmatterField } from '../toolkit/frontmatterEdit.ts';
 import { CodeRulesCard } from './CodeRulesCard.tsx';
 import { effectiveDefault } from '../defaults/effectiveDefaults.ts';
 import { useResolvedSettings } from '../defaults/useDefaults.ts';
-import { APPROVAL_STAGES, defaultConfig, MAX_TOOL_CALLS_PER_TURN, ROLE_INFO, ROLES, sourceOf, WORKER_PERMISSION_MODES, type ApprovalStage, type OverToolLimit, type Role, type WorkerPermissionMode, type WorkflowConfig } from './config.ts';
+import { APPROVAL_STAGES, defaultConfig, MAX_TOOL_CALLS_PER_TURN, ROLE_INFO, ROLES, RUST_MODE_SETTINGS, sourceOf, WORKER_PERMISSION_MODES, type ApprovalStage, type OverToolLimit, type Role, type RustModeSetting, type WorkerPermissionMode, type WorkflowConfig } from './config.ts';
+import { rustModeSummary } from './rustMode.ts';
 import { useWorkflow } from './workflowStore.ts';
 
 const PLUGIN_ID = 'cucicode@cucicode';
@@ -15,6 +16,12 @@ const APPROVAL_LABEL: Record<ApprovalStage, string> = {
   checks: 'After checks pass, before review',
   review: 'After review, before merging',
 };
+const RUST_MODE_LABEL: Record<RustModeSetting, string> = {
+  auto: 'Automatic: on when the project has a Cargo.toml',
+  on: 'On',
+  off: 'Off',
+};
+
 const WORKER_MODE_LABEL: Record<WorkerPermissionMode, string> = {
   acceptEdits: 'Accept edits: file edits are automatic, other tools ask',
   auto: 'Auto: a classifier approves safe actions and blocks risky ones',
@@ -431,6 +438,27 @@ export function WorkflowSettings({ project }: { project: Project | null }) {
             Save allowed tools
           </button>
         </div>
+      </Card>
+
+      <Card title="Rust Mode" note="For Rust projects: workers follow the plugin's Rust rules (rules/rust.md) and the checks become clippy with warnings as errors, then the tests. Commands you set under Checks below take precedence.">
+        <div className="grid grid-cols-[220px_1fr_auto] items-center gap-x-3 gap-y-2">
+          <span>Rust Mode</span>
+          <select aria-label="Rust Mode" className={input} value={config.rust.mode} onChange={(event) => save('rust', { ...config.rust, mode: event.target.value as RustModeSetting })}>
+            {RUST_MODE_SETTINGS.map((mode) => (
+              <option key={mode} value={mode}>
+                {RUST_MODE_LABEL[mode]}
+              </option>
+            ))}
+          </select>
+          <Source value={from('rust', 'mode')} of={DEF.rust.mode} />
+        </div>
+        <label className="mt-2 flex flex-wrap items-center gap-2">
+          <input type="checkbox" checked={config.rust.strict} onChange={(event) => save('rust', { ...config.rust, strict: event.target.checked })} />
+          Strict (GOD) mode: also require rustfmt formatting and pedantic clippy lints, and stop at every checkpoint
+          <Source value={from('rust', 'strict')} of="off" />
+        </label>
+        <p className="mt-1 text-[11px] text-muted">Strict mode costs more turns and your time at each checkpoint; turn it on for work that must be right the first time. The planner already runs on Opus.</p>
+        <p className={`mt-2 ${workflow.rust?.active ? 'text-ok' : 'text-muted'}`}>{rustModeSummary(workflow.rust)}</p>
       </Card>
 
       <Card title="Checks" note="Run by CuciCode in the story's worktree after the worker finishes. Reviewers start only when all of them pass.">

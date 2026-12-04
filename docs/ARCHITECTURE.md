@@ -168,7 +168,8 @@ In the UI (`features/toolkit`), pure logic is kept apart from components and uni
 | `features/workflow/config.ts` | Typed workflow settings with defaults, layered default → project → local |
 | `git_ops.rs` | Story worktrees, diff against the merge base, commit, merge (aborted on conflict), push, checkpoints and reset |
 | `git_host.rs` | Reads host, owner and repository from `origin`; opens pull requests on GitHub and Bitbucket (ADR 24) |
-| `checks.rs` | Detects check commands from build files and runs them, stopping at the first failure |
+| `checks.rs` | The project's check commands (configured, otherwise detected from build files, with Rust Mode's cargo checks) and running them, stopping at the first failure |
+| `rust_mode.rs` | Whether Rust Mode is on for a project (`rust.mode`, a root `Cargo.toml`) and the cargo checks it uses, stricter in strict mode (ADR 39) |
 | `stories.rs` | Story files behind the `StoriesTarget` trait; the folder target is the only implementation so far |
 | `settings/cucicode.rs` | `.claude/cucicode/settings.json` (shared), `settings.local.json` (personal), `pipeline.local.json` (run state) |
 

@@ -485,27 +485,22 @@ fn plugin_source(app: AppHandle) -> String {
     })
 }
 
-fn check_commands(project: &std::path::Path) -> AppResult<Vec<String>> {
-    let settings = settings::cucicode::read_project_settings(project)?;
-    let configured: Vec<String> = settings::cucicode::effective_setting(&settings, &["checks", "commands"])
-        .and_then(|value| value.as_array().cloned())
-        .unwrap_or_default()
-        .iter()
-        .filter_map(|command| command.as_str().map(str::trim).filter(|command| !command.is_empty()).map(str::to_owned))
-        .collect();
-    Ok(if configured.is_empty() { checks::detect(project) } else { configured })
-}
-
 #[tauri::command]
 async fn checks_commands(project_path: PathBuf) -> AppResult<Vec<String>> {
-    blocking(move || check_commands(&project_path)).await
+    blocking(move || checks::project_commands(&project_path)).await
+}
+
+/// Whether the project works in Rust Mode (Settings → Workflow → Rust Mode) and why.
+#[tauri::command]
+async fn rust_mode_get(project_path: PathBuf) -> AppResult<cucicode_core::rust_mode::RustMode> {
+    blocking(move || Ok(cucicode_core::rust_mode::resolve(&project_path, &settings::cucicode::read_project_settings(&project_path)?))).await
 }
 
 /// Runs the project's checks in a story's worktree, or in the project itself when no story is given.
 #[tauri::command]
 async fn checks_run(project_path: PathBuf, story_id: Option<String>) -> AppResult<checks::CheckRun> {
     let project = project_path.clone();
-    let commands = blocking(move || check_commands(&project)).await?;
+    let commands = blocking(move || checks::project_commands(&project)).await?;
     let dir = match &story_id {
         Some(id) => {
             git_ops::check_story_id(id)?;
@@ -775,6 +770,7 @@ pub fn run() {
             pipeline_commit_docs,
             plugin_source,
             checks_commands,
+            rust_mode_get,
             checks_run,
             usage_report,
             project_scaffold,

@@ -22,6 +22,8 @@ The plugin contains:
 | Agent | `cucicode:story-writer` | Turns a plan into `Stories/S-xxx-*.md` | Sonnet |
 | Agent | `cucicode:explorer` | Read-only code exploration | Haiku |
 | Agent | `cucicode:worker` | Implements one story | Sonnet |
+| Agent | `cucicode:rust-dev` | Implements one story in a Rust project, following `rules/rust.md` | Sonnet |
+| Agent | `cucicode:rust-checks` | Runs clippy and the tests of a Rust project and returns a short summary instead of the cargo output | Haiku |
 | Agent | `cucicode:reviewer-logic`, `-security`, `-ui`, `-code-rules` | Review a story's diff and end with `RESULT: approved` or `RESULT: changes_requested` | Sonnet |
 | Skill | `/cucicode:brainstorm` `/cucicode:plan` `/cucicode:stories` `/cucicode:build` `/cucicode:fix` `/cucicode:review` `/cucicode:onboard` | One per pipeline stage | — |
 | Hook | `protect-paths.mjs`, `code-rules.mjs` | Block edits to protected paths, secrets in code, `.env` values copied into code, unignored `.env` files | — |
