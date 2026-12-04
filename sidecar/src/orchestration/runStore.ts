@@ -4,14 +4,14 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { RunState } from './engine.ts';
 
-const KEEP = 30;
+export const KEPT_RUNS = 300;
 
 /** Where CuciCode keeps pipeline runs and their files: outside every repo, next to Claude Code's own data. */
 export function runsRoot(env: NodeJS.ProcessEnv = process.env): string {
   return join(env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'cucicode', 'runs');
 }
 
-/** Saves and loads one project's runs, keeping the newest few. */
+/** Saves and loads one project's runs, keeping the newest KEPT_RUNS; runs saved by older versions load as they are. */
 export class RunStore {
   private readonly file: string;
 
@@ -33,7 +33,7 @@ export class RunStore {
   }
 
   save(runs: RunState[]): void {
-    const kept = [...runs].sort((left, right) => right.createdAt - left.createdAt).slice(0, KEEP);
+    const kept = [...runs].sort((left, right) => right.createdAt - left.createdAt).slice(0, KEPT_RUNS);
     mkdirSync(this.root, { recursive: true });
     const temporary = `${this.file}.tmp`;
     writeFileSync(temporary, JSON.stringify({ runs: kept }));

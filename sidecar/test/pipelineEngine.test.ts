@@ -96,6 +96,8 @@ function harness(options: { repos: RepoInfo[]; script: Executors['script']; agen
     agent: vi.fn(options.agent),
     ensureBranch: vi.fn(async () => {}),
     changedFiles: vi.fn(async () => ['src/a.ts']),
+    fileDiff: vi.fn(async () => '@@ -1,3 +1,4 @@\n a\n b\n+c\n d\n'),
+    exists: vi.fn(() => true),
     writeSummary: vi.fn(() => '/tmp/summary.md'),
     writeFile: vi.fn((_id: string, name: string) => `/tmp/${name}`),
   };
@@ -143,7 +145,7 @@ describe('pipeline engine', () => {
 
     h.engine.answer(run.id, { kind: 'confirm', yes: true });
     await h.settle();
-    expect(h.x.ensureBranch).toHaveBeenCalledWith(web.path, 'chore/onboarding', 'development');
+    expect(h.x.ensureBranch).toHaveBeenCalledWith(web.path, 'chore/onboarding', 'development', false);
     expect(h.x.script).toHaveBeenLastCalledWith(
       expect.objectContaining({
         repo: web.path,
@@ -204,7 +206,7 @@ describe('pipeline engine', () => {
     await h.settle();
     const agents = h.agentCalls().map((request) => request.agent);
     expect(agents).toEqual(expect.arrayContaining(['kit:backend-dev', 'kit:frontend-dev']));
-    expect(h.x.ensureBranch).toHaveBeenCalledWith(api.path, 'feature/NEX-142-export-orders-as-csv', 'development');
+    expect(h.x.ensureBranch).toHaveBeenCalledWith(api.path, 'feature/NEX-142-export-orders-as-csv', 'development', false);
     expect(h.agentCalls().some((request) => request.agent === 'kit:backend-dev' && request.prompt.includes('This failed'))).toBe(true);
     expect(h.agentCalls().some((request) => request.prompt.includes('Reviewers found blocking problems'))).toBe(true);
     expect(h.last().status).toBe('done');
@@ -338,7 +340,7 @@ describe('pipeline engine', () => {
     expect(h.x.writeFile).toHaveBeenCalledWith(
       run.id,
       'comment-comments_file.json',
-      JSON.stringify([{ repo: web.path, pr: '12', file: 'src/a.ts', line: 0, text: 'Nit', blocking: false, reviewer: 'code-reviewer' }]),
+      JSON.stringify([{ id: 'c1', repo: web.path, pr: '12', file: 'src/a.ts', line: 0, text: 'Nit', blocking: false, reviewer: 'code-reviewer', excerpt: null }]),
     );
     expect(h.x.script).toHaveBeenCalledWith(expect.objectContaining({ script: 'scripts/pr-comment.py', args: { comments_file: '/tmp/comment-comments_file.json' } }));
   });

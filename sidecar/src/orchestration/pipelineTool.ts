@@ -4,6 +4,17 @@ import { z } from 'zod';
 
 export const PIPELINE_SERVER = 'cucicode_pipelines';
 export const RUN_PIPELINE_TOOL = `mcp__${PIPELINE_SERVER}__run_pipeline`;
+export const PIPELINE_STATUS_TOOL = `mcp__${PIPELINE_SERVER}__pipeline_status`;
+export const RESUME_PIPELINE_TOOL = `mcp__${PIPELINE_SERVER}__resume_pipeline`;
+/** Tools the SDK lets through without its own prompt: run_pipeline and resume_pipeline ask the user themselves, pipeline_status never asks. */
+export const PIPELINE_TOOLS = [RUN_PIPELINE_TOOL, PIPELINE_STATUS_TOOL, RESUME_PIPELINE_TOOL];
+
+/** What the chat's pipeline tools do; each answers with text for the chat's agent. */
+export interface PipelineToolHandlers {
+  propose: (name: string, inputs: Record<string, string | boolean>, repo: string | null) => Promise<string>;
+  status: (runId: string | null) => Promise<string>;
+  resume: (instructions: string, runId: string | null, signal: AbortSignal) => Promise<string>;
+}
 
 const inputType = (type: PipelineSummary['inputs'][number]['type']): string => (type === 'component' ? 'a component id' : type === 'toggle' ? 'true/false' : 'text');
 
@@ -23,11 +34,27 @@ export function pipelineToolDescription(pipelines: PipelineSummary[]): string {
   ].join('\n');
 }
 
-/** The chat's run_pipeline tool: it proposes inside the current turn, with no extra model call. */
-export function pipelineServer(
-  pipelines: PipelineSummary[],
-  propose: (name: string, inputs: Record<string, string | boolean>, repo: string | null) => Promise<string>,
-): McpSdkServerConfigWithInstance {
+export const PIPELINE_STATUS_DESCRIPTION = [
+  "How a pipeline in this chat is doing: each stage's status, time and turns, what it waits for, and a failed stage's",
+  'note and report. Use it when the user asks about a pipeline (its status, why it failed) instead of guessing.',
+].join(' ');
+
+export const RESUME_PIPELINE_DESCRIPTION = [
+  "Go on with this chat's latest pipeline that failed, was stopped, or is paused on a failed stage: the stage it ended on",
+  'runs again; finished stages are not repeated. Use it when the user asks to continue or retry, after fixing what made it',
+  "fail. Pass the user's instructions (what to do differently) in their words: the next agent gets them once, inside its",
+  'own earlier session when it ran before. The user is always asked first.',
+].join(' ');
+
+const abortSignalOf = (extra: unknown): AbortSignal => {
+  const signal = (extra as { signal?: unknown } | null)?.signal;
+  return signal instanceof AbortSignal ? signal : new AbortController().signal;
+};
+
+const text = (value: string, isError = false) => ({ content: [{ type: 'text' as const, text: value }], ...(isError ? { isError: true } : {}) });
+
+/** The chat's pipeline tools, answered inside the current turn with no extra model call. */
+export function pipelineServer(pipelines: PipelineSummary[], handlers: PipelineToolHandlers): McpSdkServerConfigWithInstance {
   return createSdkMcpServer({
     name: PIPELINE_SERVER,
     version: '1.0.0',
@@ -42,9 +69,36 @@ export function pipelineServer(
         },
         async ({ name, inputs, repo }) => {
           try {
-            return { content: [{ type: 'text', text: await propose(name, inputs, repo ?? null) }] };
+            return text(await handlers.propose(name, inputs, repo ?? null));
           } catch (error) {
-            return { content: [{ type: 'text', text: `Not started: ${(error as Error).message}` }], isError: true };
+            return text(`Not started: ${(error as Error).message}`, true);
+          }
+        },
+      ),
+      tool(
+        'pipeline_status',
+        PIPELINE_STATUS_DESCRIPTION,
+        { run: z.string().optional().describe("A run id; omitted: this chat's latest run") },
+        async ({ run }) => {
+          try {
+            return text(await handlers.status(run ?? null));
+          } catch (error) {
+            return text((error as Error).message, true);
+          }
+        },
+      ),
+      tool(
+        'resume_pipeline',
+        RESUME_PIPELINE_DESCRIPTION,
+        {
+          instructions: z.string().optional().describe('What the user wants done differently, for the next agent'),
+          run: z.string().optional().describe("A run id; omitted: this chat's latest run that can go on"),
+        },
+        async ({ instructions, run }, extra) => {
+          try {
+            return text(await handlers.resume(instructions ?? '', run ?? null, abortSignalOf(extra)));
+          } catch (error) {
+            return text(`Not resumed: ${(error as Error).message}`, true);
           }
         },
       ),

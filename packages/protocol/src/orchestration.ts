@@ -29,14 +29,73 @@ export interface PipelineSummary {
 
 export type StageStatus = 'pending' | 'running' | 'done' | 'skipped' | 'failed' | 'waiting';
 
+/** One line of a unified diff, with its number in the old and the new file. */
+export interface DiffLine {
+  kind: '+' | '-' | ' ';
+  old: number | null;
+  new: number | null;
+  text: string;
+}
+
+/** The hunk around a comment's line; `inDiff` false: the line is not part of the change, so it goes on the file. */
+export interface DiffExcerpt {
+  lines: DiffLine[];
+  focus: number;
+  inDiff: boolean;
+}
+
+/** A comment as its card shows it before it is sent: a review finding to post, or a PR's comment to fix. */
+export interface ReviewDraft {
+  id: string;
+  /** The repo's folder name. */
+  repoName: string;
+  pr: string | null;
+  file: string;
+  /** 0: about the file as a whole. */
+  line: number;
+  text: string;
+  blocking: boolean;
+  reviewer: string;
+  excerpt: DiffExcerpt | null;
+}
+
+/** What the posting script reported for one comment. */
+export interface PostedComment {
+  ok: boolean;
+  url?: string;
+  error?: string;
+}
+
 /** What a run is waiting for from the user. */
 export type RunWaiting =
   | { kind: 'gate'; stageId: string; report: string }
   | { kind: 'ask'; stageId: string; title: string; fields: { name: string; label: string; required: boolean; value: string }[] }
   | { kind: 'confirm'; stageId: string; text: string; report?: string; skippable?: boolean }
+  /**
+   * Comment cards (a stage's `confirm.edit`): review findings to tick, edit and post, or with `purpose` fix, a PR's
+   * comments to pick and edit for an agent to fix (nothing is posted).
+   */
+  | { kind: 'edit'; stageId: string; text: string; comments: ReviewDraft[]; report?: string; skippable?: boolean; purpose?: 'fix' }
   | { kind: 'failed'; stageId: string; text: string };
 
 export type RunStatus = 'running' | 'waiting' | 'done' | 'failed' | 'stopped';
+
+/** One stage of a run as the run card shows it. */
+export interface StageView {
+  id: string;
+  status: StageStatus;
+  note: string | null;
+  report: string;
+  items: { key: string; status: StageStatus }[];
+  /** Housekeeping or a silent plan: shown only while it runs, fails or waits on the user. */
+  quiet: boolean;
+  /** Time it ran (not waiting on the user), summed over rounds, in milliseconds. */
+  ms: number;
+  /** Its agents' turns, fix rounds included. */
+  turns: number;
+  /** Its agents' cost at API prices in USD: a measure of how heavy it was. */
+  cost: number;
+}
 
 export interface RunView {
   id: string;
@@ -44,11 +103,27 @@ export interface RunView {
   title: string;
   projectPath: string;
   chatId: string;
+  /** The repos the run works in. */
+  scope: string[];
+  /** The same repo paths as `scope`, for the busy mark on repo chips. */
+  repos: string[];
+  /** The name the run's own chat gets: "NEX-142 · Ship a ticket", or the pipeline title without a ticket. */
+  chatTitle: string;
+  /** When it finished, failed or was stopped; null while it runs or waits. */
+  endedAt: number | null;
+  /** What it was started with. */
+  inputs: Record<string, string | boolean>;
   status: RunStatus;
-  stages: { id: string; status: StageStatus; note: string | null; report: string; items: { key: string; status: StageStatus }[] }[];
+  stages: StageView[];
   waiting: RunWaiting | null;
+  /** Comments sent for posting and what became of each; a null result: the script reported nothing for it. */
+  posted?: { draft: ReviewDraft; result: PostedComment | null }[];
   branch: string | null;
+  /** The branch the run started from and its PRs go into, when it chose one (else each repo's base). */
+  target: string | null;
   error: string | null;
+  /** Instructions from the chat waiting for the next agent stage or fix round. */
+  steer: string | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -57,6 +132,10 @@ export const runAnswerSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('gate'), approve: z.boolean() }),
   z.object({ kind: z.literal('ask'), values: z.record(z.string(), z.string()) }),
   z.object({ kind: z.literal('confirm'), yes: z.boolean() }),
+  z.object({
+    kind: z.literal('edit'),
+    comments: z.array(z.object({ id: z.string(), text: z.string(), blocking: z.boolean() })).nullable(),
+  }),
   z.object({ kind: z.literal('failed'), action: z.enum(['retry', 'skip', 'stop']) }),
 ]);
 export type RunAnswer = z.infer<typeof runAnswerSchema>;
