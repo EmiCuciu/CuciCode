@@ -1,9 +1,12 @@
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { RunView } from '@cucicode/protocol';
 import { allowedTarget, branchName, PipelineEngine, type AgentRequest, type Executors, type RepoInfo, type RunState } from '../src/orchestration/engine.ts';
 import { catalog, parsePipeline } from '../src/orchestration/pipelineDef.ts';
 import { fill, fillArgs } from '../src/orchestration/template.ts';
-import { argEnv, scriptLaunches } from '../src/orchestration/scripts.ts';
+import { argEnv, launcherMissing, runScript, scriptLaunches } from '../src/orchestration/scripts.ts';
 import { pipelineToolDescription } from '../src/orchestration/pipelineTool.ts';
 
 const ONBOARDING = parsePipeline({
@@ -405,5 +408,33 @@ describe('safety checks', () => {
 
   it('refuses plugin scripts of unknown types', () => {
     expect(() => scriptLaunches('/p/bin/tool.exe', 'win32', () => null)).toThrow(/only .py/);
+  });
+
+  it("won't branch over uncommitted changes a run didn't make, except onboarding's repo.json and rules", async () => {
+    const { strayChanges } = await import('../src/orchestration/repos.ts');
+    const porcelain = [' M pom.xml', '?? .claude/repo.json', '?? .claude/rules/java.md', 'R  old.ts -> src/new.ts', '?? "a b.txt"'].join('\n');
+    expect(strayChanges(porcelain)).toEqual(['pom.xml', 'src/new.ts', 'a b.txt']);
+    expect(strayChanges('')).toEqual([]);
+  });
+
+  it("treats Windows' Store python stub as a missing interpreter, so the next one is tried", () => {
+    expect(launcherMissing('ENOENT', 'linux')).toBe(true);
+    expect(launcherMissing(9009, 'win32')).toBe(true);
+    expect(launcherMissing(9009, 'linux')).toBe(false);
+    expect(launcherMissing(1, 'win32')).toBe(false);
+  });
+
+  it.runIf(process.platform === 'win32')('stopping a run also ends the processes its script started', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cucicode-stop-'));
+    const marker = join(dir, 'grandchild-finished');
+    const grandchild = `setTimeout(() => require('fs').writeFileSync(${JSON.stringify(marker)}, 'x'), 1500)`;
+    writeFileSync(join(dir, 'parent.cjs'), `require('child_process').spawn(process.execPath, ['-e', ${JSON.stringify(grandchild)}], { stdio: 'inherit' }); setTimeout(() => {}, 5000);`);
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), 400);
+    const result = await runScript(dir, 'parent.cjs', dir, {}, 10_000, controller.signal);
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    expect(result.output).toContain('stopped with the run');
+    expect(existsSync(marker)).toBe(false);
+    rmSync(dir, { recursive: true, force: true });
   });
 });
