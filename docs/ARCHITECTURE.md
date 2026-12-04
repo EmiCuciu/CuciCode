@@ -105,6 +105,21 @@ With Settings → CuciCode app → Agent engine set to Rust (beta), `agent_engin
 | `sessions.rs` | List, read, rename, delete and fork the transcripts in `~/.claude/projects`, as the SDK does |
 | `events.rs` | The timeline types, serialised like `packages/protocol` |
 
+### The Rust pipeline engine
+
+`crates/orchestration` also ports the sidecar's pipeline engine (ADR 50). The Tauri app still runs pipelines in Node; CuciCode Native uses this one.
+
+| Module | Responsibility |
+|---|---|
+| `definition.rs`, `template.rs`, `naming.rs` | Pipeline YAML parsing and validation, `{{path}}` templates, branch and chat names, results from script output or agent text |
+| `engine.rs`, `stages.rs` | The run state machine: stages, items per component, gates, confirms, forms, retry, skip, stop, resume, fix rounds, per-repo branch queue, throttled activity |
+| `executors.rs`, `real_executors.rs` | The `Executors` trait (scripts, agents, git) with the real implementation and a fake in the tests |
+| `scripts.rs`, `repos.rs` | Plugin scripts as processes (Python, Node, Git Bash, process-tree kill) and git for branches and diffs |
+| `run_store.rs`, `state.rs` | Run files compatible with the sidecar's, and the stage sessions list |
+| `orchestrator.rs` | One engine per project, proposals, and `handle(method, params)` for the `pipeline.*` and `orchestration.*` methods |
+
+Agent stages run through `crates/agent::stage` (`--permission-mode auto`, `--agent`, `--json-schema`, `--resume`).
+
 ### How a chat turn flows
 
 0. When a project is opened (Settings → CuciCode app → Sessions, on by default), the UI calls `chat.open` at once, so Claude Code spends its start-up time, mostly plugins and MCP servers, before the user sends anything: measured, the first token comes after about 2 s instead of 8 s. A prewarmed session nobody wrote to is closed when another project is opened. `chat.open` requests for the same chat share one call.

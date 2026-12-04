@@ -1,4 +1,4 @@
-#![allow(dead_code)]
+#![allow(dead_code, clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -20,6 +20,7 @@ use cucicode_orchestration::state::{RunState, StartRequest};
 pub type AgentFn = Arc<dyn Fn(AgentRequest) -> BoxFuture<AgentOutcome> + Send + Sync>;
 pub type ScriptFn = Arc<dyn Fn(&ScriptRequest) -> ScriptOutcome + Send + Sync>;
 pub type EnsureFn = Arc<dyn Fn(String, String, Option<String>, bool) -> BoxFuture<AppResult<()>> + Send + Sync>;
+pub type EnsureCall = (String, String, Option<String>, bool);
 pub type ChangedFn = Arc<dyn Fn(&str, Option<&str>) -> Vec<String> + Send + Sync>;
 
 pub fn script_ok(output: &str) -> ScriptOutcome {
@@ -56,7 +57,7 @@ pub struct Fake {
     pub exists: Mutex<bool>,
     pub scripts: Mutex<Vec<ScriptRequest>>,
     pub agents: Mutex<Vec<AgentRequest>>,
-    pub ensures: Mutex<Vec<(String, String, Option<String>, bool)>>,
+    pub ensures: Mutex<Vec<EnsureCall>>,
     pub changed_calls: Mutex<Vec<(String, Option<String>)>>,
     pub diffs: Mutex<Vec<(String, String, String)>>,
     pub files: Mutex<Vec<(String, String, String)>>,
