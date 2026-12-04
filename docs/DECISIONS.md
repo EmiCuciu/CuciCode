@@ -144,6 +144,8 @@ Short architecture decision records. Newest last.
 
 **Evidence.** Verified with real runs: without the rules the worker was denied `npm test` and `git commit`; with them it tested and committed, and compound shell commands outside the rules were still denied.
 
+Pipeline stages of a team plugin no longer follow this: they run in `auto` mode (ADR 48). CuciCode's own story workers still do.
+
 ## 21. A turn ended by the usage limit is not a finished turn (2026-11-16)
 
 **Context.** When the subscription window runs out, Claude Code ends the turn with a `success` result whose text is "You've hit your 5-hour limit". Treated as success, the pipeline would run checks and review on work that was never done.
@@ -375,3 +377,31 @@ Short architecture decision records. Newest last.
 - **Releases:** it lives on the `gpui` branch. Tags `native-v*` build it on Windows (`release-native.yml`) and publish a pre-release, so the Tauri updater, which follows the latest release, never picks it up.
 
 **Consequence.** Two apps share the Rust crates. Changes to `crates/agent` reach the native app when `gpui` takes in `tauri`. Pipelines, settings, add-ons, the terminal and voice exist only in the Tauri app until pipelines move to Rust.
+
+## 48. Pipeline stages run in auto mode, like the terminal; supersedes ADR 20 for them (2026-12-04)
+
+**Context.** Team-plugin stages ran in `acceptEdits` (implementers) or `default` (read-only stages). Every command a stage's agent ran that no allow rule covered, such as creating a file with a heredoc or running a build script, raised a permission card, while the same plugin in a terminal ran it without asking: the terminal starts in Claude Code's `auto` mode, and stages load only project and local settings, so they never got it. The NextTech orchestrator, which CuciCode's engine follows, made the same change for the same reason.
+
+**Decision.** Every pipeline stage runs with `permissionMode: 'auto'` (`STAGE_PERMISSION_MODE` in `executors.ts`), checked in the installed Agent SDK (0.3.325), whose `PermissionMode` includes it: Claude Code's classifier approves or denies each call and asks through `canUseTool` only when it cannot decide. Those requests still reach the permission cards in the run's chat. Read-only stages (product scope, reviewers, the result follow-up) keep no edit tools through `disallowedTools`. The plugin's hooks and `cucicode-extras`' guards run in every mode. Where auto mode is unavailable to the account, Claude Code reports it ("auto mode is unavailable for your plan") and decides the fallback; this was not tested with such an account. CuciCode's own story workers keep ADR 20.
+
+**Consequence.** A stage asks about what a terminal session would ask about, not about every unlisted command. What a stage may do without asking is now Claude Code's classifier's decision rather than a list CuciCode keeps.
+
+## 49. A running stage shows its agents' current step; branch switches queue per repo; reports open whole and export (2026-12-04)
+
+**Context.** Ported from the NextTech orchestrator. An implement stage that ran for 25 minutes showed only "running", so it looked stuck. Two components of one repo, or a run started while a stopped run was still switching branches, could run `ensureBranch` on the same repo at once; the per-run dedupe in `touch()` did not cover the second case. A long plan could only be read in a small scroll box at its approval.
+
+**Decision.**
+
+- The stage executor turns each tool call of a stage's agent into a short line (`stepLine`: "Read src/a.ts", "Bash: mvn test"). The engine keeps, per running stage, the latest line of each agent and the step count, adds them to the stage view (`activity`, `steps`) and sends at most one view per run per second (`ACTIVITY_EMIT_MS`) for them. They are never saved and are cleared when the stage ends. Fix rounds count on the stage running them.
+- `ensureBranch` runs through a promise chain per repo in the engine, so switches on one repo go one at a time whichever run asks.
+- The plan approval card has Expand, which shows the whole report in a large view, and Export (.md), which saves it as `<ticket or pipeline>-<stage>.md`. The core opens the save dialog and writes the file (`orchestration_export_report`), so the UI cannot write anywhere by itself.
+
+**Consequence.** Live activity costs a view update per second per busy run. A stuck switch on a repo holds back the next one until git returns.
+
+## 51. Terminal and voice backends are shared crates; the shell only wraps them (2026-12-04)
+
+**Context.** The pseudo-terminal manager and the voice recorder lived in `apps/desktop/src-tauri` and emitted Tauri events, so the GPUI app in `apps/native` could not use them without depending on Tauri.
+
+**Decision.** `crates/terminal` (`Terminals`, `TerminalEvent`, `Utf8Chunker`) and `crates/voice` (`Voice`, `VoiceStatus`, `DownloadProgress`, `to_mono_16k`) hold the code unchanged in behavior. Output, exit and download progress go to callbacks the caller passes in; neither crate knows Tauri. Both report errors as core's `AppError` and read the shell environment through core's `system_env`. The Tauri commands are thin wrappers that turn callbacks into the same `pty://output`, `pty://exit` and `voice://download` events as before, so the UI and the generated bindings do not change. Model path (`ggml-base.bin` in the app data `models` folder), download URL and limits are the same constants as before.
+
+**Consequence.** Both crates depend on `cucicode-core` for its error type and environment lookup. A front end other than Tauri passes its own callback and chooses the model folder.

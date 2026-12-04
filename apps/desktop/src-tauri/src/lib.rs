@@ -1,8 +1,6 @@
 mod agent_engine;
-mod pty;
 mod sidecar;
 mod toolkit_watch;
-mod voice;
 
 use cucicode_core::{activity, checks, claude_cli, error, git_host, git_ops, memory, paths, project_files, projects, scaffold, secrets, settings, stories, system_env, toolkit, usage};
 use cucicode_orchestration as orchestration;
@@ -10,9 +8,10 @@ use cucicode_orchestration as orchestration;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use cucicode_terminal::{TerminalEvent, Terminals};
+use cucicode_voice::{Voice, VoiceStatus};
 use serde_json::Value;
-use tauri::{AppHandle, Manager, State};
-use voice::{Voice, VoiceStatus};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use claude_cli::{CliScope, PluginAction};
 use error::{AppError, AppResult};
@@ -209,6 +208,23 @@ async fn orchestration_add_repo(app: AppHandle, project_path: PathBuf) -> AppRes
         };
         let folder = picked.into_path().map_err(|error| AppError::Invalid(format!("cannot use that folder: {error}")))?;
         orchestration::add_repo(&project_path, &folder)?;
+        Ok(true)
+    })
+    .await
+}
+
+/// Saves a pipeline stage's report as a Markdown file where the user chooses in a native save dialog opened by the core,
+/// so the UI cannot write anywhere by itself. Returns false when the dialog was cancelled.
+#[tauri::command]
+#[specta::specta]
+async fn orchestration_export_report(app: AppHandle, file_name: String, text: String) -> AppResult<bool> {
+    use tauri_plugin_dialog::DialogExt;
+    blocking(move || {
+        let Some(picked) = app.dialog().file().set_title("Save the report").set_file_name(&file_name).add_filter("Markdown", &["md"]).blocking_save_file() else {
+            return Ok(false);
+        };
+        let path = picked.into_path().map_err(|error| AppError::Invalid(format!("cannot save there: {error}")))?;
+        std::fs::write(path, text)?;
         Ok(true)
     })
     .await
@@ -589,27 +605,52 @@ async fn activity_list(limit: usize) -> AppResult<Vec<activity::ActivityEntry>> 
     blocking(move || activity::list(&activity_file()?, limit)).await
 }
 
-#[tauri::command]
-#[specta::specta]
-fn pty_open(app: AppHandle, terminals: State<'_, pty::Terminals>, id: String, cwd: PathBuf, cols: u16, rows: u16, command: Option<String>) -> AppResult<()> {
-    terminals.open(app, &id, &cwd, cols, rows, command.as_deref())
+const PTY_OUTPUT_EVENT: &str = "pty://output";
+const PTY_EXIT_EVENT: &str = "pty://exit";
+const VOICE_DOWNLOAD_EVENT: &str = "voice://download";
+
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PtyOutput {
+    id: String,
+    data: String,
+}
+
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PtyExit {
+    id: String,
+    code: Option<u32>,
+}
+
+fn emit_terminal_event(app: &AppHandle, event: TerminalEvent) {
+    let _ = match event {
+        TerminalEvent::Output { id, data } => app.emit(PTY_OUTPUT_EVENT, PtyOutput { id, data }),
+        TerminalEvent::Exit { id, code } => app.emit(PTY_EXIT_EVENT, PtyExit { id, code }),
+    };
 }
 
 #[tauri::command]
 #[specta::specta]
-fn pty_write(terminals: State<'_, pty::Terminals>, id: String, data: String) -> AppResult<()> {
+fn pty_open(app: AppHandle, terminals: State<'_, Terminals>, id: String, cwd: PathBuf, cols: u16, rows: u16, command: Option<String>) -> AppResult<()> {
+    terminals.open(&id, &cwd, cols, rows, command.as_deref(), Arc::new(move |event| emit_terminal_event(&app, event)))
+}
+
+#[tauri::command]
+#[specta::specta]
+fn pty_write(terminals: State<'_, Terminals>, id: String, data: String) -> AppResult<()> {
     terminals.write(&id, &data)
 }
 
 #[tauri::command]
 #[specta::specta]
-fn pty_resize(terminals: State<'_, pty::Terminals>, id: String, cols: u16, rows: u16) -> AppResult<()> {
+fn pty_resize(terminals: State<'_, Terminals>, id: String, cols: u16, rows: u16) -> AppResult<()> {
     terminals.resize(&id, cols, rows)
 }
 
 #[tauri::command]
 #[specta::specta]
-fn pty_close(terminals: State<'_, pty::Terminals>, id: String) {
+fn pty_close(terminals: State<'_, Terminals>, id: String) {
     terminals.close(&id);
 }
 
@@ -772,7 +813,12 @@ fn voice_status(voice: State<'_, Arc<Voice>>) -> VoiceStatus {
 #[specta::specta]
 async fn voice_download_model(app: AppHandle, voice: State<'_, Arc<Voice>>) -> AppResult<()> {
     let voice = Arc::clone(&voice);
-    blocking(move || voice.download_model(&app)).await
+    blocking(move || {
+        voice.download_model(&|progress| {
+            let _ = app.emit(VOICE_DOWNLOAD_EVENT, progress);
+        })
+    })
+    .await
 }
 
 #[tauri::command]
@@ -805,6 +851,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         memory_create,
         memory_delete,
         orchestration_add_repo,
+        orchestration_export_report,
         orchestration_json_script,
         orchestration_run_command,
         projects_list,
@@ -893,7 +940,7 @@ pub fn run() {
             app.manage(Sidecar::new(app.handle().clone()));
             app.manage(agent_engine::AgentEngine::new(app.handle().clone()));
             app.manage(toolkit_watch::ToolkitWatcher::default());
-            app.manage(pty::Terminals::default());
+            app.manage(Terminals::default());
             let models = app.path().app_data_dir()?.join("models");
             app.manage(Arc::new(Voice::new(models)));
             Ok(())

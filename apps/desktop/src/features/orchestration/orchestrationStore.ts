@@ -3,7 +3,7 @@ import type { PipelineProposal, RunAnswer, RunView, ScriptResult, TimelineEvent 
 import { orchestrationApi, sidecar } from '../../bridge/tauri.ts';
 import { chatListeners, useApp } from '../../state/store.ts';
 import { useWorkflow } from '../workflow/workflowStore.ts';
-import { parseBranchPrs, parseTasks, projectOfChat as findProject, runChatId, sessionText, workRepos } from './orchestrationLogic.ts';
+import { parseBranchPrs, parseTasks, projectOfChat as findProject, reportFileName, reportMarkdown, runChatId, sessionText, workRepos } from './orchestrationLogic.ts';
 import type { ArgValues, BranchPr, OrchestrationOverview, PluginCommand, RepoStatus, TrackerTask } from './types.ts';
 
 export interface ProposalState {
@@ -61,6 +61,7 @@ interface OrchestrationState {
   resume: (projectId: string, runId: string, instructions: string) => Promise<void>;
   openRunChat: (projectId: string, run: RunView) => void;
   dismiss: (projectId: string, runId: string) => Promise<void>;
+  exportReport: (run: RunView, stageId: string, report: string) => Promise<void>;
   loadHeader: (projectId: string, force?: boolean) => Promise<void>;
   loadTasks: (projectId: string) => Promise<void>;
   clearOutput: (projectId: string) => void;
@@ -277,6 +278,8 @@ export const useOrchestration = create<OrchestrationState>((set, get) => {
         delete runs[runId];
         patch(projectId, { runs });
       }),
+
+    exportReport: (run, stageId, report) => guard(async () => void (await orchestrationApi.exportReport(reportFileName(run, stageId), reportMarkdown(run, stageId, report)))),
 
     clearOutput: (projectId) => patch(projectId, { output: null }),
     dismissError: () => set({ error: null }),

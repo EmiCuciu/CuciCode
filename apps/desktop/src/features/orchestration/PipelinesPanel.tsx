@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import type { RunView, StageStatus } from '@cucicode/protocol';
-import { historyOrder, isActive, runDuration, runLabel } from './orchestrationLogic.ts';
+import { activitySummary, historyOrder, isActive, runDuration, runLabel } from './orchestrationLogic.ts';
 import { useOrchestration } from './orchestrationStore.ts';
 
 const NO_RUNS: Record<string, RunView> = {};
@@ -46,6 +46,11 @@ export function PipelinesPanel({ projectId, onOpenRun }: { projectId: string; on
               <span className={`font-mono text-[11px] ${RUN_TONE[run.status]}`}>{run.status}</span>
             </div>
             <StageBar run={run} />
+            {current?.status === 'running' && activitySummary(current) && (
+              <div className="mt-1 truncate font-mono text-[11px] text-accent" title={activitySummary(current)}>
+                {activitySummary(current)}
+              </div>
+            )}
             <div className="mt-1 font-mono text-[11px] text-muted">
               {[current ? `${current.status === 'failed' ? 'failed at' : 'at'} ${current.id}` : null, run.branch, new Date(run.createdAt).toLocaleString(), runDuration(run)].filter(Boolean).join(' · ')}
             </div>

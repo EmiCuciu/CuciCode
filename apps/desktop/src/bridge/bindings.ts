@@ -36,6 +36,11 @@ export const commands = {
 	memoryDelete: (projectPath: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("memory_delete", { projectPath, path }, options),
 	/**  Adds a git repo from anywhere on disk to the project, picked in a native dialog. Returns false when cancelled. */
 	orchestrationAddRepo: (projectPath: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("orchestration_add_repo", { projectPath }, options),
+	/**
+	 *  Saves a pipeline stage's report as a Markdown file where the user chooses in a native save dialog opened by the core,
+	 *  so the UI cannot write anywhere by itself. Returns false when the dialog was cancelled.
+	 */
+	orchestrationExportReport: (fileName: string, text: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("orchestration_export_report", { fileName, text }, options),
 	/**  Runs a script the plugin names for a select's options or a picker; it answers with JSON. */
 	orchestrationJsonScript: (projectPath: string, script: string, args: Value, options?: InvokeOptions) => __TAURI_INVOKE<Value>("orchestration_json_script", { projectPath, script, args }, options),
 	/**  Runs one of the plugin's script commands directly, without a model, in the chosen repo (default: the first). */

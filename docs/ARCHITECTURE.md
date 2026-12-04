@@ -40,7 +40,7 @@ Why three processes: the Agent SDK is a Node library, so it needs a Node host (t
 | `crates/orchestration` | Rust library for the team plugin: `orchestration.json`, its settings, keys, repos and the context a chat or pipeline gets |
 | `crates/agent` | Phase 5 trial, not used by the app yet: runs Claude Code sessions from Rust over the `claude` CLI's stream-json protocol (messages, control requests, permission prompts over stdio), the protocol the Node Agent SDK speaks (ADR 41) |
 | `apps/native` | CuciCode Native, a separate app on the `gpui` branch: GPUI through gpui-kit draws projects, sessions and the chat, and `crates/agent` runs the chats in the same process (`bridge.rs` owns the engine's Tokio runtime; `timeline.rs` folds its events into rows). Its own Cargo workspace, outside the root one, so the Tauri app's builds do not compile GPUI (ADR 42, ADR 47) |
-| `apps/desktop/src-tauri` | The desktop shell: Tauri commands and events over the crates, plus what needs the window (sidecar supervisor, terminal, voice, file watching) |
+| `apps/desktop/src-tauri` | The desktop shell: Tauri commands and events over the crates, plus what needs the window (sidecar supervisor, file watching, and the event wrappers for the terminal and voice crates) |
 | `plugin/cucicode-extras` | What CuciCode adds beside any team plugin: the guard hooks behind its settings, the Rust agents and rules, the ADHD Caveman output style (ADR 44) |
 | `plugin/cucicode` | CuciCode's own workflow (roles, stage skills, delegation rule) for projects without a team plugin (Phase 3) |
 | `docs` | This file and `DECISIONS.md` |
@@ -240,7 +240,7 @@ A plugin that ships `orchestration.json` drives the workflow of the projects tha
 
 Command kinds: `pipeline` opens the start form and runs on the engine; `skill` and `agent` send a message to the chat; `script` runs the plugin script directly (`py -3` / `node` / Git Bash) with `ARG_*` variables and shows its output (on Windows the Microsoft Store's python stub counts as no Python, so the next launcher is tried). Stopping a run ends its agent sessions and its scripts together with every process a script started. A run creates its branch only in a repo with no uncommitted changes besides onboarding's `.claude/repo.json` and `.claude/rules/`; otherwise the stage stops and lists the files. Commands with a `confirm` text, arguments or several repos open a form first.
 
-A run started from a button, the Tasks list or onboarding gets its own chat (`<projectId>::run:<id>`), shown as a tab over the conversation while it runs or is open; a run the chat agent proposed stays in that chat. In a run's chat, `pipeline_status` and `resume_pipeline` see only that run. The Inspector's drawer lists the tracker's tasks (Tasks), the project's run history (Pipelines) and sessions; chips under the plugin bar show each repo's branch, uncommitted changes and the run using it. A run shows as a live block in its chat: each stage with its status, items per component, notes and report, and what it waits for (approve a gate, confirm, fill a form, retry/skip/stop a failure). Waiting runs and pending proposals also appear in the Inbox. A repo without `.claude/repo.json` gets an "Onboard" button that runs the plugin's onboarding pipeline on that repo only. When a project uses a team plugin, the Inspector hides CuciCode's own story pipeline panels.
+A run started from a button, the Tasks list or onboarding gets its own chat (`<projectId>::run:<id>`), shown as a tab over the conversation while it runs or is open; a run the chat agent proposed stays in that chat. In a run's chat, `pipeline_status` and `resume_pipeline` see only that run. The Inspector's drawer lists the tracker's tasks (Tasks), the project's run history (Pipelines) and sessions; chips under the plugin bar show each repo's branch, uncommitted changes and the run using it. A run shows as a live block in its chat: each stage with its status, items per component, notes and report, and what it waits for (approve a gate, confirm, fill a form, retry/skip/stop a failure). A running stage also shows what each of its agents is doing now ("Read src/a.ts", "Bash: mvn test") and how many steps they have taken, updated at most once a second and cleared when the stage ends; the Pipelines list shows the same line under a running run (ADR 49). A gate's report has Expand, which opens it whole in a large view, and Export (.md), which saves it through a save dialog as `<ticket or pipeline>-<stage>.md`. Stages run in Claude Code's `auto` permission mode, as in a terminal; what its classifier can't decide still asks on a permission card in the run's chat, and read-only stages have no edit tools (ADR 48). Switching a repo to a run's branch goes one at a time per repo, across runs. Waiting runs and pending proposals also appear in the Inbox. A repo without `.claude/repo.json` gets an "Onboard" button that runs the plugin's onboarding pipeline on that repo only. When a project uses a team plugin, the Inspector hides CuciCode's own story pipeline panels.
 
 ## Usage
 
@@ -268,7 +268,7 @@ Guidance rules are bullet points in `.claude/rules/cucicode-code-rules.md`, a na
 
 ## Terminal pane
 
-`pty.rs` runs the user's shell in a pseudo-terminal (`portable-pty`, ConPTY on Windows) and streams it to `xterm.js`. Slash commands that Claude Code reports as terminal-only (`terminal_slash_commands` in its init message) open the pane running `claude '/command'` (ADR 29).
+`crates/terminal` runs the user's shell in a pseudo-terminal (`portable-pty`, ConPTY on Windows) and delivers its output and exit through a callback; the Tauri shell turns the callback into the `pty://output` and `pty://exit` events that `xterm.js` reads (ADR 51). Slash commands that Claude Code reports as terminal-only (`terminal_slash_commands` in its init message) open the pane running `claude '/command'` (ADR 29).
 
 ## New-project wizard
 
@@ -282,11 +282,11 @@ Settings → About (`features/about`) describes the app, its capabilities and it
 
 ## Voice input
 
-`voice/mod.rs` records from the default microphone (`cpal`) while the button or Ctrl+Space is held, converts the audio to mono 16 kHz (`voice/audio.rs`) and transcribes it with whisper.cpp (`whisper-rs`). The transcript is placed in the message box for editing; nothing is sent automatically. The Whisper base model (about 148 MB, multilingual) is downloaded from Hugging Face on first use into the app data directory. No audio leaves the machine.
+`crates/voice` records from the default microphone (`cpal`) while the button or Ctrl+Space is held, converts the audio to mono 16 kHz (`audio.rs`) and transcribes it with whisper.cpp (`whisper-rs`). The transcript is placed in the message box for editing; nothing is sent automatically. The Whisper base model (about 148 MB, multilingual) is downloaded from Hugging Face on first use into the app data directory. Download progress goes to a callback, which the Tauri shell sends as the `voice://download` event. No audio leaves the machine.
 
 ## Rust core internals
 
-The Rust code is one Cargo workspace (`Cargo.toml` at the repository root, one `target/` and `Cargo.lock`). `crates/core` and `crates/orchestration` do not depend on Tauri, so a second front end (the native UI of phase 7) or a command-line tool can use them; `apps/desktop/src-tauri` is the glue. Lints are set once in `[workspace.lints]` (ADR 37). Paths below are relative to the crate that holds them: `lib.rs`, `sidecar.rs`, `pty.rs`, `voice/` and `toolkit_watch.rs` are in `src-tauri`, `orchestration` is its own crate, everything else is in `crates/core`.
+The Rust code is one Cargo workspace (`Cargo.toml` at the repository root, one `target/` and `Cargo.lock`). `crates/core`, `crates/orchestration`, `crates/terminal` and `crates/voice` do not depend on Tauri, so a second front end (the native UI of phase 7) or a command-line tool can use them; `apps/desktop/src-tauri` is the glue. Lints are set once in `[workspace.lints]` (ADR 37). Paths below are relative to the crate that holds them: `lib.rs`, `sidecar.rs` and `toolkit_watch.rs` are in `src-tauri`, `orchestration`, `terminal` and `voice` are their own crates, everything else is in `crates/core`.
 
 | File | Responsibility |
 |---|---|
@@ -331,6 +331,7 @@ A session is opened lazily: viewing an old session only loads its history; the C
 | `memory_overview`, `memory_write`, `memory_create`, `memory_delete` | Settings → Memory: Claude Code's auto memory for the project (`~/.claude/projects/<encoded path>/memory`), the CLAUDE.md files and rules, with estimated tokens per session; writes only to listed files, creates and deletes only memory files (keeping `MEMORY.md` in step) |
 | `project_files` | The project's files for the chat's `@` picker: `git ls-files` (tracked and untracked, not ignored) in each repo, a plain walk elsewhere, at most 20 000 |
 | `orchestration_set_repo`, `orchestration_add_repo`, `orchestration_repo_status` | Which repos of a parent folder the project uses; each repo's branch and uncommitted changes |
+| `orchestration_export_report(fileName, text)` | Saves a stage's report as Markdown where the user picks in a save dialog the core opens; false when cancelled |
 | `orchestration_json_script`, `orchestration_run_command` | A plugin script that answers with JSON (setting options, pickers); a plugin script command |
 | `voice_status`, `voice_download_model`, `voice_start`, `voice_stop` | Push-to-talk; `voice_stop` returns the transcript; event `voice://download` reports model download progress |
 
