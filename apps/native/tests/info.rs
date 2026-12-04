@@ -1,4 +1,5 @@
-use cucicode_native::info::{parse_context, parse_history, parse_models, parse_sessions, pick_model, ModelChoice};
+use cucicode_native::autocomplete::CommandKind;
+use cucicode_native::info::{parse_commands, parse_context, parse_history, parse_models, parse_sessions, pick_model, ModelChoice};
 use serde_json::json;
 
 fn info() -> serde_json::Value {
@@ -43,4 +44,18 @@ fn sessions_and_history_survive_odd_input() {
     ]);
     assert_eq!(parse_history(&history).len(), 1);
     assert!(parse_history(&json!(null)).is_empty());
+}
+
+#[test]
+fn commands_are_read_from_chat_info_and_nameless_ones_are_dropped() {
+    let answer = json!({ "commands": [
+        { "name": "review", "description": "Review the changes", "argumentHint": "<pr>", "builtin": false },
+        { "name": "", "description": "no name" },
+        { "name": "compact" }
+    ] });
+    let commands = parse_commands(&answer);
+    assert_eq!(commands.len(), 2);
+    assert_eq!((commands[0].name.as_str(), commands[0].description.as_str(), commands[0].argument_hint.as_str(), commands[0].kind), ("review", "Review the changes", "<pr>", CommandKind::Command));
+    assert_eq!(commands[1].description, "");
+    assert!(parse_commands(&json!({})).is_empty());
 }

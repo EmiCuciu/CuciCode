@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 
+use crate::diff::{preview_for, DiffPreview};
 use cucicode_agent::events::TimelineEvent;
 use serde_json::Value;
 
@@ -21,10 +22,10 @@ pub enum Outcome {
 /// One row of the transcript.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Row {
-    User { text: String },
+    User { text: String, attachments: usize },
     Assistant { text: String },
     Thinking { text: String },
-    Tool { tool_use_id: String, name: String, summary: String, result: Option<String>, failed: bool, nested: usize },
+    Tool { tool_use_id: String, name: String, summary: String, result: Option<String>, failed: bool, truncated: bool, nested: usize, diff: Option<DiffPreview> },
     Permission { request_id: String, tool: String, summary: String, title: Option<String>, description: Option<String>, can_remember: bool, outcome: Option<Outcome> },
     Notice { error: bool, text: String },
     TurnEnd { cost_usd: f64, duration_ms: f64, failed: bool },
@@ -48,6 +49,9 @@ pub struct Transcript {
     pub status: Option<String>,
     pub session_id: Option<String>,
     pub model: Option<String>,
+    pub slash_commands: Vec<String>,
+    pub skills: Vec<String>,
+    pub agents: Vec<String>,
     pub total_cost_usd: f64,
     pub context_tokens: f64,
     pub context_window: f64,
@@ -137,9 +141,9 @@ impl Transcript {
     pub fn apply(&mut self, event: TimelineEvent) -> bool {
         let before = self.rows.len();
         match event {
-            TimelineEvent::UserMessage { base, text, .. } => {
+            TimelineEvent::UserMessage { base, text, attachment_count } => {
                 if !self.nest(&base.parent_tool_use_id) {
-                    self.push(Row::User { text });
+                    self.push(Row::User { text, attachments: attachment_count as usize });
                     self.run_state = RunState::Running;
                 }
             }
@@ -161,16 +165,18 @@ impl Transcript {
             }
             TimelineEvent::ToolCall { base, tool_use_id, tool_name, input, subagent_type, .. } => {
                 if !self.nest(&base.parent_tool_use_id) {
+                    let diff = preview_for(&tool_name, &input);
                     let name = subagent_type.map_or(tool_name, |kind| format!("Agent · {kind}"));
                     self.tools.insert(tool_use_id.clone(), self.rows.len());
-                    self.push(Row::Tool { tool_use_id, name, summary: summarize_input(&input), result: None, failed: false, nested: 0 });
+                    self.push(Row::Tool { tool_use_id, name, summary: summarize_input(&input), result: None, failed: false, truncated: false, nested: 0, diff });
                 }
             }
-            TimelineEvent::ToolResult { tool_use_id, content, is_error, .. } => {
+            TimelineEvent::ToolResult { tool_use_id, content, is_error, truncated: cut, .. } => {
                 if let Some(&index) = self.tools.get(&tool_use_id) {
-                    if let Some(Row::Tool { result, failed, .. }) = self.rows.get_mut(index) {
+                    if let Some(Row::Tool { result, failed, truncated, .. }) = self.rows.get_mut(index) {
                         *result = Some(content);
                         *failed = is_error;
+                        *truncated = cut;
                         self.touched = Some(index);
                     }
                 }
@@ -192,9 +198,12 @@ impl Transcript {
                     self.run_state = RunState::Running;
                 }
             }
-            TimelineEvent::SystemInit { session_id, model, .. } => {
+            TimelineEvent::SystemInit { session_id, model, slash_commands, skills, agents, .. } => {
                 self.session_id = Some(session_id);
                 self.model = Some(model);
+                self.slash_commands = slash_commands;
+                self.skills = skills;
+                self.agents = agents;
             }
             TimelineEvent::Status { status, .. } => self.status = Some(status).filter(|status| !status.is_empty()),
             TimelineEvent::SessionState { state, .. } => {

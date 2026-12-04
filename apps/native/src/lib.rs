@@ -2,13 +2,18 @@
 //! with no Node and no webview; GPUI (through gpui-kit) draws the screens.
 
 pub mod app;
+pub mod attachments;
+pub mod autocomplete;
 pub mod bridge;
 pub mod chat;
+pub mod diff;
 pub mod format;
 pub mod info;
 pub mod logging;
 pub mod question;
+pub mod queue;
 pub mod rows;
+pub mod tabs;
 pub mod timeline;
 pub mod transcript;
 

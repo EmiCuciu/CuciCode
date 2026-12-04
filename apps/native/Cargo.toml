@@ -8,7 +8,8 @@ description = "CuciCode Native: a GPU-drawn desktop client for Claude Code on th
 [workspace]
 
 [dependencies]
-gpui-kit = "=0.12.0"
+gpui-kit = { version = "=0.12.0", features = ["syntect"] }
+base64 = "=0.23.1"
 cucicode-agent = { path = "../../crates/agent" }
 cucicode-core = { path = "../../crates/core" }
 serde_json = { version = "=1.0.154", features = ["preserve_order"] }

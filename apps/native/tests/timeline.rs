@@ -1,4 +1,5 @@
 use cucicode_agent::events::TimelineEvent;
+use cucicode_native::diff::DiffKind;
 use cucicode_native::timeline::{summarize_input, Outcome, Row, RunState, Transcript};
 use serde_json::{json, Value};
 
@@ -22,7 +23,7 @@ fn a_turn_streams_then_settles_into_rows() {
     assert!(transcript.draft.is_empty());
     transcript.apply(event(json!({ "kind": "result", "subtype": "success", "isError": false, "durationMs": 900.0, "numTurns": 1.0, "estimatedCostUsd": 0.01, "modelUsage": {}, "errors": [] })));
     assert_eq!(transcript.run_state, RunState::Idle);
-    assert_eq!(transcript.rows, vec![Row::User { text: "hi".into() }, Row::Assistant { text: "Hello".into() }, Row::TurnEnd { cost_usd: 0.01, duration_ms: 900.0, failed: false }]);
+    assert_eq!(transcript.rows, vec![Row::User { text: "hi".into(), attachments: 0 }, Row::Assistant { text: "Hello".into() }, Row::TurnEnd { cost_usd: 0.01, duration_ms: 900.0, failed: false }]);
     assert!((transcript.total_cost_usd - 0.01).abs() < f64::EPSILON);
 }
 
@@ -36,7 +37,19 @@ fn tool_results_fill_their_row_and_subagent_work_is_counted_not_listed() {
     }
     transcript.apply(nested);
     transcript.apply(event(json!({ "kind": "tool_result", "toolUseId": "t1", "content": "done", "isError": false, "truncated": false })));
-    assert_eq!(transcript.rows, vec![Row::Tool { tool_use_id: "t1".into(), name: "Agent · Explore".into(), summary: "map the repo".into(), result: Some("done".into()), failed: false, nested: 1 }]);
+    assert_eq!(
+        transcript.rows,
+        vec![Row::Tool {
+            tool_use_id: "t1".into(),
+            name: "Agent · Explore".into(),
+            summary: "map the repo".into(),
+            result: Some("done".into()),
+            failed: false,
+            truncated: false,
+            nested: 1,
+            diff: None
+        }]
+    );
 }
 
 #[test]
@@ -73,4 +86,36 @@ fn inputs_are_summarised_on_one_line() {
     assert_eq!(summarize_input(&json!({ "file_path": "src/a.rs", "old_string": "x" })), "src/a.rs");
     assert_eq!(summarize_input(&json!({ "a": 1 })), "{\"a\":1}");
     assert_eq!(summarize_input(&json!({ "command": "x".repeat(200) })).chars().count(), 161);
+}
+
+#[test]
+fn the_user_row_counts_its_attachments() {
+    let mut transcript = Transcript::default();
+    transcript.apply(event(json!({ "kind": "user_message", "text": "look", "attachmentCount": 2 })));
+    assert_eq!(transcript.rows, vec![Row::User { text: "look".into(), attachments: 2 }]);
+}
+
+#[test]
+fn an_edit_row_carries_its_diff_and_a_cut_result_is_flagged() {
+    let mut transcript = Transcript::default();
+    transcript.apply(event(json!({ "kind": "tool_call", "toolUseId": "t1", "toolName": "Edit", "input": { "file_path": "a.rs", "old_string": "x", "new_string": "y" }, "subagentType": null })));
+    transcript.apply(event(json!({ "kind": "tool_result", "toolUseId": "t1", "content": "updated", "isError": false, "truncated": true })));
+    let Row::Tool { diff: Some(diff), truncated, .. } = &transcript.rows[0] else {
+        panic!("the row has no diff: {:?}", transcript.rows[0]);
+    };
+    assert!(*truncated);
+    assert_eq!(diff.path, "a.rs");
+    assert_eq!(diff.lines.iter().map(|line| line.kind).collect::<Vec<_>>(), [DiffKind::Removed, DiffKind::Added]);
+}
+
+#[test]
+fn system_init_keeps_the_commands_skills_and_agents_for_the_menus() {
+    let mut transcript = Transcript::default();
+    transcript.apply(event(json!({
+        "kind": "system_init", "sessionId": "s", "model": "m", "permissionMode": "default", "cwd": ".", "claudeCodeVersion": "1", "authSource": "none", "outputStyle": "default",
+        "effort": null, "tools": [], "slashCommands": ["compact"], "terminalSlashCommands": [], "skills": ["cucicode:build"], "agents": ["Explore"], "mcpServers": [], "plugins": []
+    })));
+    assert_eq!(transcript.slash_commands, ["compact"]);
+    assert_eq!(transcript.skills, ["cucicode:build"]);
+    assert_eq!(transcript.agents, ["Explore"]);
 }
