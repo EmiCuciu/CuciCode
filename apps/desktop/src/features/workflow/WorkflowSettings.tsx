@@ -333,6 +333,7 @@ export function WorkflowSettings({ project }: { project: Project | null }) {
   const [personal, setPersonal] = useState(false);
   const [agents, setAgents] = useState<ToolkitItem[]>([]);
   const [paths, setPaths] = useState('');
+  const [branches, setBranches] = useState('');
   const [commands, setCommands] = useState('');
   const [tools, setTools] = useState('');
   const projectId = project?.id ?? null;
@@ -360,6 +361,7 @@ export function WorkflowSettings({ project }: { project: Project | null }) {
   useEffect(() => {
     if (config) {
       setPaths(config.git.protectedPaths.join('\n'));
+      setBranches(config.git.protectedBranches.join('\n'));
       setCommands(config.checks.commands.join('\n'));
       setTools(config.workers.allowedTools.join('\n'));
     }
@@ -470,6 +472,21 @@ export function WorkflowSettings({ project }: { project: Project | null }) {
           <textarea rows={4} className={`${input} w-full font-mono text-[12px]`} value={paths} onChange={(event) => setPaths(event.target.value)} />
           <button type="button" className="mt-1 rounded border border-line px-2 py-0.5 hover:bg-raised" onClick={() => save('git', { ...config.git, protectedPaths: lines(paths) })}>
             Save protected paths
+          </button>
+        </div>
+        <div className="mt-3">
+          <div>
+            Protected branches <Source value={from('git', 'protectedBranches')} of={DEF.git.protectedBranches} />
+          </div>
+          <p className="text-muted">Agents never edit, commit, merge or push on these branches: they create a branch first, and you merge after review. In a folder without git they first create the repository. Enforced by a hook in the CuciCode plugin.</p>
+          <label className="mt-1 flex items-center gap-2">
+            <input type="checkbox" checked={config.git.branchGuard === 'block'} onChange={(event) => save('git', { ...config.git, branchGuard: event.target.checked ? 'block' : 'off' })} />
+            Enforce
+            <Source value={from('git', 'branchGuard')} of={DEF.git.branchGuard} />
+          </label>
+          <textarea rows={3} aria-label="Protected branches" className={`${input} mt-1 w-full font-mono text-[12px]`} value={branches} onChange={(event) => setBranches(event.target.value)} />
+          <button type="button" className="mt-1 rounded border border-line px-2 py-0.5 hover:bg-raised" onClick={() => save('git', { ...config.git, protectedBranches: lines(branches) })}>
+            Save protected branches
           </button>
         </div>
       </Card>

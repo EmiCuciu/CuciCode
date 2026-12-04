@@ -19,6 +19,8 @@ export interface WorkflowConfig {
     requireCi: boolean;
     maxParallelWorktrees: number;
     protectedPaths: string[];
+    protectedBranches: string[];
+    branchGuard: 'block' | 'off';
   };
   checks: { commands: string[] };
   stories: { target: 'folder'; folder: string };
@@ -65,12 +67,13 @@ function defaultRoles(): Record<Role, RoleRoute> {
 }
 
 export const DEFAULT_PROTECTED_PATHS = ['.env*', '**/secrets/**', '**/migrations/**'];
+export const DEFAULT_PROTECTED_BRANCHES = ['main', 'master', 'develop', 'development', 'staging', 'production'];
 
 export function defaultConfig(): WorkflowConfig {
   return {
     pipeline: { approvals: { plan: true, stories: true, checks: false, review: true }, maxFixRounds: 2 },
     routing: { mode: 'auto', roles: defaultRoles() },
-    git: { pushMode: 'local', mergeMode: 'approval', requireCi: false, maxParallelWorktrees: 2, protectedPaths: [...DEFAULT_PROTECTED_PATHS] },
+    git: { pushMode: 'local', mergeMode: 'approval', requireCi: false, maxParallelWorktrees: 2, protectedPaths: [...DEFAULT_PROTECTED_PATHS], protectedBranches: [...DEFAULT_PROTECTED_BRANCHES], branchGuard: 'block' },
     checks: { commands: [] },
     stories: { target: 'folder', folder: 'Stories' },
     budget: { maxTurnsPerTask: 0, warnAtPercent: 80, downgrade: { enabled: false, atPercent: 90, model: 'haiku' } },
@@ -140,6 +143,8 @@ function applyLayer(base: WorkflowConfig, layer: Dict | undefined): WorkflowConf
       requireCi: bool(git?.requireCi, base.git.requireCi),
       maxParallelWorktrees: int(git?.maxParallelWorktrees, base.git.maxParallelWorktrees, 1, 8),
       protectedPaths: strings(git?.protectedPaths, base.git.protectedPaths),
+      protectedBranches: strings(git?.protectedBranches, base.git.protectedBranches),
+      branchGuard: oneOf(git?.branchGuard, ['block', 'off'] as const, base.git.branchGuard),
     },
     checks: { commands: strings(checks?.commands, base.checks.commands) },
     stories: { target: 'folder', folder: text(stories?.folder, base.stories.folder) || 'Stories' },

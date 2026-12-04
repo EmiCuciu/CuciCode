@@ -1,3 +1,4 @@
+import { decideGitCommand } from './branches.mjs';
 import { firstMatch, protectedPatterns, relativeTarget } from './paths.mjs';
 
 const DANGEROUS = [
@@ -55,5 +56,5 @@ export function decideCommand(event, env) {
   if (target !== null) {
     return `${target} is a protected path, so the shell may not write to it either. Report it as blocked and let the user act.`;
   }
-  return null;
+  return decideGitCommand(command, cwd, projectDir);
 }
