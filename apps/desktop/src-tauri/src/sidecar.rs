@@ -102,29 +102,17 @@ impl Sidecar {
         if let Some(node) = std::env::var_os("CUCICODE_NODE") {
             return node;
         }
-        std::env::current_exe()
-            .ok()
-            .and_then(|exe| exe.parent().map(|dir| dir.join(BUNDLED_NODE)))
-            .filter(|path| path.is_file())
-            .map_or_else(|| "node".into(), PathBuf::into_os_string)
+        std::env::current_exe().ok().and_then(|exe| exe.parent().map(|dir| dir.join(BUNDLED_NODE))).filter(|path| path.is_file()).map_or_else(|| "node".into(), PathBuf::into_os_string)
     }
 
     fn spawn(&self) -> AppResult<ChildStdin> {
         let script = self.script_path();
         if !script.is_file() {
-            return Err(AppError::Sidecar(format!(
-                "{} not found; run \"npm run build:sidecar\" in the repository root",
-                script.display()
-            )));
+            return Err(AppError::Sidecar(format!("{} not found; run \"npm run build:sidecar\" in the repository root", script.display())));
         }
         let mut command = Command::new(Self::node_program());
         command.env_clear().envs(crate::system_env::current());
-        command
-            .arg(&script)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true);
+        command.arg(&script).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
         #[cfg(windows)]
         {
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -167,11 +155,7 @@ impl Sidecar {
             if stdin.is_none() {
                 *stdin = Some(self.spawn()?);
             }
-            self.shared
-                .pending
-                .lock()
-                .map_err(|_| AppError::Sidecar("request table is poisoned".into()))?
-                .insert(id.clone(), sender);
+            self.shared.pending.lock().map_err(|_| AppError::Sidecar("request table is poisoned".into()))?.insert(id.clone(), sender);
             let pipe = stdin.as_mut().ok_or_else(|| AppError::Sidecar("sidecar is not running".into()))?;
             if let Err(error) = pipe.write_all(line.as_bytes()).await {
                 *stdin = None;

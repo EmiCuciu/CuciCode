@@ -52,18 +52,10 @@ fn leaves<'a>(source: &'a SettingsSource, into: &mut BTreeMap<String, Vec<Leaf<'
         match value.as_object() {
             Some(children) if !children.is_empty() => {
                 for (child, child_value) in children {
-                    into.entry(format!("{key}.{child}")).or_default().push(Leaf {
-                        scope: source.scope,
-                        path: &source.path,
-                        value: child_value,
-                    });
+                    into.entry(format!("{key}.{child}")).or_default().push(Leaf { scope: source.scope, path: &source.path, value: child_value });
                 }
             }
-            _ => into.entry(key.clone()).or_default().push(Leaf {
-                scope: source.scope,
-                path: &source.path,
-                value,
-            }),
+            _ => into.entry(key.clone()).or_default().push(Leaf { scope: source.scope, path: &source.path, value }),
         }
     }
 }
@@ -94,13 +86,7 @@ pub fn resolve(sources: &[SettingsSource]) -> Vec<ResolvedSetting> {
             } else {
                 (winner.value.clone(), vec![winner.scope])
             };
-            Some(ResolvedSetting {
-                key,
-                value,
-                scope: winner.scope,
-                path: winner.path.to_string(),
-                merged_from,
-            })
+            Some(ResolvedSetting { key, value, scope: winner.scope, path: winner.path.to_string(), merged_from })
         })
         .collect()
 }
@@ -121,11 +107,7 @@ fn managed_file_source(dir: &Path) -> AppResult<Option<SettingsSource>> {
     }
     let drop_in_dir = dir.join("managed-settings.d");
     if let Ok(entries) = fs::read_dir(&drop_in_dir) {
-        let mut files: Vec<PathBuf> = entries
-            .filter_map(Result::ok)
-            .map(|entry| entry.path())
-            .filter(|path| path.extension().is_some_and(|extension| extension == "json"))
-            .collect();
+        let mut files: Vec<PathBuf> = entries.filter_map(Result::ok).map(|entry| entry.path()).filter(|path| path.extension().is_some_and(|extension| extension == "json")).collect();
         files.sort();
         for file in files {
             if let Some(Value::Object(object)) = read_optional(&file)? {
@@ -134,11 +116,7 @@ fn managed_file_source(dir: &Path) -> AppResult<Option<SettingsSource>> {
             }
         }
     }
-    Ok(found.then(|| SettingsSource {
-        scope: Scope::Managed,
-        path: main.display().to_string(),
-        value: Value::Object(merged),
-    }))
+    Ok(found.then(|| SettingsSource { scope: Scope::Managed, path: main.display().to_string(), value: Value::Object(merged) }))
 }
 
 #[cfg(windows)]
@@ -146,11 +124,7 @@ fn registry_policy(hive: winreg::HKEY, label: &str) -> Option<SettingsSource> {
     const KEY: &str = r"SOFTWARE\Policies\ClaudeCode";
     let text: String = winreg::RegKey::predef(hive).open_subkey(KEY).ok()?.get_value("Settings").ok()?;
     let value: Value = serde_json::from_str(&text).ok()?;
-    Some(SettingsSource {
-        scope: Scope::Managed,
-        path: format!(r"{label}\{KEY}\Settings"),
-        value,
-    })
+    Some(SettingsSource { scope: Scope::Managed, path: format!(r"{label}\{KEY}\Settings"), value })
 }
 
 #[cfg(windows)]
@@ -197,11 +171,7 @@ fn managed_source(locations: &SettingsLocations) -> AppResult<Option<SettingsSou
 }
 
 fn file_source(scope: Scope, path: PathBuf) -> AppResult<Option<SettingsSource>> {
-    Ok(read_optional(&path)?.map(|value| SettingsSource {
-        scope,
-        path: path.display().to_string(),
-        value,
-    }))
+    Ok(read_optional(&path)?.map(|value| SettingsSource { scope, path: path.display().to_string(), value }))
 }
 
 /// Loads every settings file that exists, ordered from highest to lowest precedence.
@@ -246,10 +216,8 @@ fn writable_file(locations: &SettingsLocations, scope: Scope, project_path: Opti
 
 /// Lists the managed source (if any) and every file the user can write to.
 pub fn scope_files(locations: &SettingsLocations, project_path: Option<&Path>) -> AppResult<Vec<ScopeFile>> {
-    let mut files: Vec<ScopeFile> = managed_source(locations)?
-        .into_iter()
-        .map(|source| ScopeFile { scope: Scope::Managed, path: source.path, exists: true, writable: false, value: object_or_empty(source.value) })
-        .collect();
+    let mut files: Vec<ScopeFile> =
+        managed_source(locations)?.into_iter().map(|source| ScopeFile { scope: Scope::Managed, path: source.path, exists: true, writable: false, value: object_or_empty(source.value) }).collect();
     let scopes: &[Scope] = if project_path.is_some() { &[Scope::Local, Scope::Project, Scope::User] } else { &[Scope::User] };
     for scope in scopes {
         let path = writable_file(locations, *scope, project_path)?;

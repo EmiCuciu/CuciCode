@@ -80,15 +80,11 @@ fn last_activity(project_path: &Path) -> Option<u64> {
 }
 
 pub fn describe(project_path: &Path) -> Project {
-    let status = git(project_path, &["status", "--porcelain=v2", "--branch"])
-        .map(|output| parse_status(&output))
-        .unwrap_or_default();
+    let status = git(project_path, &["status", "--porcelain=v2", "--branch"]).map(|output| parse_status(&output)).unwrap_or_default();
     let remote = git(project_path, &["remote", "get-url", "origin"]).and_then(|url| remote_host(&url));
     Project {
         id: encode_project_path(project_path),
-        name: project_path
-            .file_name()
-            .map_or_else(|| project_path.display().to_string(), |name| name.to_string_lossy().into_owned()),
+        name: project_path.file_name().map_or_else(|| project_path.display().to_string(), |name| name.to_string_lossy().into_owned()),
         path: project_path.display().to_string(),
         branch: status.branch,
         dirty: status.dirty,
@@ -99,11 +95,7 @@ pub fn describe(project_path: &Path) -> Project {
 
 fn registered_paths() -> AppResult<Vec<PathBuf>> {
     let document = load_document(&user_settings_path()?)?;
-    Ok(document
-        .get("projects")
-        .and_then(Value::as_array)
-        .map(|items| items.iter().filter_map(Value::as_str).map(PathBuf::from).collect())
-        .unwrap_or_default())
+    Ok(document.get("projects").and_then(Value::as_array).map(|items| items.iter().filter_map(Value::as_str).map(PathBuf::from).collect()).unwrap_or_default())
 }
 
 fn save_paths(paths: &[PathBuf]) -> AppResult<()> {

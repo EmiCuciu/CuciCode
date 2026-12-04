@@ -59,10 +59,7 @@ pub struct ProjectSettings {
 }
 
 pub fn read_project_settings(project_path: &Path) -> AppResult<ProjectSettings> {
-    Ok(ProjectSettings {
-        shared: load_document(&project_shared_settings_path(project_path))?,
-        local: load_document(&project_local_settings_path(project_path))?,
-    })
+    Ok(ProjectSettings { shared: load_document(&project_shared_settings_path(project_path))?, local: load_document(&project_local_settings_path(project_path))? })
 }
 
 /// Sets or removes one top-level section (for example "pipeline" or "git") in the shared or personal file.
@@ -137,10 +134,7 @@ pub fn load_document(path: &Path) -> AppResult<Map<String, Value>> {
     };
     let version = document.get("version").and_then(Value::as_u64).unwrap_or(SETTINGS_VERSION);
     if version > SETTINGS_VERSION {
-        return Err(AppError::Invalid(format!(
-            "{} was written by a newer CuciCode (version {version}); this build understands version {SETTINGS_VERSION}",
-            path.display()
-        )));
+        return Err(AppError::Invalid(format!("{} was written by a newer CuciCode (version {version}); this build understands version {SETTINGS_VERSION}", path.display())));
     }
     Ok(document)
 }

@@ -11,11 +11,7 @@ pub struct Origin<'a> {
 }
 
 fn hook_summary(handler: &Value) -> String {
-    ["command", "url", "prompt", "tool"]
-        .iter()
-        .find_map(|key| handler.get(key).and_then(Value::as_str))
-        .unwrap_or_default()
-        .to_owned()
+    ["command", "url", "prompt", "tool"].iter().find_map(|key| handler.get(key).and_then(Value::as_str)).unwrap_or_default().to_owned()
 }
 
 /// Reads the `hooks` object of a settings file or a plugin's `hooks.json`.
@@ -76,10 +72,7 @@ pub fn mcp_servers(servers: &Value, origin: &Origin) -> Vec<ToolkitItem> {
         .map(|(name, config)| {
             let command = config.get("command").and_then(Value::as_str);
             let url = config.get("url").and_then(Value::as_str);
-            let transport = config
-                .get("type")
-                .and_then(Value::as_str)
-                .unwrap_or(if url.is_some() && command.is_none() { "http" } else { "stdio" });
+            let transport = config.get("type").and_then(Value::as_str).unwrap_or(if url.is_some() && command.is_none() { "http" } else { "stdio" });
             let args: Vec<&str> = config.get("args").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
             let summary = match (command, url) {
                 (Some(command), _) => format!("{command} {}", args.join(" ")).trim().to_owned(),

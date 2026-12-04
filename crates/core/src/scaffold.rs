@@ -47,11 +47,7 @@ fn invalid(message: impl Into<String>) -> AppError {
 
 /// A folder name that works on every platform and as a repository name.
 pub fn check_name(name: &str) -> AppResult<()> {
-    let valid = !name.is_empty()
-        && name.len() <= 100
-        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')
-        && !name.starts_with('.')
-        && !name.ends_with('.');
+    let valid = !name.is_empty() && name.len() <= 100 && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.') && !name.starts_with('.') && !name.ends_with('.');
     valid.then_some(()).ok_or_else(|| invalid("use letters, digits, - _ and . for the project name"))
 }
 
@@ -272,7 +268,10 @@ pub fn scaffold(spec: &ScaffoldSpec) -> AppResult<(PathBuf, Vec<StepResult>)> {
             }
             if spec.pipeline {
                 patch.insert("pipeline".into(), json!({ "approvals": { "plan": true, "stories": true, "checks": false, "review": true }, "maxFixRounds": 2 }));
-                patch.insert("git".into(), json!({ "pushMode": "local", "mergeMode": "approval", "requireCi": false, "maxParallelWorktrees": 2, "protectedPaths": [".env*", "**/secrets/**", "**/migrations/**"] }));
+                patch.insert(
+                    "git".into(),
+                    json!({ "pushMode": "local", "mergeMode": "approval", "requireCi": false, "maxParallelWorktrees": 2, "protectedPaths": [".env*", "**/secrets/**", "**/migrations/**"] }),
+                );
             }
             if spec.predefined_routing {
                 patch.insert("routing".into(), json!({ "mode": "predefined" }));

@@ -210,8 +210,7 @@ impl Voice {
             return Ok(Arc::clone(context));
         }
         let path = self.model_path();
-        let context = WhisperContext::new_with_params(&path, WhisperContextParameters::default())
-            .map_err(|error| voice_error(format!("cannot load the speech model: {error}")))?;
+        let context = WhisperContext::new_with_params(&path, WhisperContextParameters::default()).map_err(|error| voice_error(format!("cannot load the speech model: {error}")))?;
         let context = Arc::new(context);
         *cached = Some(Arc::clone(&context));
         Ok(context)

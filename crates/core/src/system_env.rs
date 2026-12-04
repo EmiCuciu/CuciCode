@@ -91,10 +91,7 @@ fn saved(hive: winreg::HKEY, key: &str) -> Vec<Saved> {
     let Ok(key) = winreg::RegKey::predef(hive).open_subkey(key) else {
         return Vec::new();
     };
-    key.enum_values()
-        .filter_map(Result::ok)
-        .filter_map(|(name, raw)| String::from_reg_value(&raw).ok().map(|value| Saved { name, value, expand: raw.vtype == REG_EXPAND_SZ }))
-        .collect()
+    key.enum_values().filter_map(Result::ok).filter_map(|(name, raw)| String::from_reg_value(&raw).ok().map(|value| Saved { name, value, expand: raw.vtype == REG_EXPAND_SZ })).collect()
 }
 
 /// The current environment for child processes. On Windows the saved user and machine variables are

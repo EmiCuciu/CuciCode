@@ -154,7 +154,12 @@ pub fn parse_timestamp_ms(text: &str) -> Option<u64> {
     if !(1..=12).contains(&month) || !(1..=31).contains(&day) || hour > 23 || minute > 59 || second > 60 {
         return None;
     }
-    let millis = text.get(19..).and_then(|rest| rest.strip_prefix('.')).map(|rest| rest.chars().take_while(char::is_ascii_digit).take(3).collect::<String>()).and_then(|digits| format!("{digits:0<3}").parse::<u64>().ok()).unwrap_or(0);
+    let millis = text
+        .get(19..)
+        .and_then(|rest| rest.strip_prefix('.'))
+        .map(|rest| rest.chars().take_while(char::is_ascii_digit).take(3).collect::<String>())
+        .and_then(|digits| format!("{digits:0<3}").parse::<u64>().ok())
+        .unwrap_or(0);
     // Days from the civil date (proleptic Gregorian), counted from 1970-01-01.
     let shifted_year = if month <= 2 { year - 1 } else { year };
     let era = shifted_year / 400;
@@ -188,7 +193,8 @@ pub fn read_transcript(reader: impl BufRead, project: &str, session_id: &str, ag
         }
         let hour = timestamp - timestamp % HOUR_MS;
         let key = (project.to_owned(), session_id.to_owned(), agent.to_owned(), model.clone(), hour);
-        let row = rows.entry(key).or_insert_with(|| UsageRow { project: project.to_owned(), session_id: session_id.to_owned(), agent: agent.to_owned(), model, hour_start_ms: hour, ..UsageRow::default() });
+        let row =
+            rows.entry(key).or_insert_with(|| UsageRow { project: project.to_owned(), session_id: session_id.to_owned(), agent: agent.to_owned(), model, hour_start_ms: hour, ..UsageRow::default() });
         row.input += usage.input_tokens;
         row.output += usage.output_tokens;
         row.cache_read += usage.cache_read_input_tokens;
@@ -246,7 +252,9 @@ pub fn scan(projects_dir: &Path, since_ms: u64) -> Vec<UsageRow> {
         }
     }
     let mut list: Vec<UsageRow> = rows.into_values().collect();
-    list.sort_by(|left, right| (left.hour_start_ms, &left.project, &left.session_id, &left.agent, &left.model).cmp(&(right.hour_start_ms, &right.project, &right.session_id, &right.agent, &right.model)));
+    list.sort_by(|left, right| {
+        (left.hour_start_ms, &left.project, &left.session_id, &left.agent, &left.model).cmp(&(right.hour_start_ms, &right.project, &right.session_id, &right.agent, &right.model))
+    });
     list
 }
 

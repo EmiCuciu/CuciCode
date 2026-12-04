@@ -2,10 +2,10 @@ mod conflicts;
 pub mod edit;
 mod embedded;
 mod files;
-pub mod validate;
 pub mod frontmatter;
 pub mod model;
 mod plugins;
+pub mod validate;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -92,20 +92,12 @@ fn scan_locations(locations: &Locations, project: Option<&Path>) -> AppResult<To
     items.extend(mcp_from_file(&managed.join("managed-mcp.json"), ItemScope::Managed, "managed-mcp.json", None, |document| document.get("mcpServers"))?);
     if let Some(project) = project {
         items.extend(mcp_from_file(user_state, ItemScope::Local, ".claude.json", None, |document| {
-            document
-                .get("projects")?
-                .as_object()?
-                .iter()
-                .find(|(key, _)| same_project(key, project))
-                .and_then(|(_, entry)| entry.get("mcpServers"))
+            document.get("projects")?.as_object()?.iter().find(|(key, _)| same_project(key, project)).and_then(|(_, entry)| entry.get("mcpServers"))
         })?);
         items.extend(mcp_from_file(&project.join(".mcp.json"), ItemScope::Project, ".mcp.json", None, |document| document.get("mcpServers"))?);
     }
 
-    let enabled: HashMap<String, bool> = resolve(&sources)
-        .into_iter()
-        .filter_map(|setting| Some((setting.key.strip_prefix("enabledPlugins.")?.to_owned(), setting.value.as_bool()?)))
-        .collect();
+    let enabled: HashMap<String, bool> = resolve(&sources).into_iter().filter_map(|setting| Some((setting.key.strip_prefix("enabledPlugins.")?.to_owned(), setting.value.as_bool()?))).collect();
     let plugins_dir = config.join("plugins");
     let installed = plugins::installed(&plugins_dir, project, &enabled)?;
     for plugin in installed.iter().filter(|plugin| plugin.enabled) {
@@ -118,9 +110,7 @@ fn scan_locations(locations: &Locations, project: Option<&Path>) -> AppResult<To
             let origin = Origin { scope: ItemScope::Plugin, path: &path, relative_path: "hooks/hooks.json", plugin: Some(name), editable: false };
             items.extend(embedded::hooks(document.get("hooks").unwrap_or(&document), &origin));
         }
-        items.extend(mcp_from_file(&root.join(".mcp.json"), ItemScope::Plugin, ".mcp.json", Some(name), |document| {
-            Some(document.get("mcpServers").unwrap_or(document))
-        })?);
+        items.extend(mcp_from_file(&root.join(".mcp.json"), ItemScope::Plugin, ".mcp.json", Some(name), |document| Some(document.get("mcpServers").unwrap_or(document)))?);
     }
 
     conflicts::annotate(&mut items);
@@ -137,10 +127,7 @@ pub fn system_roots(project: Option<PathBuf>) -> AppResult<edit::Roots> {
 pub fn enabled_plugins(project: Option<&Path>) -> AppResult<Vec<model::PluginInfo>> {
     let settings = SettingsLocations::system()?;
     let sources = load_sources(&settings, project)?;
-    let enabled: HashMap<String, bool> = resolve(&sources)
-        .into_iter()
-        .filter_map(|setting| Some((setting.key.strip_prefix("enabledPlugins.")?.to_owned(), setting.value.as_bool()?)))
-        .collect();
+    let enabled: HashMap<String, bool> = resolve(&sources).into_iter().filter_map(|setting| Some((setting.key.strip_prefix("enabledPlugins.")?.to_owned(), setting.value.as_bool()?))).collect();
     Ok(plugins::installed(&settings.config_dir.join("plugins"), project, &enabled)?.into_iter().filter(|plugin| plugin.enabled).collect())
 }
 

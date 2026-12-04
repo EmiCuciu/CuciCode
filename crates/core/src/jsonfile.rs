@@ -16,20 +16,14 @@ pub fn read_optional(path: &Path) -> AppResult<Option<Value>> {
     if text.trim().is_empty() {
         return Ok(None);
     }
-    serde_json::from_str(text).map(Some).map_err(|source| AppError::Json {
-        path: path.display().to_string(),
-        source,
-    })
+    serde_json::from_str(text).map(Some).map_err(|source| AppError::Json { path: path.display().to_string(), source })
 }
 
 pub fn write_atomic(path: &Path, value: &Value) -> AppResult<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let mut text = serde_json::to_string_pretty(value).map_err(|source| AppError::Json {
-        path: path.display().to_string(),
-        source,
-    })?;
+    let mut text = serde_json::to_string_pretty(value).map_err(|source| AppError::Json { path: path.display().to_string(), source })?;
     text.push('\n');
     let temporary = path.with_extension("json.tmp");
     fs::write(&temporary, text)?;

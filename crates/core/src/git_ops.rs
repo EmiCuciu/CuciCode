@@ -153,10 +153,7 @@ pub fn worktree_add(project: &Path, id: &str) -> AppResult<Worktree> {
             git(project, &["worktree", "add", "-b", &branch, &path_text, &base])?;
         }
     }
-    worktree_list(project)?
-        .into_iter()
-        .find(|worktree| worktree.story_id == id)
-        .ok_or_else(|| invalid(format!("the worktree for {id} was not created")))
+    worktree_list(project)?.into_iter().find(|worktree| worktree.story_id == id).ok_or_else(|| invalid(format!("the worktree for {id} was not created")))
 }
 
 pub fn worktree_remove(project: &Path, id: &str, delete_branch: bool) -> AppResult<()> {
@@ -279,13 +276,7 @@ pub fn parse_commit_log(output: &str) -> Vec<StoryCommit> {
         .lines()
         .filter_map(|line| {
             let mut parts = line.splitn(4, '\t');
-            Some(StoryCommit {
-                sha: parts.next()?.to_owned(),
-                short: parts.next()?.to_owned(),
-                date: parts.next()?.to_owned(),
-                subject: parts.next().unwrap_or_default().to_owned(),
-                is_base: false,
-            })
+            Some(StoryCommit { sha: parts.next()?.to_owned(), short: parts.next()?.to_owned(), date: parts.next()?.to_owned(), subject: parts.next().unwrap_or_default().to_owned(), is_base: false })
         })
         .filter(|commit| !commit.sha.is_empty())
         .collect()

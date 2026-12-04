@@ -5,10 +5,7 @@ pub enum AppError {
     #[error("{0}")]
     Io(#[from] std::io::Error),
     #[error("invalid JSON in {path}: {source}")]
-    Json {
-        path: String,
-        source: serde_json::Error,
-    },
+    Json { path: String, source: serde_json::Error },
     #[error("sidecar: {0}")]
     Sidecar(String),
     #[error("{0}")]

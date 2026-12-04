@@ -222,12 +222,7 @@ fn script_ref(value: Option<&Value>) -> Option<ScriptRef> {
     let args = record
         .get("args")
         .and_then(Value::as_object)
-        .map(|args| {
-            args.iter()
-                .filter(|(key, _)| identifier(key))
-                .map(|(key, value)| (key.clone(), value.as_str().map_or_else(|| value.to_string(), str::to_owned)))
-                .collect()
-        })
+        .map(|args| args.iter().filter(|(key, _)| identifier(key)).map(|(key, value)| (key.clone(), value.as_str().map_or_else(|| value.to_string(), str::to_owned))).collect())
         .unwrap_or_default();
     Some(ScriptRef { script, args })
 }

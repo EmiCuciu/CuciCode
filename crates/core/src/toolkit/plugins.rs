@@ -37,10 +37,7 @@ pub fn installed(plugins_dir: &Path, project: Option<&Path>, enabled: &HashMap<S
             let Some(path) = install.get("installPath").and_then(Value::as_str) else {
                 continue;
             };
-            let for_other_project = install
-                .get("projectPath")
-                .and_then(Value::as_str)
-                .is_some_and(|owner| project.is_none_or(|current| !same_path(owner, current)));
+            let for_other_project = install.get("projectPath").and_then(Value::as_str).is_some_and(|owner| project.is_none_or(|current| !same_path(owner, current)));
             if for_other_project {
                 continue;
             }
@@ -70,12 +67,7 @@ fn available_plugins(marketplace_dir: &Path) -> Vec<AvailablePlugin> {
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
-        .filter_map(|plugin| {
-            Some(AvailablePlugin {
-                name: plugin.get("name")?.as_str()?.to_owned(),
-                description: plugin.get("description").and_then(Value::as_str).map(str::to_owned),
-            })
-        })
+        .filter_map(|plugin| Some(AvailablePlugin { name: plugin.get("name")?.as_str()?.to_owned(), description: plugin.get("description").and_then(Value::as_str).map(str::to_owned) }))
         .collect()
 }
 

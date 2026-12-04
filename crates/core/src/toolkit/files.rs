@@ -28,10 +28,7 @@ fn text_field(frontmatter: &Map<String, Value>, key: &str) -> Option<String> {
 }
 
 fn first_line(body: &str) -> Option<String> {
-    body.lines()
-        .map(|line| line.trim().trim_start_matches('#').trim())
-        .find(|line| !line.is_empty())
-        .map(|line| line.chars().take(160).collect())
+    body.lines().map(|line| line.trim().trim_start_matches('#').trim()).find(|line| !line.is_empty()).map(|line| line.chars().take(160).collect())
 }
 
 fn command_name(file: &Path, commands_dir: &Path) -> String {
@@ -104,11 +101,7 @@ pub fn scan_root(root: &Root) -> Vec<ToolkitItem> {
         items.extend(markdown_files(&dir).filter_map(|entry| item_from_file(kind, entry.path(), root, name_base)));
     }
     let skills = root.dir.join("skills");
-    items.extend(
-        markdown_files(&skills)
-            .filter(|entry| entry.file_name() == "SKILL.md")
-            .filter_map(|entry| item_from_file(ItemKind::Skill, entry.path(), root, &skills)),
-    );
+    items.extend(markdown_files(&skills).filter(|entry| entry.file_name() == "SKILL.md").filter_map(|entry| item_from_file(ItemKind::Skill, entry.path(), root, &skills)));
     items
 }
 

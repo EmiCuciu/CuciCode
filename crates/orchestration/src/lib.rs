@@ -281,10 +281,7 @@ fn repo_summary(document: &Value) -> (Vec<String>, Vec<String>) {
         .get("components")
         .and_then(Value::as_array)
         .map(|components| {
-            components
-                .iter()
-                .filter_map(|component| Some((component.get("id")?.as_str()?.to_owned(), component.get("stack").and_then(Value::as_str).unwrap_or_default().to_owned())))
-                .unzip()
+            components.iter().filter_map(|component| Some((component.get("id")?.as_str()?.to_owned(), component.get("stack").and_then(Value::as_str).unwrap_or_default().to_owned()))).unzip()
         })
         .unwrap_or_default()
 }
@@ -496,14 +493,7 @@ pub fn view(project: Option<&Path>) -> AppResult<Option<OrchestrationView>> {
     let values: BTreeMap<String, SettingValue> = manifest.settings.iter().map(|setting| (setting.id.clone(), setting_value(setting, &values_chosen))).collect();
     let stored = cucicode_core::secrets::names().unwrap_or_default();
     let secrets_set = manifest.secrets.iter().filter(|secret| stored.contains(&secret.env)).map(|secret| secret.env.clone()).collect();
-    Ok(Some(OrchestrationView {
-        mode: mode(&manifest, &values_chosen),
-        repos: project.map(repo_states).unwrap_or_default(),
-        plugin,
-        manifest,
-        values,
-        secrets_set,
-    }))
+    Ok(Some(OrchestrationView { mode: mode(&manifest, &values_chosen), repos: project.map(repo_states).unwrap_or_default(), plugin, manifest, values, secrets_set }))
 }
 
 #[cfg(test)]

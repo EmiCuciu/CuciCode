@@ -50,12 +50,7 @@ pub fn annotate(items: &mut [ToolkitItem]) {
         let winner_id = items[winner].id.clone();
         for index in members {
             let other_ids = members.iter().filter(|other| *other != index).map(|other| items[*other].id.clone()).collect();
-            items[*index].conflict = Some(Conflict {
-                wins: *index == winner,
-                winner_id: winner_id.clone(),
-                reason: reason(*kind).to_owned(),
-                other_ids,
-            });
+            items[*index].conflict = Some(Conflict { wins: *index == winner, winner_id: winner_id.clone(), reason: reason(*kind).to_owned(), other_ids });
         }
     }
     for item in items.iter_mut().filter(|item| item.kind == ItemKind::Command) {

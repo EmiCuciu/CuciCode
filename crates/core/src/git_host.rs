@@ -90,11 +90,7 @@ pub fn pull_request_call(remote: &Remote, head: &str, base: &str, title: &str, d
 
 /// The page of the created pull request, from either host's response.
 pub fn pull_request_link(response: &Value) -> Option<String> {
-    response
-        .get("html_url")
-        .and_then(Value::as_str)
-        .or_else(|| response.pointer("/links/html/href").and_then(Value::as_str))
-        .map(str::to_owned)
+    response.get("html_url").and_then(Value::as_str).or_else(|| response.pointer("/links/html/href").and_then(Value::as_str)).map(str::to_owned)
 }
 
 fn api_error(response: &Value) -> String {
@@ -187,10 +183,17 @@ pub fn create_repo_call(host: NewRepoHost, owner: &str, name: &str) -> (PullRequ
 /// The https clone URL from either host's "repository created" response.
 pub fn clone_url(response: &Value) -> Option<String> {
     response.get("clone_url").and_then(Value::as_str).map(str::to_owned).or_else(|| {
-        response.pointer("/links/clone").and_then(Value::as_array)?.iter().find(|link| link.get("name").and_then(Value::as_str) == Some("https")).and_then(|link| link.get("href")).and_then(Value::as_str).map(|href| match href.split_once('@') {
-            Some((_, rest)) => format!("https://{rest}"),
-            None => href.to_owned(),
-        })
+        response
+            .pointer("/links/clone")
+            .and_then(Value::as_array)?
+            .iter()
+            .find(|link| link.get("name").and_then(Value::as_str) == Some("https"))
+            .and_then(|link| link.get("href"))
+            .and_then(Value::as_str)
+            .map(|href| match href.split_once('@') {
+                Some((_, rest)) => format!("https://{rest}"),
+                None => href.to_owned(),
+            })
     })
 }
 

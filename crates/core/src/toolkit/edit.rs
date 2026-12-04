@@ -51,12 +51,9 @@ impl Roots {
         if inside(&normalized, &self.config.join("plugins")) {
             return Err(invalid("installed plugins are read-only; copy the item to your user or project scope to change it"));
         }
-        let in_project = self.project.as_deref().is_some_and(|project| {
-            inside(&normalized, &project.join(".claude")) || PROJECT_MEMORY_FILES.iter().any(|file| normalized == normalized_lossy(&project.join(file)))
-        });
-        (inside(&normalized, &self.config) || in_project)
-            .then_some(())
-            .ok_or_else(|| invalid(format!("{} is not in a scope CuciCode can write to", path.display())))
+        let in_project =
+            self.project.as_deref().is_some_and(|project| inside(&normalized, &project.join(".claude")) || PROJECT_MEMORY_FILES.iter().any(|file| normalized == normalized_lossy(&project.join(file))));
+        (inside(&normalized, &self.config) || in_project).then_some(()).ok_or_else(|| invalid(format!("{} is not in a scope CuciCode can write to", path.display())))
     }
 
     fn scope_dir(&self, scope: ItemScope) -> AppResult<PathBuf> {
@@ -69,10 +66,7 @@ impl Roots {
 }
 
 fn valid_segment(segment: &str) -> bool {
-    !segment.is_empty()
-        && segment.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')
-        && !segment.starts_with('.')
-        && !segment.ends_with('.')
+    !segment.is_empty() && segment.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.') && !segment.starts_with('.') && !segment.ends_with('.')
 }
 
 /// The file an item of this kind and name lives in, relative to its scope directory.

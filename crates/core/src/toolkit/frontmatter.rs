@@ -10,21 +10,12 @@ pub struct Document {
 
 pub fn yaml_to_json(yaml: &Yaml) -> Value {
     match yaml {
-        Yaml::Real(text) => text
-            .parse::<f64>()
-            .ok()
-            .and_then(Number::from_f64)
-            .map_or_else(|| Value::String(text.clone()), Value::Number),
+        Yaml::Real(text) => text.parse::<f64>().ok().and_then(Number::from_f64).map_or_else(|| Value::String(text.clone()), Value::Number),
         Yaml::Integer(number) => Value::Number((*number).into()),
         Yaml::String(text) => Value::String(text.clone()),
         Yaml::Boolean(flag) => Value::Bool(*flag),
         Yaml::Array(items) => Value::Array(items.iter().map(yaml_to_json).collect()),
-        Yaml::Hash(entries) => Value::Object(
-            entries
-                .iter()
-                .map(|(key, value)| (key_text(key), yaml_to_json(value)))
-                .collect(),
-        ),
+        Yaml::Hash(entries) => Value::Object(entries.iter().map(|(key, value)| (key_text(key), yaml_to_json(value))).collect()),
         _ => Value::Null,
     }
 }
@@ -64,11 +55,7 @@ pub fn parse(text: &str) -> Document {
         Ok(documents) => match documents.first().map(yaml_to_json) {
             Some(Value::Object(frontmatter)) => Document { frontmatter, body, error: None },
             None | Some(Value::Null) => Document { frontmatter: Map::new(), body, error: None },
-            Some(_) => Document {
-                frontmatter: Map::new(),
-                body,
-                error: Some("frontmatter must be a list of key: value pairs".into()),
-            },
+            Some(_) => Document { frontmatter: Map::new(), body, error: Some("frontmatter must be a list of key: value pairs".into()) },
         },
         Err(error) => Document { frontmatter: Map::new(), body, error: Some(format!("invalid YAML: {error}")) },
     }

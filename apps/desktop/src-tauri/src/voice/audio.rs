@@ -4,10 +4,7 @@ pub const WHISPER_SAMPLE_RATE: u32 = 16_000;
 /// signal whisper expects, averaging channels and resampling by linear interpolation.
 pub fn to_mono_16k(samples: &[f32], channels: u16, sample_rate: u32) -> Vec<f32> {
     let channels = usize::from(channels.max(1));
-    let mono: Vec<f32> = samples
-        .chunks_exact(channels)
-        .map(|frame| frame.iter().sum::<f32>() / channels as f32)
-        .collect();
+    let mono: Vec<f32> = samples.chunks_exact(channels).map(|frame| frame.iter().sum::<f32>() / channels as f32).collect();
     if sample_rate == WHISPER_SAMPLE_RATE || mono.is_empty() || sample_rate == 0 {
         return mono;
     }

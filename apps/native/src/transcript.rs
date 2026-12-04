@@ -38,10 +38,7 @@ pub fn sample_transcript(count: usize) -> Vec<Message> {
             if index % 2 == 0 {
                 Message::from_user(format!("Question {index}: what does `step_{index}` change?"))
             } else if index % 4 == 1 {
-                Message {
-                    author: Author::Claude,
-                    text: format!("**Answer {index}**\n\n- reads the project\n- edits `src/step_{index}.rs`\n\n```rust\nfn step_{index}() -> usize {{ {index} }}\n```"),
-                }
+                Message { author: Author::Claude, text: format!("**Answer {index}**\n\n- reads the project\n- edits `src/step_{index}.rs`\n\n```rust\nfn step_{index}() -> usize {{ {index} }}\n```") }
             } else {
                 Message { author: Author::Claude, text: format!("Answer {index}: done, with *diacritics* ăâîșț.") }
             }

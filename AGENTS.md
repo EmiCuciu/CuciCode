@@ -22,7 +22,7 @@ A desktop UI for Claude Code that makes an agentic workflow visible and controll
 |---|---|
 | Types | `npm run typecheck` |
 | UI and sidecar tests | `npm test` (also runs the plugin hook tests) |
-| Rust lints | `cargo clippy --workspace --all-targets -- -D warnings` |
+| Rust lints and format | `cargo clippy --workspace --all-targets -- -D warnings` and `cargo fmt --all -- --check` (settings in `rustfmt.toml`) |
 | Rust tests | `cargo test --workspace` (after changing a command or a type it returns: `UPDATE_BINDINGS=1 cargo test -p cucicode --test bindings`) |
 | Run the app | `npm run dev` |
 | GPUI trial | `cargo test` and `cargo clippy --all-targets -- -D warnings` from `apps/native` (only after changing it) |
@@ -31,6 +31,6 @@ A desktop UI for Claude Code that makes an agentic workflow visible and controll
 
 - The project rules in `.claude/rules/` apply to every change.
 - Never commit to `main`: one branch per change, merged after review.
-- Rust: no `unsafe`, no `unwrap`/`expect`/`panic!`/`println!` outside tests (enforced by `[workspace.lints]` in the root `Cargo.toml`); errors are `AppError` (`thiserror`); diagnostics go through `log`.
+- Rust: tests live in each crate's `tests/` folder (unit tests in `tests/unit/`, linked with `#[path]` so they keep private access); no `unsafe`, no `unwrap`/`expect`/`panic!`/`println!` outside tests (enforced by `[workspace.lints]` in the root `Cargo.toml`); errors are `AppError` (`thiserror`); diagnostics go through `log`.
 - UI: pure logic lives in `*Logic.ts` files with a `*.test.ts` beside them; components stay thin.
 - Every user-visible change updates the doc that describes it.
