@@ -11,7 +11,7 @@ import type {
 
 export type DisplayEvent = Exclude<
   TimelineEvent,
-  { kind: 'stream_delta' | 'tool_result' | 'permission_resolved' | 'status' | 'session_state' | 'rate_limit' }
+  { kind: 'stream_delta' | 'tool_result' | 'permission_resolved' | 'status' | 'session_state' | 'rate_limit' | 'pipeline_run' | 'pipeline_proposal' }
 >;
 
 export interface TimelineState {
@@ -100,6 +100,9 @@ export function applyEvent(state: TimelineState, event: TimelineEvent): Timeline
       return { ...state, runState: event.state, status: event.state === 'idle' ? null : state.status, draft: event.state === 'idle' ? null : state.draft };
     case 'rate_limit':
       return { ...state, rateLimit: event };
+    case 'pipeline_run':
+    case 'pipeline_proposal':
+      return state;
     case 'system_init':
       return { ...state, init: event, events: [...state.events, event] };
     case 'user_message':

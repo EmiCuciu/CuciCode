@@ -5,6 +5,7 @@ mod error;
 mod git_host;
 mod git_ops;
 mod jsonfile;
+mod orchestration;
 mod paths;
 mod projects;
 mod pty;
@@ -46,21 +47,147 @@ where
         .map_err(|error| AppError::Invalid(format!("background task failed: {error}")))?
 }
 
+const PROJECT_PIPELINE_METHODS: [&str; 6] = ["pipeline.list", "pipeline.start", "pipeline.answer", "pipeline.stop", "pipeline.dismiss", "pipeline.proposalRespond"];
+
+async fn orchestration_context(project: PathBuf) -> AppResult<Option<orchestration::SidecarContext>> {
+    blocking(move || orchestration::sidecar_context(&project)).await
+}
+
+async fn required_context(project: PathBuf) -> AppResult<Value> {
+    let context = orchestration_context(project).await?.ok_or_else(|| AppError::Invalid("this project has no orchestration plugin: install and enable one that ships orchestration.json".into()))?;
+    Ok(serde_json::json!(context))
+}
+
+fn param_path(params: &Value, key: &str) -> Option<PathBuf> {
+    params.get(key).and_then(Value::as_str).map(PathBuf::from)
+}
+
+/// Adds what only the core may add to a sidecar request: the environment with stored keys and, for a project
+/// that uses an orchestration plugin, its context. The UI never sees either.
 #[tauri::command]
 async fn sidecar_request(sidecar: State<'_, Sidecar>, method: String, params: Option<Value>) -> AppResult<Value> {
     let mut params = params.unwrap_or(Value::Null);
+    if let Some(object) = params.as_object_mut() {
+        object.remove("orchestration");
+    }
     if method == "chat.open" {
+        let cwd = param_path(&params, "cwd");
+        let environment = blocking(|| {
+            let mut environment: std::collections::HashMap<String, String> = system_env::current().into_iter().collect();
+            environment.extend(secrets::environment());
+            if let Some(dir) = orchestration::shim::python_shim_dir() {
+                orchestration::shim::prepend_path(&mut environment, &dir);
+            }
+            Ok(environment)
+        })
+        .await?;
+        let context = match cwd {
+            Some(cwd) => orchestration_context(cwd).await.unwrap_or_else(|error| {
+                eprintln!("[orchestration] no context for the chat: {error}");
+                None
+            }),
+            None => None,
+        };
         if let Some(object) = params.as_object_mut() {
-            let environment = blocking(|| {
-                let mut environment: std::collections::HashMap<String, String> = system_env::current().into_iter().collect();
-                environment.extend(secrets::environment());
-                Ok(environment)
-            })
-            .await?;
             object.insert("env".into(), serde_json::json!(environment));
+            if let Some(context) = context {
+                object.insert("orchestration".into(), serde_json::json!(context));
+            }
         }
+    } else if PROJECT_PIPELINE_METHODS.contains(&method.as_str()) {
+        let project = param_path(&params, "projectPath").ok_or_else(|| AppError::Invalid(format!("{method} needs projectPath")))?;
+        let context = required_context(project).await?;
+        if let Some(object) = params.as_object_mut() {
+            object.insert("orchestration".into(), context);
+        }
+    } else if method.starts_with("orchestration.") {
+        return Err(AppError::Invalid(format!("{method} is only called by the core")));
     }
     sidecar.request(&method, params).await
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct OrchestrationOverview {
+    #[serde(flatten)]
+    view: orchestration::OrchestrationView,
+    catalog: Value,
+}
+
+/// The project's orchestration plugin as the UI shows it: commands, settings, keys (names only), repos and pipelines.
+#[tauri::command]
+async fn orchestration_view(sidecar: State<'_, Sidecar>, project_path: Option<PathBuf>) -> AppResult<Option<OrchestrationOverview>> {
+    let lookup = project_path.clone();
+    let Some(view) = blocking(move || orchestration::view(lookup.as_deref())).await? else {
+        return Ok(None);
+    };
+    let catalog = match project_path {
+        Some(project) => match orchestration_context(project).await? {
+            Some(context) => sidecar.request("orchestration.catalog", serde_json::json!({ "orchestration": context })).await?,
+            None => serde_json::json!({ "pipelines": [], "problems": [] }),
+        },
+        None => serde_json::json!({ "pipelines": [], "problems": [] }),
+    };
+    Ok(Some(OrchestrationOverview { view, catalog }))
+}
+
+#[tauri::command]
+async fn orchestration_set_value(project_path: PathBuf, id: String, value: Option<Value>) -> AppResult<()> {
+    blocking(move || orchestration::set_choice(&project_path, &id, value)).await
+}
+
+/// Lets the user pick a local plugin folder in a native dialog opened by the core, so the UI cannot set one by itself.
+/// Returns false when the dialog was cancelled.
+#[tauri::command]
+async fn orchestration_choose_folder(app: AppHandle) -> AppResult<bool> {
+    use tauri_plugin_dialog::DialogExt;
+    blocking(move || {
+        let Some(picked) = app.dialog().file().set_title("Choose the plugin folder (the one with orchestration.json)").blocking_pick_folder() else {
+            return Ok(false);
+        };
+        let folder = picked.into_path().map_err(|error| AppError::Invalid(format!("cannot use that folder: {error}")))?;
+        orchestration::set_folder_override(Some(&folder))?;
+        Ok(true)
+    })
+    .await
+}
+
+/// Goes back to the installed plugin.
+#[tauri::command]
+async fn orchestration_clear_folder() -> AppResult<()> {
+    blocking(|| orchestration::set_folder_override(None)).await
+}
+
+fn first_repo(context: &Value, project: &std::path::Path) -> String {
+    context.pointer("/repos/0").and_then(Value::as_str).map_or_else(|| project.display().to_string(), str::to_owned)
+}
+
+/// Runs a script the plugin names for a select's options or a picker; it answers with JSON.
+#[tauri::command]
+async fn orchestration_json_script(sidecar: State<'_, Sidecar>, project_path: PathBuf, script: String, args: Value) -> AppResult<Value> {
+    let lookup = project_path.clone();
+    let declared = blocking(move || orchestration::declared_json_scripts(&lookup)).await?;
+    if !declared.contains(&script) {
+        return Err(AppError::Invalid(format!("{script} is not a script the plugin declares for options or pickers")));
+    }
+    let context = required_context(project_path.clone()).await?;
+    let cwd = first_repo(&context, &project_path);
+    sidecar.request("orchestration.script", serde_json::json!({ "orchestration": context, "script": script, "cwd": cwd, "args": args, "json": true })).await
+}
+
+/// Runs one of the plugin's script commands directly, without a model, in the chosen repo (default: the first).
+#[tauri::command]
+async fn orchestration_run_command(sidecar: State<'_, Sidecar>, project_path: PathBuf, command_id: String, args: Value, repo: Option<String>) -> AppResult<Value> {
+    let lookup = project_path.clone();
+    let view = blocking(move || orchestration::view(Some(&lookup))).await?.ok_or_else(|| AppError::Invalid("this project has no orchestration plugin".into()))?;
+    let command = view.manifest.commands.iter().find(|command| command.id == command_id).ok_or_else(|| AppError::Invalid(format!("the plugin has no command \"{command_id}\"")))?;
+    if command.kind != "script" {
+        return Err(AppError::Invalid(format!("\"{}\" is not a script command", command.label)));
+    }
+    let context = required_context(project_path.clone()).await?;
+    let known_repo = repo.filter(|repo| context.get("repos").and_then(Value::as_array).is_some_and(|repos| repos.iter().any(|known| known.as_str() == Some(repo))));
+    let cwd = known_repo.unwrap_or_else(|| first_repo(&context, &project_path));
+    sidecar.request("orchestration.script", serde_json::json!({ "orchestration": context, "script": command.target, "cwd": cwd, "args": args })).await
 }
 
 #[tauri::command]
@@ -554,6 +681,12 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             sidecar_request,
+            orchestration_view,
+            orchestration_set_value,
+            orchestration_choose_folder,
+            orchestration_clear_folder,
+            orchestration_json_script,
+            orchestration_run_command,
             projects_list,
             projects_add,
             projects_remove,

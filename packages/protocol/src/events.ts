@@ -1,3 +1,5 @@
+import type { PipelineProposal, RunView } from './orchestration.ts';
+
 export type EventCategory =
   | 'message'
   | 'thinking'
@@ -185,6 +187,19 @@ export interface NoticeEvent extends EventBase {
   text: string;
 }
 
+/** The live state of a plugin pipeline run started from this chat; replaces the previous state of the same run. */
+export interface PipelineRunEvent extends EventBase {
+  kind: 'pipeline_run';
+  run: RunView;
+}
+
+/** The chat agent proposed a pipeline through run_pipeline and waits for the user's decision. */
+export interface PipelineProposalEvent extends EventBase {
+  kind: 'pipeline_proposal';
+  proposal: PipelineProposal;
+  outcome: 'pending' | 'started' | 'declined';
+}
+
 export interface RawEvent extends EventBase {
   kind: 'raw';
   sdkType: string;
@@ -209,6 +224,8 @@ export type TimelineEvent =
   | ResultEvent
   | RateLimitEvent
   | NoticeEvent
+  | PipelineRunEvent
+  | PipelineProposalEvent
   | RawEvent;
 
 export type TimelineEventKind = TimelineEvent['kind'];

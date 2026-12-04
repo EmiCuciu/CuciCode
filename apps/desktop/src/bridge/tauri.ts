@@ -4,12 +4,16 @@ import { open } from '@tauri-apps/plugin-dialog';
 import type { ReportedLimits, UsageRow } from '../features/usage/usageMath.ts';
 import type {
   ChatInfo,
+  JsonScriptResult,
   RewindResult,
   Method,
   MethodParams,
+  RunView,
+  ScriptResult,
   SessionSummary,
   TimelineEvent,
 } from '@cucicode/protocol';
+import type { ArgValues, OrchestrationOverview } from '../features/orchestration/types.ts';
 import type { ItemKind, ItemScope, Project, ProjectUiSettings, ResolvedSetting, ScopeFile, SettingsScope, ToolkitScan, ValidationProblem } from './types.ts';
 
 export const SIDECAR_EVENT = 'sidecar://event';
@@ -31,11 +35,23 @@ interface SidecarResults {
   'sessions.rename': null;
   'sessions.delete': null;
   'sessions.fork': { sessionId: string };
+  'orchestration.catalog': never;
+  'orchestration.script': never;
+  'pipeline.list': RunView[];
+  'pipeline.start': RunView;
+  'pipeline.answer': null;
+  'pipeline.stop': null;
+  'pipeline.dismiss': null;
+  'pipeline.proposalRespond': RunView | null;
 }
+
+type CoreAdded = 'orchestration';
+type UiParams<M extends Method> = Omit<MethodParams<M>, CoreAdded>;
 
 export const inDesktopShell = (): boolean => isTauri();
 
-export function sidecar<M extends Method>(method: M, params: MethodParams<M>): Promise<SidecarResults[M]> {
+/** Calls the sidecar through the core, which adds the stored keys and the orchestration context itself. */
+export function sidecar<M extends Method>(method: M, params: UiParams<M>): Promise<SidecarResults[M]> {
   return invoke<SidecarResults[M]>('sidecar_request', { method, params });
 }
 
@@ -192,6 +208,17 @@ export const pluginApi = {
   addMarketplace: (source: string, scope: CliScope, projectPath: string | null): Promise<string> => invoke('marketplace_add', { source, scope, projectPath }),
   updateMarketplace: (name: string): Promise<string> => invoke('marketplace_update', { name }),
   removeMarketplace: (name: string): Promise<string> => invoke('marketplace_remove', { name }),
+};
+
+export const orchestrationApi = {
+  view: (projectPath: string | null): Promise<OrchestrationOverview | null> => invoke('orchestration_view', { projectPath }),
+  setValue: (projectPath: string, id: string, value: unknown): Promise<void> => invoke('orchestration_set_value', { projectPath, id, value: value ?? null }),
+  chooseFolder: (): Promise<boolean> => invoke('orchestration_choose_folder'),
+  clearFolder: (): Promise<void> => invoke('orchestration_clear_folder'),
+  jsonScript: (projectPath: string, script: string, args: Record<string, string>): Promise<JsonScriptResult> =>
+    invoke('orchestration_json_script', { projectPath, script, args }),
+  runCommand: (projectPath: string, commandId: string, args: ArgValues, repo: string | null): Promise<ScriptResult> =>
+    invoke('orchestration_run_command', { projectPath, commandId, args, repo }),
 };
 
 export const secretsApi = {

@@ -4,6 +4,7 @@ import { selectChat, useApp } from '../../state/store.ts';
 import { totalTokens } from '../../state/timeline.ts';
 import { PipelinePanel } from '../workflow/PipelinePanel.tsx';
 import { WorktreesPanel } from '../workflow/WorktreesPanel.tsx';
+import { useOrchestration } from '../orchestration/orchestrationStore.ts';
 
 const NO_SESSIONS: SessionSummary[] = [];
 
@@ -156,10 +157,15 @@ function Sessions({ projectId }: { projectId: string }) {
 }
 
 export function Inspector({ projectId }: { projectId: string }) {
+  const teamPlugin = useOrchestration((state) => state.projects[projectId]?.overview ?? null);
   return (
     <aside className="flex w-80 shrink-0 flex-col overflow-y-auto border-l border-line bg-panel">
-      <PipelinePanel projectId={projectId} />
-      <WorktreesPanel projectId={projectId} />
+      {teamPlugin === null && (
+        <>
+          <PipelinePanel projectId={projectId} />
+          <WorktreesPanel projectId={projectId} />
+        </>
+      )}
       <ContextMeter projectId={projectId} />
       <LastTurn projectId={projectId} />
       <Sessions projectId={projectId} />

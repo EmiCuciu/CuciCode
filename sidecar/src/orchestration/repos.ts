@@ -1,0 +1,104 @@
+import { execFile } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
+import type { BranchFlow, RepoInfo } from './engine.ts';
+
+const str = (value: unknown): string | null => (typeof value === 'string' && value.trim() ? value.trim() : null);
+
+/** Runs git in a repo; with `allowFail` a failure reads as empty output. */
+export function git(cwd: string, args: string[], options: { allowFail?: boolean } = {}): Promise<string> {
+  return new Promise((resolve, reject) => {
+    execFile('git', args, { cwd, windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => {
+      if (error) {
+        if (options.allowFail) {
+          resolve('');
+        } else {
+          reject(new Error(`git ${args.join(' ')}: ${(stderr || error.message).trim()}`));
+        }
+        return;
+      }
+      resolve(stdout.trimEnd());
+    });
+  });
+}
+
+function readJson(path: string): Record<string, unknown> | null {
+  try {
+    const value: unknown = JSON.parse(readFileSync(path, 'utf8').replace(/^﻿/, ''));
+    return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+function branchFlow(raw: unknown): BranchFlow | null {
+  const record = (raw ?? {}) as Record<string, unknown>;
+  const base = str(record.base);
+  if (!base) {
+    return null;
+  }
+  const naming = (record.naming ?? null) as Record<string, unknown> | null;
+  return {
+    base,
+    protected: Array.isArray(record.protected) ? record.protected.map(str).filter((item): item is string => item !== null) : [],
+    hotfixBase: str(record.hotfix_base),
+    naming: naming ? { ...(str(naming.ticket) ? { ticket: str(naming.ticket) ?? '' } : {}), ...(str(naming.no_ticket) ? { no_ticket: str(naming.no_ticket) ?? '' } : {}) } : null,
+  };
+}
+
+/** What a repo's `.claude/repo.json` says about it; an unreadable file reads as not onboarded. */
+export function readRepo(path: string): RepoInfo {
+  const raw = readJson(join(path, '.claude', 'repo.json'));
+  const components = (Array.isArray(raw?.components) ? raw.components : [])
+    .map((entry: unknown) => {
+      const record = (entry ?? {}) as Record<string, unknown>;
+      const id = str(record.id);
+      return id ? { id, kind: str(record.kind) ?? 'other', stack: str(record.stack) ?? 'unknown', path: str(record.path) ?? '.' } : null;
+    })
+    .filter((component): component is RepoInfo['components'][number] => component !== null);
+  return { path, name: basename(path), components, branches: branchFlow(raw?.branches), sections: raw ? Object.keys(raw) : [] };
+}
+
+/** Refuses a ref that git could read as an option or that is not a plain name. */
+export function checkRef(ref: string): string {
+  if (!ref || ref.startsWith('-') || ref.includes('..') || /[\s~^:?*[\\\x00-\x1f]/.test(ref)) {
+    throw new Error(`"${ref}" is not a branch or ref name CuciCode will pass to git`);
+  }
+  return ref;
+}
+
+/** Switches a repo to the run's branch, creating it from `from` (preferring the remote) the first time. */
+export async function ensureBranch(repo: string, name: string, from: string | null): Promise<void> {
+  checkRef(name);
+  if (from) {
+    checkRef(from);
+  }
+  if ((await git(repo, ['branch', '--show-current'], { allowFail: true })) === name) {
+    return;
+  }
+  if (await git(repo, ['rev-parse', '--verify', '--quiet', `refs/heads/${name}`], { allowFail: true })) {
+    await git(repo, ['switch', name]);
+    return;
+  }
+  let start: string | null = null;
+  if (from) {
+    await git(repo, ['fetch', '--quiet', 'origin', from], { allowFail: true });
+    if (await git(repo, ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${from}`], { allowFail: true })) {
+      start = `origin/${from}`;
+    } else if (await git(repo, ['rev-parse', '--verify', '--quiet', `refs/heads/${from}`], { allowFail: true })) {
+      start = from;
+    }
+  }
+  await git(repo, start ? ['switch', '--no-track', '-c', name, start] : ['switch', '-c', name]);
+}
+
+/** Files changed against the base branch, committed or not, relative to the repo. */
+export async function changedFiles(repo: string, base: string | null): Promise<string[]> {
+  const committed = base ? await git(repo, ['diff', '--name-only', `${checkRef(base)}...HEAD`], { allowFail: true }) : '';
+  const status = await git(repo, ['status', '--porcelain', '--untracked-files=all'], { allowFail: true });
+  const open = status
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => line.slice(3).replace(/^.* -> /, '').replace(/^"|"$/g, ''));
+  return [...new Set([...committed.split('\n').filter(Boolean), ...open])];
+}

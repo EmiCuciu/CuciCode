@@ -67,6 +67,9 @@ Methods:
 | `chat.close` | End the session |
 | `permission.respond` | Answer a permission request (`allow` / `deny`, optionally remember) |
 | `sessions.list`, `.messages`, `.rename`, `.delete`, `.fork` | Session management through the SDK's session functions |
+| `orchestration.catalog`, `orchestration.script` | The team plugin's pipelines, and running one of its scripts; called only by the Rust core |
+| `pipeline.list`, `.start`, `.answer`, `.stop`, `.dismiss` | Plugin pipeline runs; the core adds the plugin context (keys, settings, repos) to each call |
+| `pipeline.proposalRespond` | Start or decline a pipeline the chat agent proposed through `run_pipeline` |
 
 Every request is validated against its schema before it runs; an invalid request gets an error response and never reaches the SDK.
 
@@ -176,6 +179,36 @@ Checkpoints (after plan, after stories, after checks, after review) are per proj
 
 The chat's mode toggle maps to the planner role: **Brainstorm** and **Plan** switch to the planner's model and effort, and Plan also uses Claude Code's `plan` permission mode.
 
+## Team plugin (orchestration)
+
+A plugin that ships `orchestration.json` drives the workflow of the projects that enable it (ADR 31). `nexttech-toolkit` is the reference: 12 commands, 5 pipelines (`ship-ticket`, `bugfix`, `ship`, `review-pr`, `onboarding`), 6 project settings and 3 keys.
+
+```
+ Rust core                         sidecar                               UI
+ ┌───────────────────────────┐     ┌─────────────────────────────────┐   ┌──────────────────────────┐
+ │ orchestration/            │     │ orchestration/                  │   │ features/orchestration/  │
+ │ locate the plugin         │ ──► │ pipelineDef: parse the stages   │   │ PluginBar: commands,     │
+ │ manifest: orchestration.  │     │ engine: run them, save state    │──►│   onboarding offer       │
+ │   json → commands, keys,  │     │ executors: scripts, SDK stage   │   │ PipelineActivity: live   │
+ │   settings                │     │   sessions, git branches        │   │   run blocks, proposals  │
+ │ pipeline YAML → JSON      │     │ pipelineTool: run_pipeline for  │   │ CommandForm: args,       │
+ │ env: keys + settings +    │     │   the chat agent                │   │   inputs, pickers        │
+ │   ORCH_REPOS (+ shim)     │     │                                 │   │ TeamPluginSettings       │
+ └───────────────────────────┘     └─────────────────────────────────┘   └──────────────────────────┘
+```
+
+| What | Where it lives |
+|---|---|
+| Which plugin | The enabled, installed plugin with `orchestration.json`; or `orchestration.pluginPath` in `~/.claude/cucicode/settings.json` (Settings → Team plugin → local folder) |
+| Keys (`secrets`) | OS keychain, same for every project; `derived` values (e.g. `ATLASSIAN_MCP_AUTH`) are worked out in Rust |
+| Project settings | `.claude/cucicode/settings.local.json` under `orchestration`; each reaches sessions and scripts as its `env` variable, and those marked `context` are appended to the chat's system prompt and to each stage's task |
+| Repos | The project folder if it is a git repo, otherwise the repos up to two levels inside it; passed as `ORCH_REPOS` |
+| Runs | `~/.claude/cucicode/runs/project-<hash>.json` (newest 30), with summaries and files for scripts next to it |
+
+Command kinds: `pipeline` opens the start form and runs on the engine; `skill` and `agent` send a message to the chat; `script` runs the plugin script directly (`py -3` / `node` / Git Bash) with `ARG_*` variables and shows its output. Commands with a `confirm` text, arguments or several repos open a form first.
+
+A run shows as a live block in the chat that started it: each stage with its status, items per component, notes and report, and what it waits for (approve a gate, confirm, fill a form, retry/skip/stop a failure). Waiting runs and pending proposals also appear in the Inbox. A repo without `.claude/repo.json` gets an "Onboard" button that runs the plugin's onboarding pipeline on that repo only. When a project uses a team plugin, the Inspector hides CuciCode's own story pipeline panels.
+
 ## Usage
 
 Two sources, labelled differently on screen (ADR 26):
@@ -253,6 +286,8 @@ A session is opened lazily: viewing an old session only loads its history; the C
 | `mcp_health`, `mcp_add`, `mcp_remove` | MCP servers through the `claude` command |
 | `plugin_action`, `marketplace_add/update/remove` | Plugins and marketplaces through the `claude` command |
 | `secrets_names`, `secrets_set`, `secrets_delete` | Keychain secrets; values are write-only from the UI |
+| `orchestration_view`, `orchestration_set_value`, `orchestration_set_folder` | The project's team plugin (commands, settings, key names, repos, pipelines), its settings and the local-folder override |
+| `orchestration_json_script`, `orchestration_run_command` | A plugin script that answers with JSON (setting options, pickers); a plugin script command |
 | `voice_status`, `voice_download_model`, `voice_start`, `voice_stop` | Push-to-talk; `voice_stop` returns the transcript; event `voice://download` reports model download progress |
 
 ## Running it

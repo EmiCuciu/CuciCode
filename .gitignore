@@ -16,3 +16,6 @@ apps/desktop/src-tauri/binaries/
 apps/desktop/src-tauri/resources/
 Benchmarks/
 TODO.md
+assets/
+
+.openidea/
