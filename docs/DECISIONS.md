@@ -243,3 +243,11 @@ Short architecture decision records. Newest last.
 **Decision.** A run started from a button, the Tasks list or onboarding gets a chat of its own, `<projectId>::run:<uuid>`, opened as a tab over the conversation. A run the chat agent proposed through `run_pipeline` stays in the chat that proposed it. The chat tools `pipeline_status` and `resume_pipeline` answer only about runs whose chat is the asking chat. Pipeline stage sessions are saved (so a failed stage can be resumed) and their ids are kept in `stage-sessions.json` next to the runs, so the project's session list leaves them out.
 
 **Consequence.** Each run reads as one conversation with its own context, and the main chat stays the user's. Run chats are not part of CuciCode's own story pipeline: its chat-event handler ignores them.
+
+## 34. Requests are routed by a rule; the branch rule is a hook (2026-12-04)
+
+**Context.** Every request went the same way: small questions and one-line fixes paid for worker agents, and nothing stopped an agent from writing on `main`.
+
+**Decision.** The session-start rule (`rules/delegation.md`) routes each request: a question is answered in the chat (no tools for general knowledge), a tiny change (about 3 lines, one file, no new behavior, interface, schema or config) is made directly and checked, anything bigger goes to workers or a pipeline. The user can force a path. Classifying with a model on every prompt was rejected: it would add a model call to every message, while the rule costs a few hundred tokens once per session. The branch rule is not left to the model: a `PreToolUse` hook refuses edits on protected branches and in folders without git, and the shell guard refuses commit, merge and push there (the initial commit of a new repository is allowed). In a parent folder of repositories, the branch of the repository holding the file decides.
+
+**Consequence.** Questions and tiny fixes cost one turn. "Never on main" holds in the app and in the terminal, for every agent that loads the plugin. CuciCode's own git operations (merging approved stories) run in the Rust core and are not affected.

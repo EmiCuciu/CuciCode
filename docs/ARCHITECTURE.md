@@ -154,7 +154,7 @@ In the UI (`features/toolkit`), pure logic is kept apart from components and uni
 |---|---|
 | `agents/` | `planner` (Opus, high effort), `story-writer`, `explorer` (Haiku, read-only), `worker`, and reviewers for logic, security, UI and code rules |
 | `skills/` | One per stage: `brainstorm`, `plan`, `stories`, `build`, `fix`, `review`, `onboard` (map, baseline, scope, audit, backlog for existing projects) |
-| `hooks/` | `protect-paths.mjs`: a `PreToolUse` hook that blocks edits to paths listed under `git.protectedPaths` in `.claude/cucicode/settings.json`. `inject-delegation.mjs`: a `SessionStart` hook that adds `rules/delegation.md` to the main session's context, so a plain chat request is clarified briefly and then built by `worker` agents |
+| `hooks/` | `protect-paths.mjs`: a `PreToolUse` hook that blocks edits to paths listed under `git.protectedPaths` in `.claude/cucicode/settings.json`. `guard-branch.mjs`: a `PreToolUse` hook that refuses edits on a protected branch (`git.protectedBranches`, off with `git.branchGuard: "off"`) or in a folder without git; `guard-bash.mjs` also refuses commit, merge and push there, except the initial commit. `inject-delegation.mjs`: a `SessionStart` hook that adds `rules/delegation.md` to the main session's context: answer questions directly, make tiny changes directly, delegate the rest to `worker` agents |
 
 **In the app:**
 

@@ -1,5 +1,5 @@
 {
-  "description": "Tells the main session to ask a few questions and delegate feature work to CuciCode workers. Enforces the project's protected paths and Code Rules (no secrets in source, no env values inlined in code, .env files must be ignored by git) and blocks destructive shell commands. Each check is configured in .claude/cucicode/settings.json.",
+  "description": "Tells the main session how to route a request (answer, tiny direct edit, or delegate to CuciCode workers) and refuses edits, commits, merges and pushes on protected branches. Enforces the project's protected paths and Code Rules (no secrets in source, no env values inlined in code, .env files must be ignored by git) and blocks destructive shell commands. Each check is configured in .claude/cucicode/settings.json.",
   "hooks": {
     "SessionStart": [
       {
@@ -16,6 +16,11 @@
       {
         "matcher": "Edit|Write|MultiEdit|NotebookEdit",
         "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/guard-branch.mjs\"",
+            "timeout": 10
+          },
           {
             "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/protect-paths.mjs\"",
