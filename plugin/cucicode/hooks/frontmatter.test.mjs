@@ -4,7 +4,8 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-const pluginRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
+const pluginsRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const PLUGINS = ['cucicode', 'cucicode-extras'];
 const QUOTED_OR_STRUCTURED = /^["'[{|>]/;
 
 function markdownFiles(directory) {
@@ -24,7 +25,7 @@ function frontmatterLines(path) {
 
 test('plain frontmatter values contain no colon-space or comment marker that YAML would misread', () => {
   const problems = [];
-  for (const path of [...markdownFiles(join(pluginRoot, 'agents')), ...markdownFiles(join(pluginRoot, 'skills'))]) {
+  for (const path of PLUGINS.flatMap((plugin) => ['agents', 'skills', 'output-styles'].flatMap((folder) => markdownFiles(join(pluginsRoot, plugin, folder))))) {
     for (const line of frontmatterLines(path)) {
       const separator = line.indexOf(': ');
       const value = separator === -1 ? '' : line.slice(separator + 2).trim();

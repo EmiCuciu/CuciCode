@@ -48,6 +48,8 @@ for (const name of [sdkPackage, platformPackage]) {
 
 const marketplaceRoot = join(stagedRoot, 'marketplace');
 copyInto(join(repoRoot, '.claude-plugin'), join(marketplaceRoot, '.claude-plugin'));
-copyInto(join(repoRoot, 'plugin', 'cucicode'), join(marketplaceRoot, 'plugin', 'cucicode'));
+for (const plugin of ['cucicode', 'cucicode-extras']) {
+  copyInto(join(repoRoot, 'plugin', plugin), join(marketplaceRoot, 'plugin', plugin));
+}
 
 copyInto(process.execPath, join(binariesRoot, `node-${targetTriple}${executableSuffix}`));

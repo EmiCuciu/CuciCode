@@ -5,7 +5,7 @@ import { pluginApi, projectsApi, toolkitApi, workflowApi } from '../../bridge/ta
 import type { Marketplace } from '../../bridge/types.ts';
 import { useApp } from '../../state/store.ts';
 import { defaultConfig, modeRoute } from '../workflow/config.ts';
-import { defaultForm, joinPath, summary, TEMPLATES, validateForm, type NewProjectForm, type Template } from './newProject.ts';
+import { cucicodePlugins, defaultForm, joinPath, summary, TEMPLATES, validateForm, type NewProjectForm, type Template } from './newProject.ts';
 
 interface Step {
   label: string;
@@ -110,10 +110,10 @@ export function NewProjectWizard({ onClose }: { onClose: () => void }) {
       await attempt(`Create the ${form.remote === 'github' ? 'GitHub' : 'Bitbucket'} repository and push`, () => invoke<string>('project_create_remote', { projectPath: path, host: form.remote, owner: form.remoteOwner.trim(), name: form.name }));
     }
     const added = await attempt('Add it to CuciCode', async () => (await projectsApi.add(path)).name);
-    if (form.codeRules || form.pipeline) {
-      await attempt('Install the CuciCode plugin', async () => {
+    for (const plugin of cucicodePlugins(form)) {
+      await attempt(`Install the ${plugin} plugin`, async () => {
         const scan = await toolkitApi.scan(path);
-        if (scan.items.some((item) => item.plugin === 'cucicode')) {
+        if (scan.items.some((item) => item.plugin === plugin)) {
           return 'already installed';
         }
         const source = await workflowApi.pluginSource();
@@ -122,7 +122,7 @@ export function NewProjectWizard({ onClose }: { onClose: () => void }) {
             throw reason;
           }
         });
-        await pluginApi.act('install', 'cucicode@cucicode', 'user', path);
+        await pluginApi.act('install', `${plugin}@cucicode`, 'user', path);
         return 'installed at user scope';
       });
     }

@@ -41,7 +41,8 @@ Why three processes: the Agent SDK is a Node library, so it needs a Node host (t
 | `crates/agent` | Phase 5 trial, not used by the app yet: runs Claude Code sessions from Rust over the `claude` CLI's stream-json protocol (messages, control requests, permission prompts over stdio), the protocol the Node Agent SDK speaks (ADR 41) |
 | `apps/native` | Phase 7 trial, not shipped: the chat drawn natively with GPUI through gpui-kit (a 5,000-message Markdown transcript, a message box, the system file dialog). Its own Cargo workspace, outside the root one, so the app's builds do not compile GPUI (ADR 42) |
 | `apps/desktop/src-tauri` | The desktop shell: Tauri commands and events over the crates, plus what needs the window (sidecar supervisor, terminal, voice, file watching) |
-| `plugin/cucicode` | CuciCode's roles, reviewers and Code Rules as a Claude Code plugin (Phase 3) |
+| `plugin/cucicode-extras` | What CuciCode adds beside any team plugin: the guard hooks behind its settings, the Rust agents and rules, the ADHD Caveman output style (ADR 44) |
+| `plugin/cucicode` | CuciCode's own workflow (roles, stage skills, delegation rule) for projects without a team plugin (Phase 3) |
 | `docs` | This file and `DECISIONS.md` |
 
 ## The sidecar protocol
@@ -153,14 +154,24 @@ In the UI (`features/toolkit`), pure logic is kept apart from components and uni
                                              └────────────────────────────────────────┘
 ```
 
-**The plugin** (`plugin/cucicode`, installable through the marketplace manifest at the repository root):
+**The plugins** (installable through the marketplace manifest at the repository root, ADR 44):
+
+`plugin/cucicode-extras`, for every project and beside a team plugin such as nexttech-toolkit:
+
+| Part | Contents |
+|---|---|
+| `agents/` | `rust-dev` (Sonnet) implements a Rust change, from a task, a ticket's component or a CuciCode story; `rust-checks` (Haiku) runs clippy and the tests and returns a summary |
+| `skills/` | `rust`: the Rust rules, followed by `rust-dev` and by the workflow's workers and reviewers on Rust files |
+| `output-styles/` | `adhd-caveman.md` (ADHD Caveman): the answer or next step first, at most five numbered points, no filler. It shapes only chat replies; commits, PRs, tracker comments, docs, translated strings, code and structured output stay in plain prose (ADR 43) |
+| `hooks/` | `protect-paths.mjs`: a `PreToolUse` hook that blocks edits to paths listed under `git.protectedPaths` in `.claude/cucicode/settings.json`. `guard-branch.mjs`: a `PreToolUse` hook that refuses edits on a protected branch (`git.protectedBranches`, off with `git.branchGuard: "off"`) or in a folder without git; `guard-bash.mjs` also refuses commit, merge and push there, except the initial commit. `start-turn.mjs` (`UserPromptSubmit`) and `count-tools.mjs` (`PreToolUse`, every tool): when `budget.toolCallsPerTurn` is above 0, count the main session's tool calls per turn in one file per session under the system temp folder (one byte appended per call, so parallel calls do not race) and, past the limit, answer `ask` or refuse (`budget.overToolLimit`); calls carrying an `agent_id` (subagents) are not counted. |
+
+`plugin/cucicode`, the workflow for projects without a team plugin (beside one, its agents and delegation rule compete with the team's):
 
 | Part | Contents |
 |---|---|
 | `agents/` | `planner` (Opus, high effort), `story-writer`, `explorer` (Haiku, read-only), `worker`, and reviewers for logic, security, UI and code rules |
 | `skills/` | One per stage: `brainstorm`, `plan`, `stories`, `build`, `fix`, `review`, `onboard` (map, baseline, scope, audit, backlog for existing projects) |
-| `output-styles/` | `adhd-caveman.md` (ADHD Caveman): the answer or next step first, at most five numbered points, no filler. It shapes only chat replies; commits, PRs, tracker comments, docs, translated strings, code and structured output stay in plain prose (ADR 43) |
-| `hooks/` | `protect-paths.mjs`: a `PreToolUse` hook that blocks edits to paths listed under `git.protectedPaths` in `.claude/cucicode/settings.json`. `guard-branch.mjs`: a `PreToolUse` hook that refuses edits on a protected branch (`git.protectedBranches`, off with `git.branchGuard: "off"`) or in a folder without git; `guard-bash.mjs` also refuses commit, merge and push there, except the initial commit. `start-turn.mjs` (`UserPromptSubmit`) and `count-tools.mjs` (`PreToolUse`, every tool): when `budget.toolCallsPerTurn` is above 0, count the main session's tool calls per turn in one file per session under the system temp folder (one byte appended per call, so parallel calls do not race) and, past the limit, answer `ask` or refuse (`budget.overToolLimit`); calls carrying an `agent_id` (subagents) are not counted. `inject-delegation.mjs`: a `SessionStart` hook that adds `rules/delegation.md` to the main session's context: answer questions directly, make tiny changes directly, delegate the rest to `worker` agents |
+| `hooks/` | `inject-delegation.mjs`: a `SessionStart` hook that adds `rules/delegation.md` to the main session's context: answer questions directly, make tiny changes directly, delegate the rest to `worker` agents |
 
 **In the app:**
 
@@ -230,7 +241,7 @@ Story worktrees have their own transcript folder (`<project>--claude-worktrees-<
 
 ## Code Rules
 
-Guidance rules are bullet points in `.claude/rules/cucicode-code-rules.md`, a native Claude Code rules file loaded in every session and read by the code-rules reviewer. Enforcement is `plugin/cucicode/hooks/code-rules.mjs`, a `PreToolUse` hook on file-changing tools that blocks secrets in source, values from `.env` files copied into code, and writing a `.env` file git would not ignore. Each check can be turned off under `codeRules.enforce` (ADR 27).
+Guidance rules are bullet points in `.claude/rules/cucicode-code-rules.md`, a native Claude Code rules file loaded in every session and read by the code-rules reviewer. Enforcement is `plugin/cucicode-extras/hooks/code-rules.mjs`, a `PreToolUse` hook on file-changing tools that blocks secrets in source, values from `.env` files copied into code, and writing a `.env` file git would not ignore. Each check can be turned off under `codeRules.enforce` (ADR 27).
 
 ## Learn mode
 

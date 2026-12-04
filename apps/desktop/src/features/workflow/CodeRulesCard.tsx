@@ -45,7 +45,7 @@ export function CodeRulesCard({ projectPath, enforce, onEnforce }: { projectPath
       <h3 className="font-semibold">Code Rules</h3>
       <p className="mb-2 text-muted">
         <b className="font-normal text-fg">Guidance</b> is written to <span className="font-mono">{RULES_RELATIVE}</span>, which Claude Code loads as instructions in every session and the code-rules reviewer checks each diff against.{' '}
-        <b className="font-normal text-fg">Enforcement</b> is a hook in the CuciCode plugin that blocks the change, in the app and in the terminal.
+        <b className="font-normal text-fg">Enforcement</b> is a hook in the cucicode-extras plugin that blocks the change, in the app and in the terminal.
       </p>
 
       <h4 className="mt-2 text-[12px] text-muted uppercase">Guidance</h4>
@@ -111,7 +111,7 @@ export function CodeRulesCard({ projectPath, enforce, onEnforce }: { projectPath
           {entry.label} <span className="text-[11px] text-muted">(default: on)</span>
         </label>
       ))}
-      <p className="mt-1 text-[11px] text-muted">Edits to protected paths are blocked as well; the patterns are under Git above. Enforcement needs the CuciCode plugin to be installed.</p>
+      <p className="mt-1 text-[11px] text-muted">Edits to protected paths are blocked as well; the patterns are under Git above. Enforcement needs the cucicode-extras plugin to be installed.</p>
       {message && <div className="mt-1 text-bad">{message}</div>}
     </section>
   );

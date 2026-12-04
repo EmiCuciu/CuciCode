@@ -9,7 +9,7 @@ import { APPROVAL_STAGES, defaultConfig, MAX_TOOL_CALLS_PER_TURN, ROLE_INFO, ROL
 import { rustModeSummary } from './rustMode.ts';
 import { useWorkflow } from './workflowStore.ts';
 
-const PLUGIN_ID = 'cucicode@cucicode';
+const MARKETPLACE = 'cucicode';
 const APPROVAL_LABEL: Record<ApprovalStage, string> = {
   plan: 'After the plan is written, before stories',
   stories: 'After stories are written, before building',
@@ -56,12 +56,24 @@ function Source({ value, of }: { value: 'default' | 'project' | 'local'; of?: un
   return <span className={`font-mono text-[11px] ${value === 'default' ? 'text-muted' : 'text-accent'}`}>{text}</span>;
 }
 
+const CUCICODE_PLUGINS = [
+  {
+    name: 'cucicode-extras',
+    title: 'cucicode-extras',
+    note: 'The guards behind these settings (protected paths and branches, Code Rules enforcement, tool budget), the rust-dev and rust-checks agents, and the ADHD Caveman style. Use it in every project; it works beside nexttech-toolkit.',
+  },
+  {
+    name: 'cucicode',
+    title: 'cucicode (workflow)',
+    note: "CuciCode's own roles and stages (planner, story writer, workers, reviewers). Only for projects without a team plugin: beside nexttech-toolkit its agents and delegation rule compete with the team's.",
+  },
+] as const;
+
 function PluginCard({ project, agents }: { project: Project; agents: ToolkitItem[] }) {
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const installed = agents.some((agent) => agent.plugin === 'cucicode');
-  const install = async (): Promise<void> => {
-    setBusy(true);
+  const install = async (name: string): Promise<void> => {
+    setBusy(name);
     setMessage(null);
     try {
       const source = await workflowApi.pluginSource();
@@ -70,23 +82,31 @@ function PluginCard({ project, agents }: { project: Project; agents: ToolkitItem
           throw reason;
         }
       });
-      await pluginApi.act('install', PLUGIN_ID, 'user', project.path);
-      setMessage('Installed. Roles and /cucicode: commands are now available in CuciCode and in the terminal.');
+      await pluginApi.act('install', `${name}@${MARKETPLACE}`, 'user', project.path);
+      setMessage(`${name} is installed. New sessions pick it up, in CuciCode and in the terminal.`);
     } catch (reason) {
       setMessage(String(reason));
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   };
   return (
-    <Card title="CuciCode plugin" note="The pipeline's roles and stages are a normal Claude Code plugin, installed at user scope so every project and every worktree can use it.">
-      {installed ? (
-        <span className="text-ok">Installed and enabled.</span>
-      ) : (
-        <button type="button" disabled={busy} className="rounded bg-accent/20 px-3 py-1 text-accent disabled:opacity-40" onClick={() => void install()}>
-          {busy ? 'Installing…' : 'Install the CuciCode plugin'}
-        </button>
-      )}
+    <Card title="CuciCode plugins" note="Normal Claude Code plugins, installed at user scope so every project and every worktree can use them.">
+      {CUCICODE_PLUGINS.map((plugin) => (
+        <div key={plugin.name} className="mb-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-mono">{plugin.title}</span>
+            {agents.some((agent) => agent.plugin === plugin.name) ? (
+              <span className="text-ok">installed and enabled</span>
+            ) : (
+              <button type="button" disabled={busy !== null} className="rounded bg-accent/20 px-3 py-0.5 text-accent disabled:opacity-40" onClick={() => void install(plugin.name)}>
+                {busy === plugin.name ? 'Installing…' : 'Install'}
+              </button>
+            )}
+          </div>
+          <p className="text-[12px] text-muted">{plugin.note}</p>
+        </div>
+      ))}
       {message && <div className="mt-1 text-muted">{message}</div>}
     </Card>
   );
@@ -207,7 +227,7 @@ function RoutingCard({
                           create my own from this template
                         </button>
                       )}
-                      {!chosen && <div className="text-[11px] text-warn">Not found. Install the CuciCode plugin or pick another agent.</div>}
+                      {!chosen && <div className="text-[11px] text-warn">Not found. Install the cucicode plugin or pick another agent.</div>}
                     </>
                   )}
                 </td>
@@ -440,7 +460,7 @@ export function WorkflowSettings({ project }: { project: Project | null }) {
         </div>
       </Card>
 
-      <Card title="Rust Mode" note="For Rust projects: workers follow the plugin's Rust rules (rules/rust.md) and the checks become clippy with warnings as errors, then the tests. Commands you set under Checks below take precedence.">
+      <Card title="Rust Mode" note="For Rust projects: workers follow the Rust rules (the cucicode-extras:rust skill) and the checks become clippy with warnings as errors, then the tests. Commands you set under Checks below take precedence.">
         <div className="grid grid-cols-[220px_1fr_auto] items-center gap-x-3 gap-y-2">
           <span>Rust Mode</span>
           <select aria-label="Rust Mode" className={input} value={config.rust.mode} onChange={(event) => save('rust', { ...config.rust, mode: event.target.value as RustModeSetting })}>

@@ -14,7 +14,8 @@ A desktop UI for Claude Code that makes an agentic workflow visible and controll
 | `apps/desktop/src` | UI: React, TypeScript, Vite, Tailwind, Zustand; `features/<area>` per screen area |
 | `sidecar` | Node process on the Claude Agent SDK that runs chats and pipelines |
 | `packages/protocol` | zod schemas shared by the UI and the sidecar |
-| `plugin/cucicode` | The Claude Code plugin CuciCode ships: agents, skills, hooks, rules |
+| `plugin/cucicode-extras` | The plugin for every project, beside any team plugin: guard hooks, Rust agents and skill, the ADHD Caveman output style |
+| `plugin/cucicode` | The workflow plugin for projects without a team plugin: roles, stage skills, the delegation rule |
 
 ## Commands
 
