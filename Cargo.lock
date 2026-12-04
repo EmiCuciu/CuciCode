@@ -932,13 +932,13 @@ dependencies = [
 name = "cucicode"
 version = "0.1.0"
 dependencies = [
- "cpal",
  "cucicode-agent",
  "cucicode-core",
  "cucicode-orchestration",
+ "cucicode-terminal",
+ "cucicode-voice",
  "log",
  "notify",
- "portable-pty",
  "serde",
  "serde_json",
  "specta",
@@ -953,8 +953,6 @@ dependencies = [
  "tauri-plugin-updater",
  "tauri-specta",
  "tokio",
- "ureq",
- "whisper-rs",
 ]
 
 [[package]]
@@ -1005,6 +1003,27 @@ dependencies = [
  "tokio",
  "uuid",
  "yaml-rust2",
+]
+
+[[package]]
+name = "cucicode-terminal"
+version = "0.1.0"
+dependencies = [
+ "cucicode-core",
+ "portable-pty",
+]
+
+[[package]]
+name = "cucicode-voice"
+version = "0.1.0"
+dependencies = [
+ "cpal",
+ "cucicode-core",
+ "log",
+ "serde",
+ "specta",
+ "ureq",
+ "whisper-rs",
 ]
 
 [[package]]

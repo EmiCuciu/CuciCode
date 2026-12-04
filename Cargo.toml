@@ -11,6 +11,8 @@ publish = false
 cucicode-core = { path = "crates/core" }
 cucicode-orchestration = { path = "crates/orchestration" }
 cucicode-agent = { path = "crates/agent" }
+cucicode-terminal = { path = "crates/terminal" }
+cucicode-voice = { path = "crates/voice" }
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = { version = "=1.0.154", features = ["preserve_order"] }
 tokio = { version = "=1.54.1", features = ["process", "io-util", "sync", "time", "macros", "rt", "rt-multi-thread"] }

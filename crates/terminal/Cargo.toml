@@ -1,0 +1,13 @@
+[package]
+name = "cucicode-terminal"
+description = "Interactive shells in a pseudo-terminal, shared by the Tauri shell and the GPUI app"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+cucicode-core.workspace = true
+portable-pty = "=0.9.0"
+
+[lints]
+workspace = true
