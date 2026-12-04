@@ -66,3 +66,7 @@ pub fn diff_excerpt(diff: &str, line: i64, keep: usize) -> Option<DiffExcerpt> {
     }
     Some(DiffExcerpt { lines: Vec::new(), focus: -1, in_diff: false })
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/diff_excerpt.rs"]
+mod tests;

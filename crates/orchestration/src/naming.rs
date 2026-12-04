@@ -114,3 +114,7 @@ pub fn result_in_text(text: &str, keys: &[String]) -> Option<Map<String, Value>>
     }
     blocks.into_iter().rev().filter_map(|block| parse_json_object(&block)).find(|value| keys.iter().all(|key| value.contains_key(key)))
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/naming.rs"]
+mod tests;

@@ -131,3 +131,7 @@ pub fn fill_args(args: &crate::definition::ScriptArgs, scope: &TemplateScope) ->
 pub fn truthy(scope: &TemplateScope, path: &str) -> bool {
     matches!(lookup(scope, path), Some(Value::Bool(true))) || matches!(lookup(scope, path), Some(Value::String(text)) if text == "true")
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/template.rs"]
+mod tests;

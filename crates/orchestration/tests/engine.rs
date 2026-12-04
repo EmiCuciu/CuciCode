@@ -320,7 +320,12 @@ async fn reviews_a_pr_in_its_worktree_reports_findings_without_failing_and_posts
         _ => script_ok("ok"),
     });
     let agent = agent_fn(|request| {
-        agent_ok("", Some(json!({ "blocking": request.agent.as_deref() == Some("kit:code-reviewer"), "findings": format!("{} findings", request.agent.clone().unwrap_or_default()), "comments": [{ "file": "src/a.ts", "line": 3, "text": "Null check missing", "blocking": true }] })))
+        agent_ok(
+            "",
+            Some(
+                json!({ "blocking": request.agent.as_deref() == Some("kit:code-reviewer"), "findings": format!("{} findings", request.agent.clone().unwrap_or_default()), "comments": [{ "file": "src/a.ts", "line": 3, "text": "Null check missing", "blocking": true }] }),
+            ),
+        )
     });
     let h = harness(vec![web(), api()], script, agent);
     let run = h.engine.start(start("review-pr", &["/w/web", "/w/api"], "full-auto", json!({ "pr": "web#12" }))).unwrap();
@@ -334,10 +339,10 @@ async fn reviews_a_pr_in_its_worktree_reports_findings_without_failing_and_posts
     expected.insert("BASE_REF".to_owned(), "origin/development".to_owned());
     assert_eq!(checked.env, expected);
     let calls = h.x.agent_calls();
-    assert_eq!(calls.iter().map(|request| (request.agent.clone().unwrap_or_default(), request.cwd.replace('\\', "/"), request.read_only)).collect::<Vec<_>>(), vec![
-        ("kit:code-reviewer".to_owned(), "/tmp/orch-review/web-12".to_owned(), true),
-        ("kit:ui-reviewer".to_owned(), "/tmp/orch-review/web-12".to_owned(), true),
-    ]);
+    assert_eq!(
+        calls.iter().map(|request| (request.agent.clone().unwrap_or_default(), request.cwd.replace('\\', "/"), request.read_only)).collect::<Vec<_>>(),
+        vec![("kit:code-reviewer".to_owned(), "/tmp/orch-review/web-12".to_owned(), true), ("kit:ui-reviewer".to_owned(), "/tmp/orch-review/web-12".to_owned(), true),]
+    );
     assert!(calls[0].prompt.contains("Ticket NEX-142: Move the email field."));
     let reviewed = h.last().stages.into_iter().find(|stage| stage.id == "review").unwrap();
     assert_eq!((reviewed.status, reviewed.note.as_deref()), (StageStatus::Done, Some("2 findings, some blocking")));
@@ -363,7 +368,10 @@ async fn hands_the_findings_to_the_posting_script_as_a_file_when_you_agree() {
     h.engine.answer(&run.id, RunAnswer::Confirm { yes: true }).unwrap();
     h.settle().await;
     let written = h.x.file_named("comment-comments_file.json").unwrap();
-    assert_eq!(written, json!([{ "id": "c1", "repo": "/w/web", "pr": "12", "file": "src/a.ts", "line": 0, "text": "Nit", "blocking": false, "reviewer": "code-reviewer", "excerpt": null }]).to_string());
+    assert_eq!(
+        written,
+        json!([{ "id": "c1", "repo": "/w/web", "pr": "12", "file": "src/a.ts", "line": 0, "text": "Nit", "blocking": false, "reviewer": "code-reviewer", "excerpt": null }]).to_string()
+    );
     let posting = h.x.script_calls().into_iter().find(|call| call.script == "scripts/pr-comment.py").unwrap();
     assert_eq!(posting.args.get("comments_file").map(String::as_str), Some("/tmp/comment-comments_file.json"));
 }

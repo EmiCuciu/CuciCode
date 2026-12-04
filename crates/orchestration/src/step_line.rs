@@ -48,3 +48,7 @@ pub fn step_line(tool_name: &str, input: &Map<String, Value>, cwd: &str) -> Stri
         None => name,
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/step_line.rs"]
+mod tests;

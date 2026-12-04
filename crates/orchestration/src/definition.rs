@@ -529,3 +529,7 @@ pub fn catalog_of(files: &[crate::protocol::PipelineFile]) -> PipelineCatalog {
         problems,
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/definition.rs"]
+mod tests;

@@ -218,3 +218,7 @@ pub async fn run_json_script(plugin_path: &str, script: &str, cwd: &str, env: &H
     }
     JsonScriptResult { data, error: own }
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/scripts.rs"]
+mod tests;

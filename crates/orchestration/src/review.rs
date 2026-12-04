@@ -230,3 +230,7 @@ pub fn draft(comment: &Value) -> ReviewDraft {
         excerpt,
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/review.rs"]
+mod tests;

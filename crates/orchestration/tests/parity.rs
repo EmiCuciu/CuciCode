@@ -60,7 +60,12 @@ fn edit_waiting(view: &RunView) -> (String, Vec<cucicode_orchestration::protocol
 #[tokio::test]
 async fn shows_each_pr_finding_with_the_diff_around_its_line_before_anything_is_posted() {
     let agent = agent_fn(|request| {
-        agent_ok("", Some(json!({ "blocking": request.agent.as_deref() == Some("kit:code-reviewer"), "findings": format!("{} findings", request.agent.clone().unwrap_or_default()), "comments": [{ "file": "src/a.ts", "line": 3, "text": "Null check missing", "blocking": true }] })))
+        agent_ok(
+            "",
+            Some(
+                json!({ "blocking": request.agent.as_deref() == Some("kit:code-reviewer"), "findings": format!("{} findings", request.agent.clone().unwrap_or_default()), "comments": [{ "file": "src/a.ts", "line": 3, "text": "Null check missing", "blocking": true }] }),
+            ),
+        )
     });
     let h = harness(vec![web()], checkout_script(|script| (script == "scripts/ui-changed.js").then(|| "true".to_owned()), "/tmp/orch-review/web-12"), agent);
     let run = h.engine.start(start("review-pr", &["/w/web"], "full-auto", json!({ "pr": "web#12" }))).unwrap();
@@ -95,11 +100,14 @@ async fn posts_only_the_findings_kept_as_edited_and_shows_what_became_of_each() 
         _ => script_ok("false"),
     });
     let agent = agent_fn(|_| {
-        agent_ok("", Some(json!({ "blocking": false, "findings": "nits", "comments": [
+        agent_ok(
+            "",
+            Some(json!({ "blocking": false, "findings": "nits", "comments": [
             { "file": "src/a.ts", "line": 0, "text": "Nit", "blocking": false },
             { "file": "src/a.ts", "line": 3, "text": "Name it better", "blocking": false },
             { "file": "src/a.ts", "line": 40, "text": "Old code", "blocking": false }
-        ] })))
+        ] })),
+        )
     });
     let h = harness(vec![web()], script, agent);
     let run = h.engine.start(start("review-pr", &["/w/web"], "normal", json!({ "pr": "web#12" }))).unwrap();
@@ -183,7 +191,13 @@ async fn pauses_on_an_error_around_a_stage_instead_of_ending_the_run_and_runs_it
     let flag = Arc::clone(&blocked);
     h.x.set_ensure(Arc::new(move |_, _, _, _| {
         let blocked = *flag.lock().unwrap();
-        Box::pin(async move { if blocked { Err(failing("git switch failed: Your local changes would be overwritten: src/A.java")) } else { Ok(()) } })
+        Box::pin(async move {
+            if blocked {
+                Err(failing("git switch failed: Your local changes would be overwritten: src/A.java"))
+            } else {
+                Ok(())
+            }
+        })
     }));
     let run = ship(&h, json!({}));
     h.settle().await;
@@ -218,7 +232,8 @@ async fn starts_from_the_target_branch_when_one_is_chosen_and_measures_and_scrip
 
 #[tokio::test]
 async fn asks_the_planner_only_for_the_run_components_and_refuses_one_no_repo_json_lists() {
-    let agent = agent_fn(|request| if request.agent.as_deref() == Some("kit:planner") { agent_ok("Plan", Some(json!({ "title": "T", "components": ["api", "billing"] }))) } else { planner_outcome(request) });
+    let agent =
+        agent_fn(|request| if request.agent.as_deref() == Some("kit:planner") { agent_ok("Plan", Some(json!({ "title": "T", "components": ["api", "billing"] }))) } else { planner_outcome(request) });
     let h = harness(vec![api()], pass(), agent);
     ship(&h, json!({}));
     h.settle().await;
@@ -309,7 +324,8 @@ async fn sends_no_fix_round_for_a_failure_the_machine_caused() {
 async fn resumes_the_implementer_for_a_fix_round_with_only_what_failed_and_counts_time_turns_and_cost() {
     let tests = Arc::new(AtomicUsize::new(0));
     let seen = Arc::clone(&tests);
-    let script = script_fn(move |request| if request.script == "scripts/run-tests.py" { script_exit("FAIL x", if seen.fetch_add(1, Ordering::SeqCst) == 0 { 1 } else { 0 }) } else { script_ok("PASS") });
+    let script =
+        script_fn(move |request| if request.script == "scripts/run-tests.py" { script_exit("FAIL x", if seen.fetch_add(1, Ordering::SeqCst) == 0 { 1 } else { 0 }) } else { script_ok("PASS") });
     let agent = agent_fn(|request| {
         if request.agent.as_deref() == Some("kit:backend-dev") {
             let mut outcome = agent_ok("built", None);
@@ -451,7 +467,8 @@ async fn tells_the_chat_why_a_stage_failed_and_retries_it_with_the_users_instruc
 async fn gives_instructions_once_to_the_next_agent_here_the_fix_round() {
     let tests = Arc::new(AtomicUsize::new(0));
     let seen = Arc::clone(&tests);
-    let script = script_fn(move |request| if request.script == "scripts/run-tests.py" { script_exit("FAIL x", if seen.fetch_add(1, Ordering::SeqCst) < 4 { 1 } else { 0 }) } else { script_ok("PASS") });
+    let script =
+        script_fn(move |request| if request.script == "scripts/run-tests.py" { script_exit("FAIL x", if seen.fetch_add(1, Ordering::SeqCst) < 4 { 1 } else { 0 }) } else { script_ok("PASS") });
     let h = harness(vec![api()], script, planner_agent());
     let run = ship(&h, json!({}));
     h.settle().await;

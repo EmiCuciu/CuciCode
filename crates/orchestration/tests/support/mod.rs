@@ -257,7 +257,10 @@ pub fn repo(path: &str, name: &str, components: &[(&str, &str, &str, &str)], bas
     RepoInfo {
         path: path.to_owned(),
         name: name.to_owned(),
-        components: components.iter().map(|(id, kind, stack, folder)| ComponentInfo { id: (*id).to_owned(), kind: (*kind).to_owned(), stack: (*stack).to_owned(), path: (*folder).to_owned() }).collect(),
+        components: components
+            .iter()
+            .map(|(id, kind, stack, folder)| ComponentInfo { id: (*id).to_owned(), kind: (*kind).to_owned(), stack: (*stack).to_owned(), path: (*folder).to_owned() })
+            .collect(),
         branches: Some(BranchFlow { base: base.to_owned(), protected: vec!["main".to_owned()], hotfix_base: hotfix_base.map(str::to_owned), naming: None::<Naming> }),
         sections: sections.iter().map(|section| (*section).to_owned()).collect(),
     }
