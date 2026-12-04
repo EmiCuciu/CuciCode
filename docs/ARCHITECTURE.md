@@ -270,6 +270,8 @@ Guidance rules are bullet points in `.claude/rules/cucicode-code-rules.md`, a na
 | `state/timeline.ts` | Pure reducer from timeline events to what the chat shows (streaming draft, merged hook and subagent rows, tool results keyed by call, collapsed repeats, nesting by `parentToolUseId`) |
 | `state/store.ts` | Zustand store: projects, one chat per project, sessions, per-project filter preference |
 | `state/layout.ts` | Zoom (applied with the webview's own zoom; Ctrl +/-/0), the Projects and Inspector widths and visibility, and folded Inspector sections; kept in `localStorage` like the theme |
+| `state/nav.ts` | The rail section, the Settings tab and the Usage tab, so any part of the app (the command palette included) can open them |
+| `features/palette` | Ctrl+K (Cmd+K on macOS): one searchable list of the active project's team plugin commands, the rail sections, the Settings tabs, the projects and the view actions (theme, panels, zoom); plugin commands go through the same path as the plugin bar, so ones with arguments or a confirmation still open their form |
 | `features/*` | Components grouped by screen area: `layout`, `projects`, `chat`, `inspector`, `settings` |
 
 A session is opened lazily: viewing an old session only loads its history; the Claude Code process starts (with `resume`) on the first message sent.

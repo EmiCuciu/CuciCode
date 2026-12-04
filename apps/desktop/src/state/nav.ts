@@ -4,13 +4,26 @@ export type UsageTab = 'figures' | 'tips';
 
 export type RailSection = 'projects' | 'activity' | 'toolkit' | 'usage' | 'concepts' | 'settings';
 
+export const SETTINGS_TABS = ['claude', 'team', 'workflow', 'memory', 'addons', 'app'] as const;
+export type SettingsTab = (typeof SETTINGS_TABS)[number];
+export const SETTINGS_TAB_LABEL: Record<SettingsTab, string> = {
+  claude: 'Claude Code settings',
+  team: 'Team plugin',
+  workflow: 'Workflow (CuciCode)',
+  memory: 'Memory',
+  addons: 'Add-ons',
+  app: 'CuciCode app',
+};
+
 interface NavState {
   section: RailSection;
   creatingProject: boolean;
   usageTab: UsageTab;
+  settingsTab: SettingsTab;
   go: (section: RailSection) => void;
   setUsageTab: (tab: UsageTab) => void;
   showUsageTips: () => void;
+  openSettings: (tab: SettingsTab) => void;
   setCreatingProject: (value: boolean) => void;
 }
 
@@ -22,12 +35,20 @@ function initialSection(): RailSection {
   return SECTIONS.find((section) => section === requested) ?? 'projects';
 }
 
+/** Development aid: `VITE_START_SETTINGS_TAB=workflow npm run dev` opens Settings on that tab. */
+function initialSettingsTab(): SettingsTab {
+  const requested = import.meta.env.VITE_START_SETTINGS_TAB as string | undefined;
+  return SETTINGS_TABS.find((tab) => tab === requested) ?? 'claude';
+}
+
 export const useNav = create<NavState>((set) => ({
   section: initialSection(),
   creatingProject: false,
   usageTab: 'figures',
+  settingsTab: initialSettingsTab(),
   setUsageTab: (usageTab) => set({ usageTab }),
   showUsageTips: () => set({ section: 'usage', usageTab: 'tips' }),
+  openSettings: (settingsTab) => set({ section: 'settings', settingsTab }),
   setCreatingProject: (creatingProject) => set({ creatingProject, section: 'projects' }),
   go: (section) => set(section === 'usage' ? { section, usageTab: 'figures' } : { section }),
 }));
