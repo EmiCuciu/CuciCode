@@ -20,6 +20,14 @@ export function parseChatId(chatId: string): { projectId: string; storyId: strin
 
 export type CenterView = { kind: 'main' } | { kind: 'worker'; storyId: string } | { kind: 'diff'; storyId: string } | { kind: 'chat'; chatId: string };
 
+/** The chat a center view belongs to: a story's diff belongs to its worker's chat. */
+export function viewChatId(projectId: string, view: CenterView): string {
+  if (view.kind === 'worker' || view.kind === 'diff') {
+    return workerChatId(projectId, view.storyId);
+  }
+  return view.kind === 'chat' ? view.chatId : projectId;
+}
+
 export interface ProjectWorkflow {
   raw: { shared: Record<string, unknown>; local: Record<string, unknown> };
   config: WorkflowConfig;
