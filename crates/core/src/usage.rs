@@ -18,14 +18,14 @@ const DEFAULT_USAGE_ENDPOINT: &str = "https://api.anthropic.com/api/oauth/usage"
 const DEFAULT_USAGE_BETA: &str = "oauth-2025-04-20";
 
 /// One usage window as Claude Code last fetched it from Anthropic.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct WindowUsage {
     pub utilization: f64,
     pub resets_at: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ReportedLimits {
     pub fetched_at_ms: u64,
@@ -98,7 +98,7 @@ pub fn reported_limits(state_file: &Path, source: &LiveSource) -> AppResult<Opti
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct UsageRow {
     /// The encoded project folder name under `~/.claude/projects`.
@@ -115,7 +115,7 @@ pub struct UsageRow {
     pub messages: u32,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, specta::Type)]
 struct Line {
     #[serde(rename = "type")]
     kind: String,
@@ -123,14 +123,14 @@ struct Line {
     message: Option<Message>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, specta::Type)]
 struct Message {
     id: Option<String>,
     model: Option<String>,
     usage: Option<Usage>,
 }
 
-#[derive(Deserialize, Clone, Copy, Default)]
+#[derive(Deserialize, Clone, Copy, Default, specta::Type)]
 struct Usage {
     #[serde(default)]
     input_tokens: u64,

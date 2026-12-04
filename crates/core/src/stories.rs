@@ -11,7 +11,7 @@ use crate::toolkit::frontmatter;
 const DEFAULT_FOLDER: &str = "Stories";
 const ARCHIVE: &str = "archive";
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Story {
     pub id: String,

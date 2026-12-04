@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { activityApi } from '../../bridge/tauri.ts';
 import { isPermissionGranted, requestPermission, sendNotification } from '@tauri-apps/plugin-notification';
 import { create } from 'zustand';
 import type { TimelineEvent } from '@cucicode/protocol';
@@ -77,7 +77,7 @@ export const useActivity = create<ActivityState>((set, get) => ({
 
   load: async () => {
     try {
-      const entries = await invoke<ActivityEntry[]>('activity_list', { limit: MAX_IN_MEMORY });
+      const entries = await activityApi.list(MAX_IN_MEMORY);
       set({ entries, loaded: true });
     } catch {
       set({ loaded: true });
@@ -87,7 +87,7 @@ export const useActivity = create<ActivityState>((set, get) => ({
   record: (partial) => {
     const entry: ActivityEntry = { ...partial, projectName: partial.projectName ?? projectName(partial.projectId), ts: Date.now() };
     set({ entries: [entry, ...get().entries].slice(0, MAX_IN_MEMORY) });
-    void invoke('activity_append', { entry }).catch(() => undefined);
+    void activityApi.append(entry).catch(() => undefined);
     if (entry.needsUser) {
       void notify(entry.projectName ? `CuciCode · ${entry.projectName}` : 'CuciCode', entry.text).catch(() => undefined);
     }

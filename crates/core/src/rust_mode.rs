@@ -13,7 +13,7 @@ const TEST: &str = "cargo test --workspace";
 const LINT: &str = "cargo clippy --workspace --all-targets -- -D warnings";
 const STRICT_LINTS: &str = " -W clippy::pedantic";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum RustModeSetting {
     Auto,
@@ -22,7 +22,7 @@ pub enum RustModeSetting {
 }
 
 /// Whether a project works in Rust Mode, and why.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct RustMode {
     pub setting: RustModeSetting,

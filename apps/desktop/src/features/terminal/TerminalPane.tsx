@@ -1,7 +1,7 @@
 import { FitAddon } from '@xterm/addon-fit';
 import { Terminal } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
-import { invoke } from '@tauri-apps/api/core';
+import { commands } from '../../bridge/bindings.ts';
 import { listen } from '@tauri-apps/api/event';
 import { useEffect, useRef, useState } from 'react';
 import { useTerminal } from './terminalStore.ts';
@@ -36,13 +36,13 @@ export function TerminalPane({ projectId, cwd }: { projectId: string; cwd: strin
     const command = useTerminal.getState().command;
     const output = listen<{ id: string; data: string }>('pty://output', ({ payload }) => payload.id === id && terminal.write(payload.data));
     const exit = listen<{ id: string; code: number | null }>('pty://exit', ({ payload }) => payload.id === id && setExited(payload.code));
-    const input = terminal.onData((data) => void invoke('pty_write', { id, data }).catch(() => undefined));
-    const resize = terminal.onResize(({ cols, rows }) => void invoke('pty_resize', { id, cols, rows }).catch(() => undefined));
+    const input = terminal.onData((data) => void commands.ptyWrite(id, data).catch(() => undefined));
+    const resize = terminal.onResize(({ cols, rows }) => void commands.ptyResize(id, cols, rows).catch(() => undefined));
     const observer = new ResizeObserver(() => fit.fit());
     observer.observe(element);
 
     void Promise.all([output, exit])
-      .then(() => invoke('pty_open', { id, cwd, cols: terminal.cols, rows: terminal.rows, command }))
+      .then(() => commands.ptyOpen(id, cwd, terminal.cols, terminal.rows, command))
       .then(() => terminal.focus())
       .catch((reason: unknown) => setError(String(reason)));
 
@@ -52,7 +52,7 @@ export function TerminalPane({ projectId, cwd }: { projectId: string; cwd: strin
       resize.dispose();
       void output.then((stop) => stop());
       void exit.then((stop) => stop());
-      void invoke('pty_close', { id }).catch(() => undefined);
+      void commands.ptyClose(id).catch(() => undefined);
       terminal.dispose();
     };
   }, [id, cwd, runId]);

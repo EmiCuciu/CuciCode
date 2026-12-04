@@ -10,6 +10,7 @@ cucicode-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 yaml-rust2.workspace = true
+specta.workspace = true
 
 [lints]
 workspace = true

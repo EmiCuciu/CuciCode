@@ -14,7 +14,7 @@ pub const MEMORY_INDEX_LINES: usize = 200;
 const MEMORY_INDEX: &str = "MEMORY.md";
 const MAX_NAME_LENGTH: usize = 80;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum Loading {
     Always,
@@ -22,7 +22,7 @@ pub enum Loading {
     OnDemand,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum Group {
     Memory,
@@ -30,7 +30,7 @@ pub enum Group {
     Rules,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct MemoryFile {
     pub group: Group,
@@ -43,7 +43,7 @@ pub struct MemoryFile {
     pub editable: bool,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct MemoryOverview {
     pub memory_dir: Option<PathBuf>,

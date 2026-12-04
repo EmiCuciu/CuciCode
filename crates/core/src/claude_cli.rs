@@ -37,7 +37,7 @@ fn check_name(kind: &str, name: &str) -> AppResult<()> {
     valid.then_some(()).ok_or_else(|| AppError::Invalid(format!("\"{name}\" is not a valid {kind} name: use letters, digits, . _ @ and -")))
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, specta::Type)]
 #[serde(rename_all = "lowercase")]
 pub enum CliScope {
     User,
@@ -66,7 +66,7 @@ fn scoped_cwd(scope: CliScope, project: Option<&Path>) -> AppResult<Option<&Path
     Ok(project)
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct McpHealth {
     pub name: String,
@@ -75,7 +75,7 @@ pub struct McpHealth {
     pub detail: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum McpStatus {
     Connected,
@@ -126,7 +126,7 @@ pub fn mcp_remove(scope: CliScope, name: &str, project: Option<&Path>) -> AppRes
     run(&["mcp", "remove", "--scope", scope.flag(), name], cwd).map(drop)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, specta::Type)]
 #[serde(rename_all = "lowercase")]
 pub enum PluginAction {
     Install,

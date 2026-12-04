@@ -10,7 +10,7 @@ use crate::error::{AppError, AppResult};
 use crate::paths::{claude_config_dir, encode_project_path};
 use crate::settings::cucicode::{load_document, save_document, user_settings_path};
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Project {
     pub id: String,

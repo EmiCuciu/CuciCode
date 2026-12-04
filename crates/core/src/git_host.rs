@@ -10,7 +10,7 @@ use crate::secrets;
 pub const GITHUB_TOKEN: &str = "CUCICODE_GITHUB_TOKEN";
 pub const BITBUCKET_TOKEN: &str = "CUCICODE_BITBUCKET_TOKEN";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "lowercase")]
 pub enum HostKind {
     GitHub,
@@ -18,7 +18,7 @@ pub enum HostKind {
     Other,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Remote {
     pub kind: HostKind,
@@ -126,7 +126,7 @@ fn post(call: &PullRequestCall, token: &str) -> AppResult<Value> {
     Err(invalid(format!("the git host refused the pull request (HTTP {status}): {}", api_error(&parsed))))
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct OpenedPullRequest {
     pub url: String,
@@ -153,7 +153,7 @@ pub fn open_pull_request(project: &Path, story_id: &str, title: &str, descriptio
     Ok(OpenedPullRequest { url, branch, base })
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, specta::Type)]
 #[serde(rename_all = "lowercase")]
 pub enum NewRepoHost {
     GitHub,

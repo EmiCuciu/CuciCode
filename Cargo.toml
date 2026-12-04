@@ -20,6 +20,9 @@ yaml-rust2 = "=0.13.0"
 walkdir = "=2.5.0"
 keyring = "=4.2.0"
 log = "=0.4.35"
+specta = { version = "=2.0.0-rc.28", features = ["derive", "function", "serde_json"] }
+specta-typescript = "=0.0.15"
+tauri-specta = { version = "=2.0.0-rc.29", features = ["derive", "typescript"] }
 winreg = "=0.56.0"
 
 [workspace.lints.rust]

@@ -23,7 +23,7 @@ const MODEL_MAX_BYTES: u64 = 1024 * 1024 * 1024;
 const MAX_RECORDING_SECONDS: usize = 300;
 const MIN_RECORDING_SAMPLES: usize = WHISPER_SAMPLE_RATE as usize / 3;
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct VoiceStatus {
     pub model_ready: bool,
@@ -31,7 +31,7 @@ pub struct VoiceStatus {
     pub model_path: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, specta::Type)]
 struct DownloadProgress {
     received: u64,
     total: Option<u64>,

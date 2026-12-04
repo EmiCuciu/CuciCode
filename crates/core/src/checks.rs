@@ -87,7 +87,7 @@ fn commands_for(project: &Path, settings: &ProjectSettings) -> Vec<String> {
     commands
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct CheckResult {
     pub command: String,
@@ -97,7 +97,7 @@ pub struct CheckResult {
     pub duration_ms: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct CheckRun {
     pub passed: bool,

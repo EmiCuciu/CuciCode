@@ -52,6 +52,7 @@ fn param_path(params: &Value, key: &str) -> Option<PathBuf> {
 /// Adds what only the core may add to a sidecar request: the environment with stored keys and, for a project
 /// that uses an orchestration plugin, its context. The UI never sees either.
 #[tauri::command]
+#[specta::specta]
 async fn sidecar_request(sidecar: State<'_, Sidecar>, method: String, params: Option<Value>) -> AppResult<Value> {
     let mut params = params.unwrap_or(Value::Null);
     if let Some(object) = params.as_object_mut() {
@@ -93,7 +94,7 @@ async fn sidecar_request(sidecar: State<'_, Sidecar>, method: String, params: Op
     sidecar.request(&method, params).await
 }
 
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 struct OrchestrationOverview {
     #[serde(flatten)]
@@ -103,6 +104,7 @@ struct OrchestrationOverview {
 
 /// The project's orchestration plugin as the UI shows it: commands, settings, keys (names only), repos and pipelines.
 #[tauri::command]
+#[specta::specta]
 async fn orchestration_view(sidecar: State<'_, Sidecar>, project_path: Option<PathBuf>) -> AppResult<Option<OrchestrationOverview>> {
     let lookup = project_path.clone();
     let Some(view) = blocking(move || orchestration::view(lookup.as_deref())).await? else {
@@ -119,6 +121,7 @@ async fn orchestration_view(sidecar: State<'_, Sidecar>, project_path: Option<Pa
 }
 
 #[tauri::command]
+#[specta::specta]
 async fn orchestration_set_value(project_path: PathBuf, id: String, value: Option<Value>) -> AppResult<()> {
     blocking(move || orchestration::set_choice(&project_path, &id, value)).await
 }
@@ -126,6 +129,7 @@ async fn orchestration_set_value(project_path: PathBuf, id: String, value: Optio
 /// Lets the user pick a local plugin folder in a native dialog opened by the core, so the UI cannot set one by itself.
 /// Returns false when the dialog was cancelled.
 #[tauri::command]
+#[specta::specta]
 async fn orchestration_choose_folder(app: AppHandle) -> AppResult<bool> {
     use tauri_plugin_dialog::DialogExt;
     blocking(move || {
@@ -145,48 +149,56 @@ fn memory_roots(project_path: Option<PathBuf>) -> AppResult<memory::Roots> {
 
 /// The project's memory, CLAUDE.md files and rules, with the tokens each adds to every session.
 #[tauri::command]
+#[specta::specta]
 async fn memory_overview(project_path: Option<PathBuf>) -> AppResult<memory::MemoryOverview> {
     blocking(move || Ok(memory::overview(&memory_roots(project_path)?))).await
 }
 
 /// Saves one of the files the memory overview lists as editable.
 #[tauri::command]
+#[specta::specta]
 async fn memory_write(project_path: Option<PathBuf>, path: PathBuf, text: String) -> AppResult<()> {
     blocking(move || memory::write(&memory_roots(project_path)?, &path, &text)).await
 }
 
 /// Adds a memory to the project's memory folder and its MEMORY.md index.
 #[tauri::command]
+#[specta::specta]
 async fn memory_create(project_path: PathBuf, name: String, text: String) -> AppResult<PathBuf> {
     blocking(move || memory::create(&memory_roots(Some(project_path))?, &name, &text)).await
 }
 
 /// Deletes one memory and its line in MEMORY.md.
 #[tauri::command]
+#[specta::specta]
 async fn memory_delete(project_path: PathBuf, path: PathBuf) -> AppResult<()> {
     blocking(move || memory::delete(&memory_roots(Some(project_path))?, &path)).await
 }
 
 /// The project's files for the chat's `@` picker, relative to the project folder.
 #[tauri::command]
+#[specta::specta]
 async fn project_files(project_path: PathBuf) -> AppResult<Vec<String>> {
     blocking(move || Ok(project_files::list(&project_path, project_files::MAX_PROJECT_FILES))).await
 }
 
 /// The branch and uncommitted mark of each repo the project works in.
 #[tauri::command]
+#[specta::specta]
 async fn orchestration_repo_status(project_path: PathBuf) -> AppResult<Vec<orchestration::RepoStatus>> {
     blocking(move || Ok(orchestration::repo_status(&project_path))).await
 }
 
 /// Keeps or removes one of the project's folders from the repos its pipelines and sessions work in.
 #[tauri::command]
+#[specta::specta]
 async fn orchestration_set_repo(project_path: PathBuf, repo: PathBuf, included: bool) -> AppResult<()> {
     blocking(move || orchestration::set_repo_included(&project_path, &repo, included)).await
 }
 
 /// Adds a git repo from anywhere on disk to the project, picked in a native dialog. Returns false when cancelled.
 #[tauri::command]
+#[specta::specta]
 async fn orchestration_add_repo(app: AppHandle, project_path: PathBuf) -> AppResult<bool> {
     use tauri_plugin_dialog::DialogExt;
     blocking(move || {
@@ -202,6 +214,7 @@ async fn orchestration_add_repo(app: AppHandle, project_path: PathBuf) -> AppRes
 
 /// Goes back to the installed plugin.
 #[tauri::command]
+#[specta::specta]
 async fn orchestration_clear_folder() -> AppResult<()> {
     blocking(|| orchestration::set_folder_override(None)).await
 }
@@ -212,6 +225,7 @@ fn first_repo(context: &Value, project: &std::path::Path) -> String {
 
 /// Runs a script the plugin names for a select's options or a picker; it answers with JSON.
 #[tauri::command]
+#[specta::specta]
 async fn orchestration_json_script(sidecar: State<'_, Sidecar>, project_path: PathBuf, script: String, args: Value) -> AppResult<Value> {
     let lookup = project_path.clone();
     let declared = blocking(move || orchestration::declared_json_scripts(&lookup)).await?;
@@ -225,6 +239,7 @@ async fn orchestration_json_script(sidecar: State<'_, Sidecar>, project_path: Pa
 
 /// Runs one of the plugin's script commands directly, without a model, in the chosen repo (default: the first).
 #[tauri::command]
+#[specta::specta]
 async fn orchestration_run_command(sidecar: State<'_, Sidecar>, project_path: PathBuf, command_id: String, args: Value, repo: Option<String>) -> AppResult<Value> {
     let lookup = project_path.clone();
     let view = blocking(move || orchestration::view(Some(&lookup))).await?.ok_or_else(|| AppError::Invalid("this project has no orchestration plugin".into()))?;
@@ -239,41 +254,49 @@ async fn orchestration_run_command(sidecar: State<'_, Sidecar>, project_path: Pa
 }
 
 #[tauri::command]
+#[specta::specta]
 async fn projects_list() -> AppResult<Vec<Project>> {
     blocking(projects::list).await
 }
 
 #[tauri::command]
+#[specta::specta]
 async fn projects_add(path: PathBuf) -> AppResult<Project> {
     blocking(move || projects::add(&path)).await
 }
 
 #[tauri::command]
+#[specta::specta]
 async fn projects_remove(id: String) -> AppResult<()> {
     blocking(move || projects::remove(&id)).await
 }
 
 #[tauri::command]
+#[specta::specta]
 async fn claude_settings_resolve(project_path: Option<PathBuf>) -> AppResult<Vec<ResolvedSetting>> {
     blocking(move || settings::claude::resolve_for_project(project_path.as_deref())).await
 }
 
 #[tauri::command]
+#[specta::specta]
 async fn claude_settings_files(project_path: Option<PathBuf>) -> AppResult<Vec<ScopeFile>> {
     blocking(move || settings::claude::scope_files(&SettingsLocations::system()?, project_path.as_deref())).await
 }
 
 #[tauri::command]
+#[specta::specta]
 async fn claude_settings_set(scope: Scope, project_path: Option<PathBuf>, key: String, value: Option<Value>) -> AppResult<()> {
     blocking(move || settings::claude::set_value(&SettingsLocations::system()?, scope, project_path.as_deref(), &key, value)).await
 }
 
 #[tauri::command]
+#[specta::specta]
 async fn cucicode_project_ui_get(project_path: PathBuf) -> AppResult<ProjectUiSettings> {
     blocking(move || settings::cucicode::read_project_ui(&project_path)).await
 }
 
 #[tauri::command]
+#[specta::specta]
 async fn cucicode_project_ui_set(project_path: PathBuf, settings: ProjectUiSettings) -> AppResult<()> {
     blocking(move || settings::cucicode::write_project_ui(&project_path, &settings)).await
 }
@@ -285,91 +308,108 @@ fn stories_target(project: &std::path::Path) -> AppResult<FolderTarget> {
 }
 
 #[tauri::command]
+#[specta::specta]
 async fn cucicode_settings_get(project_path: PathBuf) -> AppResult<ProjectSettings> {
     blocking(move || settings::cucicode::read_project_settings(&project_path)).await
 }
 
 #[tauri::command]
+#[specta::specta]
 async fn cucicode_settings_set(project_path: PathBuf, local: bool, key: String, value: Option<Value>) -> AppResult<()> {
     blocking(move || settings::cucicode::set_project_setting(&project_path, local, &key, value)).await
 }
 
 #[tauri::command]
+#[specta::specta]
 async fn cucicode_user_settings_get() -> AppResult<serde_json::Map<String, Value>> {
     blocking(|| settings::cucicode::read_user_settings(&settings::cucicode::user_settings_path()?)).await
 }
 
 #[tauri::command]
+#[specta::specta]
 async fn cucicode_user_settings_set(key: String, value: Value) -> AppResult<()> {
     blocking(move || settings::cucicode::set_user_setting(&settings::cucicode::user_settings_path()?, &key, value)).await
 }
 
 #[tauri::command]
+#[specta::specta]
 async fn pipeline_state_get(project_path: PathBuf) -> AppResult<Value> {
     blocking(move || settings::cucicode::read_pipeline_state(&project_path)).await
 }
 
 #[tauri::command]
+#[specta::specta]
 async fn pipeline_state_set(project_path: PathBuf, state: Value) -> AppResult<()> {
     blocking(move || settings::cucicode::write_pipeline_state(&project_path, state)).await
 }
 
 #[tauri::command]
+#[specta::specta]
 async fn stories_list(project_path: PathBuf) -> AppResult<Vec<Story>> {
     blocking(move || stories_target(&project_path)?.list()).await
 }
 
 #[tauri::command]
+#[specta::specta]
 async fn story_set_field(project_path: PathBuf, story_id: String, key: String, value: Option<String>) -> AppResult<()> {
     blocking(move || stories_target(&project_path)?.set_field(&story_id, &key, value.as_deref())).await
 }
 
 #[tauri::command]
+#[specta::specta]
 async fn story_archive(project_path: PathBuf, story_id: String) -> AppResult<PathBuf> {
     blocking(move || stories_target(&project_path)?.archive(&story_id)).await
 }
 
 #[tauri::command]
+#[specta::specta]
 async fn worktree_list(project_path: PathBuf) -> AppResult<Vec<git_ops::Worktree>> {
     blocking(move || git_ops::worktree_list(&project_path)).await
 }
 
 #[tauri::command]
+#[specta::specta]
 async fn worktree_add(project_path: PathBuf, story_id: String) -> AppResult<git_ops::Worktree> {
     blocking(move || git_ops::worktree_add(&project_path, &story_id)).await
 }
 
 #[tauri::command]
+#[specta::specta]
 async fn worktree_remove(project_path: PathBuf, story_id: String, delete_branch: bool) -> AppResult<()> {
     blocking(move || git_ops::worktree_remove(&project_path, &story_id, delete_branch)).await
 }
 
 #[tauri::command]
+#[specta::specta]
 async fn worktree_commit(project_path: PathBuf, story_id: String, message: String) -> AppResult<bool> {
     blocking(move || git_ops::commit_worktree(&project_path, &story_id, &message)).await
 }
 
 #[tauri::command]
+#[specta::specta]
 async fn story_commits(project_path: PathBuf, story_id: String) -> AppResult<Vec<git_ops::StoryCommit>> {
     blocking(move || git_ops::story_commits(&project_path, &story_id)).await
 }
 
 #[tauri::command]
+#[specta::specta]
 async fn story_reset(project_path: PathBuf, story_id: String, sha: String) -> AppResult<()> {
     blocking(move || git_ops::story_reset(&project_path, &story_id, &sha)).await
 }
 
 #[tauri::command]
+#[specta::specta]
 async fn story_diff(project_path: PathBuf, story_id: String) -> AppResult<git_ops::StoryDiff> {
     blocking(move || git_ops::story_diff(&project_path, &story_id)).await
 }
 
 #[tauri::command]
+#[specta::specta]
 async fn story_merge(project_path: PathBuf, story_id: String) -> AppResult<String> {
     blocking(move || git_ops::merge_story(&project_path, &story_id)).await
 }
 
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 struct FinishedStory {
     commit: String,
@@ -381,6 +421,7 @@ struct FinishedStory {
 /// Merges a story, archives its file, removes its worktree and optionally pushes.
 /// Only the merge can fail the whole operation; later steps are reported as warnings.
 #[tauri::command]
+#[specta::specta]
 async fn story_finish(project_path: PathBuf, story_id: String, push: bool) -> AppResult<FinishedStory> {
     blocking(move || {
         let commit = git_ops::merge_story(&project_path, &story_id)?;
@@ -418,7 +459,7 @@ async fn story_finish(project_path: PathBuf, story_id: String, push: bool) -> Ap
     .await
 }
 
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 struct GitHostInfo {
     remote: Option<git_host::Remote>,
@@ -428,6 +469,7 @@ struct GitHostInfo {
 
 /// Which host the project's origin points at and whether a token for it is stored.
 #[tauri::command]
+#[specta::specta]
 async fn git_host_info(project_path: PathBuf) -> AppResult<GitHostInfo> {
     blocking(move || {
         let remote = git_host::origin(&project_path).ok();
@@ -444,6 +486,7 @@ async fn git_host_info(project_path: PathBuf) -> AppResult<GitHostInfo> {
 
 /// Pushes a story's branch, opens a pull request for it and removes the local worktree.
 #[tauri::command]
+#[specta::specta]
 async fn story_pull_request(project_path: PathBuf, story_id: String) -> AppResult<git_host::OpenedPullRequest> {
     blocking(move || {
         let story = stories_target(&project_path)?.find(&story_id).ok();
@@ -461,6 +504,7 @@ async fn story_pull_request(project_path: PathBuf, story_id: String) -> AppResul
 
 /// Commits the plan and story files so that worktrees, which start from the last commit, contain them.
 #[tauri::command]
+#[specta::specta]
 async fn pipeline_commit_docs(project_path: PathBuf, message: String) -> AppResult<bool> {
     blocking(move || {
         let stories = stories_target(&project_path)?.folder_name();
@@ -477,6 +521,7 @@ async fn pipeline_commit_docs(project_path: PathBuf, message: String) -> AppResu
 
 /// Where the CuciCode plugin marketplace lives, so the app can offer to install it.
 #[tauri::command]
+#[specta::specta]
 fn plugin_source(app: AppHandle) -> String {
     std::env::var("CUCICODE_PLUGIN_SOURCE").unwrap_or_else(|_| {
         let bundled = app.path().resource_dir().ok().map(|dir| dir.join(BUNDLED_MARKETPLACE)).filter(|dir| dir.is_dir());
@@ -486,18 +531,21 @@ fn plugin_source(app: AppHandle) -> String {
 }
 
 #[tauri::command]
+#[specta::specta]
 async fn checks_commands(project_path: PathBuf) -> AppResult<Vec<String>> {
     blocking(move || checks::project_commands(&project_path)).await
 }
 
 /// Whether the project works in Rust Mode (Settings → Workflow → Rust Mode) and why.
 #[tauri::command]
+#[specta::specta]
 async fn rust_mode_get(project_path: PathBuf) -> AppResult<cucicode_core::rust_mode::RustMode> {
     blocking(move || Ok(cucicode_core::rust_mode::resolve(&project_path, &settings::cucicode::read_project_settings(&project_path)?))).await
 }
 
 /// Runs the project's checks in a story's worktree, or in the project itself when no story is given.
 #[tauri::command]
+#[specta::specta]
 async fn checks_run(project_path: PathBuf, story_id: Option<String>) -> AppResult<checks::CheckRun> {
     let project = project_path.clone();
     let commands = blocking(move || checks::project_commands(&project)).await?;
@@ -515,7 +563,7 @@ async fn checks_run(project_path: PathBuf, story_id: Option<String>) -> AppResul
     checks::run(&dir, &commands).await
 }
 
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 struct UsageReport {
     limits: Option<usage::ReportedLimits>,
@@ -528,36 +576,42 @@ fn activity_file() -> AppResult<PathBuf> {
 }
 
 #[tauri::command]
+#[specta::specta]
 async fn activity_append(entry: activity::ActivityEntry) -> AppResult<()> {
     blocking(move || activity::append(&activity_file()?, &entry)).await
 }
 
 #[tauri::command]
+#[specta::specta]
 async fn activity_list(limit: usize) -> AppResult<Vec<activity::ActivityEntry>> {
     blocking(move || activity::list(&activity_file()?, limit)).await
 }
 
 #[tauri::command]
+#[specta::specta]
 fn pty_open(app: AppHandle, terminals: State<'_, pty::Terminals>, id: String, cwd: PathBuf, cols: u16, rows: u16, command: Option<String>) -> AppResult<()> {
     terminals.open(app, &id, &cwd, cols, rows, command.as_deref())
 }
 
 #[tauri::command]
+#[specta::specta]
 fn pty_write(terminals: State<'_, pty::Terminals>, id: String, data: String) -> AppResult<()> {
     terminals.write(&id, &data)
 }
 
 #[tauri::command]
+#[specta::specta]
 fn pty_resize(terminals: State<'_, pty::Terminals>, id: String, cols: u16, rows: u16) -> AppResult<()> {
     terminals.resize(&id, cols, rows)
 }
 
 #[tauri::command]
+#[specta::specta]
 fn pty_close(terminals: State<'_, pty::Terminals>, id: String) {
     terminals.close(&id);
 }
 
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 struct ScaffoldResult {
     path: PathBuf,
@@ -565,16 +619,19 @@ struct ScaffoldResult {
 }
 
 #[tauri::command]
+#[specta::specta]
 async fn project_scaffold(spec: scaffold::ScaffoldSpec) -> AppResult<ScaffoldResult> {
     blocking(move || scaffold::scaffold(&spec).map(|(path, steps)| ScaffoldResult { path, steps })).await
 }
 
 #[tauri::command]
+#[specta::specta]
 async fn project_create_remote(project_path: PathBuf, host: git_host::NewRepoHost, owner: String, name: String) -> AppResult<String> {
     blocking(move || git_host::create_remote(&project_path, host, &owner, &name)).await
 }
 
 #[tauri::command]
+#[specta::specta]
 async fn usage_report(since_ms: u64) -> AppResult<UsageReport> {
     blocking(move || {
         let limits = live_limits()?;
@@ -589,125 +646,240 @@ fn live_limits() -> AppResult<Option<usage::ReportedLimits>> {
 }
 
 #[tauri::command]
+#[specta::specta]
 async fn usage_limits() -> AppResult<Option<usage::ReportedLimits>> {
     blocking(live_limits).await
 }
 
 #[tauri::command]
+#[specta::specta]
 async fn toolkit_scan(project_path: Option<PathBuf>) -> AppResult<toolkit::model::ToolkitScan> {
     blocking(move || toolkit::scan(project_path.as_deref())).await
 }
 
 #[tauri::command]
+#[specta::specta]
 async fn mcp_health(project_path: Option<PathBuf>) -> AppResult<Vec<claude_cli::McpHealth>> {
     blocking(move || claude_cli::mcp_health(project_path.as_deref())).await
 }
 
 #[tauri::command]
+#[specta::specta]
 async fn mcp_add(scope: CliScope, name: String, config: Value, project_path: Option<PathBuf>) -> AppResult<()> {
     blocking(move || claude_cli::mcp_add(scope, &name, &config, project_path.as_deref())).await
 }
 
 #[tauri::command]
+#[specta::specta]
 async fn mcp_remove(scope: CliScope, name: String, project_path: Option<PathBuf>) -> AppResult<()> {
     blocking(move || claude_cli::mcp_remove(scope, &name, project_path.as_deref())).await
 }
 
 #[tauri::command]
+#[specta::specta]
 async fn plugin_action(action: PluginAction, plugin: String, scope: CliScope, project_path: Option<PathBuf>) -> AppResult<String> {
     blocking(move || claude_cli::plugin(action, &plugin, scope, project_path.as_deref())).await
 }
 
 #[tauri::command]
+#[specta::specta]
 async fn marketplace_add(source: String, scope: CliScope, project_path: Option<PathBuf>) -> AppResult<String> {
     blocking(move || claude_cli::marketplace_add(&source, scope, project_path.as_deref())).await
 }
 
 #[tauri::command]
+#[specta::specta]
 async fn marketplace_update(name: String) -> AppResult<String> {
     blocking(move || claude_cli::marketplace_update(&name)).await
 }
 
 #[tauri::command]
+#[specta::specta]
 async fn marketplace_remove(name: String) -> AppResult<String> {
     blocking(move || claude_cli::marketplace_remove(&name)).await
 }
 
 #[tauri::command]
+#[specta::specta]
 async fn secrets_names() -> AppResult<Vec<String>> {
     blocking(secrets::names).await
 }
 
 #[tauri::command]
+#[specta::specta]
 async fn secrets_set(name: String, value: String) -> AppResult<()> {
     blocking(move || secrets::set(&name, &value)).await
 }
 
 #[tauri::command]
+#[specta::specta]
 async fn secrets_delete(name: String) -> AppResult<()> {
     blocking(move || secrets::delete(&name)).await
 }
 
 #[tauri::command]
+#[specta::specta]
 fn toolkit_watch(app: AppHandle, watcher: State<'_, toolkit_watch::ToolkitWatcher>, project_path: Option<PathBuf>) -> AppResult<()> {
     let config = SettingsLocations::system()?.config_dir;
     watcher.watch(app, &config, project_path.as_deref())
 }
 
 #[tauri::command]
+#[specta::specta]
 async fn toolkit_read(path: PathBuf, project_path: Option<PathBuf>) -> AppResult<String> {
     blocking(move || toolkit::edit::read(&toolkit::system_roots(project_path)?, &path)).await
 }
 
 #[tauri::command]
+#[specta::specta]
 async fn toolkit_write(path: PathBuf, content: String, project_path: Option<PathBuf>) -> AppResult<()> {
     blocking(move || toolkit::edit::write(&toolkit::system_roots(project_path)?, &path, &content)).await
 }
 
 #[tauri::command]
+#[specta::specta]
 async fn toolkit_create(kind: ItemKind, scope: ItemScope, name: String, content: String, project_path: Option<PathBuf>) -> AppResult<PathBuf> {
     blocking(move || toolkit::edit::create(&toolkit::system_roots(project_path)?, kind, scope, &name, &content)).await
 }
 
 #[tauri::command]
+#[specta::specta]
 async fn toolkit_delete(kind: ItemKind, path: PathBuf, project_path: Option<PathBuf>) -> AppResult<()> {
     blocking(move || toolkit::edit::delete(&toolkit::system_roots(project_path)?, kind, &path)).await
 }
 
 #[tauri::command]
+#[specta::specta]
 async fn toolkit_copy(kind: ItemKind, path: PathBuf, target_scope: ItemScope, new_name: String, remove_source: bool, project_path: Option<PathBuf>) -> AppResult<PathBuf> {
     blocking(move || toolkit::edit::copy(&toolkit::system_roots(project_path)?, kind, &path, target_scope, &new_name, remove_source)).await
 }
 
 #[tauri::command]
+#[specta::specta]
 fn toolkit_validate(kind: ItemKind, content: String) -> Vec<toolkit::validate::Problem> {
     toolkit::validate::validate(kind, &content)
 }
 
 #[tauri::command]
+#[specta::specta]
 fn voice_status(voice: State<'_, Arc<Voice>>) -> VoiceStatus {
     voice.status()
 }
 
 #[tauri::command]
+#[specta::specta]
 async fn voice_download_model(app: AppHandle, voice: State<'_, Arc<Voice>>) -> AppResult<()> {
     let voice = Arc::clone(&voice);
     blocking(move || voice.download_model(&app)).await
 }
 
 #[tauri::command]
+#[specta::specta]
 async fn voice_start(voice: State<'_, Arc<Voice>>) -> AppResult<()> {
     let voice = Arc::clone(&voice);
     blocking(move || voice.start()).await
 }
 
 #[tauri::command]
+#[specta::specta]
 async fn voice_stop(voice: State<'_, Arc<Voice>>) -> AppResult<String> {
     let voice = Arc::clone(&voice);
     blocking(move || voice.stop_and_transcribe()).await
 }
 
+/// Every command the UI may call; also the source of the generated `bindings.ts`.
+fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
+    tauri_specta::Builder::<tauri::Wry>::new().dangerously_cast_bigints_to_number().disable_serde_phases().commands(tauri_specta::collect_commands![
+        sidecar_request,
+        orchestration_view,
+        orchestration_set_value,
+        orchestration_choose_folder,
+        orchestration_clear_folder,
+        orchestration_set_repo,
+        orchestration_repo_status,
+        project_files,
+        memory_overview,
+        memory_write,
+        memory_create,
+        memory_delete,
+        orchestration_add_repo,
+        orchestration_json_script,
+        orchestration_run_command,
+        projects_list,
+        projects_add,
+        projects_remove,
+        claude_settings_resolve,
+        claude_settings_files,
+        claude_settings_set,
+        cucicode_project_ui_get,
+        cucicode_project_ui_set,
+        cucicode_settings_get,
+        cucicode_settings_set,
+        cucicode_user_settings_get,
+        cucicode_user_settings_set,
+        pipeline_state_get,
+        pipeline_state_set,
+        stories_list,
+        story_set_field,
+        story_archive,
+        worktree_list,
+        worktree_add,
+        worktree_remove,
+        worktree_commit,
+        story_commits,
+        story_reset,
+        story_diff,
+        story_merge,
+        story_finish,
+        story_pull_request,
+        git_host_info,
+        pipeline_commit_docs,
+        plugin_source,
+        checks_commands,
+        rust_mode_get,
+        checks_run,
+        usage_report,
+        project_scaffold,
+        project_create_remote,
+        pty_open,
+        pty_write,
+        pty_resize,
+        pty_close,
+        activity_append,
+        activity_list,
+        usage_limits,
+        toolkit_scan,
+        toolkit_watch,
+        mcp_health,
+        mcp_add,
+        mcp_remove,
+        plugin_action,
+        marketplace_add,
+        marketplace_update,
+        marketplace_remove,
+        secrets_names,
+        secrets_set,
+        secrets_delete,
+        toolkit_read,
+        toolkit_write,
+        toolkit_create,
+        toolkit_delete,
+        toolkit_copy,
+        toolkit_validate,
+        voice_status,
+        voice_download_model,
+        voice_start,
+        voice_stop,
+    ])
+}
+
+/// Writes the TypeScript bindings for every command to `path`.
+pub fn export_bindings(path: &std::path::Path) -> Result<(), String> {
+    specta_builder().export(specta_typescript::Typescript::default(), path).map_err(|error| error.to_string())
+}
+
 pub fn run() {
+    let commands = specta_builder();
     let outcome = tauri::Builder::default()
         .plugin(tauri_plugin_log::Builder::new().level(log::LevelFilter::Info).build())
         .plugin(tauri_plugin_dialog::init())
@@ -723,91 +895,11 @@ pub fn run() {
             app.manage(Arc::new(Voice::new(models)));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
-            sidecar_request,
-            orchestration_view,
-            orchestration_set_value,
-            orchestration_choose_folder,
-            orchestration_clear_folder,
-            orchestration_set_repo,
-            orchestration_repo_status,
-            project_files,
-            memory_overview,
-            memory_write,
-            memory_create,
-            memory_delete,
-            orchestration_add_repo,
-            orchestration_json_script,
-            orchestration_run_command,
-            projects_list,
-            projects_add,
-            projects_remove,
-            claude_settings_resolve,
-            claude_settings_files,
-            claude_settings_set,
-            cucicode_project_ui_get,
-            cucicode_project_ui_set,
-            cucicode_settings_get,
-            cucicode_settings_set,
-            cucicode_user_settings_get,
-            cucicode_user_settings_set,
-            pipeline_state_get,
-            pipeline_state_set,
-            stories_list,
-            story_set_field,
-            story_archive,
-            worktree_list,
-            worktree_add,
-            worktree_remove,
-            worktree_commit,
-            story_commits,
-            story_reset,
-            story_diff,
-            story_merge,
-            story_finish,
-            story_pull_request,
-            git_host_info,
-            pipeline_commit_docs,
-            plugin_source,
-            checks_commands,
-            rust_mode_get,
-            checks_run,
-            usage_report,
-            project_scaffold,
-            project_create_remote,
-            pty_open,
-            pty_write,
-            pty_resize,
-            pty_close,
-            activity_append,
-            activity_list,
-            usage_limits,
-            toolkit_scan,
-            toolkit_watch,
-            mcp_health,
-            mcp_add,
-            mcp_remove,
-            plugin_action,
-            marketplace_add,
-            marketplace_update,
-            marketplace_remove,
-            secrets_names,
-            secrets_set,
-            secrets_delete,
-            toolkit_read,
-            toolkit_write,
-            toolkit_create,
-            toolkit_delete,
-            toolkit_copy,
-            toolkit_validate,
-            voice_status,
-            voice_download_model,
-            voice_start,
-            voice_stop,
-        ])
+        .invoke_handler(commands.invoke_handler())
         .run(tauri::generate_context!());
     if let Err(error) = outcome {
         log::error!("CuciCode stopped: {error}");
         std::process::exit(1);
     }
 }
+
