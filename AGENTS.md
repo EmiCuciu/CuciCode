@@ -9,7 +9,7 @@ A desktop UI for Claude Code that makes an agentic workflow visible and controll
 | `crates/core` | Rust core without a window: projects, settings, git, toolkit, stories, checks, usage |
 | `crates/orchestration` | Rust: the team plugin's manifest, settings, keys and chat context |
 | `crates/agent` | Rust engine for chats and stored sessions over the `claude` CLI's stream-json protocol; used when Agent engine is Rust (beta) |
-| `apps/native` | GPUI trial of a native chat screen; its own Cargo workspace, not part of the app |
+| `apps/native` | CuciCode Native: a GPUI client on `crates/agent` and `crates/core`, without Node or a webview; its own Cargo workspace, released from the `gpui` branch as `native-v*` pre-releases |
 | `apps/desktop/src-tauri` | Tauri shell: commands and events over the crates, sidecar supervisor, terminal, voice |
 | `apps/desktop/src` | UI: React, TypeScript, Vite, Tailwind, Zustand; `features/<area>` per screen area |
 | `sidecar` | Node process on the Claude Agent SDK that runs chats and pipelines |
@@ -26,7 +26,7 @@ A desktop UI for Claude Code that makes an agentic workflow visible and controll
 | Rust lints and format | `cargo clippy --workspace --all-targets -- -D warnings` and `cargo fmt --all -- --check` (settings in `rustfmt.toml`) |
 | Rust tests | `cargo test --workspace` (after changing a command or a type it returns: `UPDATE_BINDINGS=1 cargo test -p cucicode --test bindings`) |
 | Run the app | `npm run dev` |
-| GPUI trial | `cargo test` and `cargo clippy --all-targets -- -D warnings` from `apps/native` (only after changing it) |
+| CuciCode Native | `cargo test` and `cargo clippy --all-targets -- -D warnings` from `apps/native` (only after changing it) |
 
 ## Rules
 

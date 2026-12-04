@@ -39,7 +39,7 @@ Why three processes: the Agent SDK is a Node library, so it needs a Node host (t
 | `crates/core` | Rust library without a window: projects, settings, git, the toolkit scan, stories, checks, usage, memory, keys |
 | `crates/orchestration` | Rust library for the team plugin: `orchestration.json`, its settings, keys, repos and the context a chat or pipeline gets |
 | `crates/agent` | Phase 5 trial, not used by the app yet: runs Claude Code sessions from Rust over the `claude` CLI's stream-json protocol (messages, control requests, permission prompts over stdio), the protocol the Node Agent SDK speaks (ADR 41) |
-| `apps/native` | Phase 7 trial, not shipped: the chat drawn natively with GPUI through gpui-kit (a 5,000-message Markdown transcript, a message box, the system file dialog). Its own Cargo workspace, outside the root one, so the app's builds do not compile GPUI (ADR 42) |
+| `apps/native` | CuciCode Native, a separate app on the `gpui` branch: GPUI through gpui-kit draws projects, sessions and the chat, and `crates/agent` runs the chats in the same process (`bridge.rs` owns the engine's Tokio runtime; `timeline.rs` folds its events into rows). Its own Cargo workspace, outside the root one, so the Tauri app's builds do not compile GPUI (ADR 42, ADR 47) |
 | `apps/desktop/src-tauri` | The desktop shell: Tauri commands and events over the crates, plus what needs the window (sidecar supervisor, terminal, voice, file watching) |
 | `plugin/cucicode-extras` | What CuciCode adds beside any team plugin: the guard hooks behind its settings, the Rust agents and rules, the ADHD Caveman output style (ADR 44) |
 | `plugin/cucicode` | CuciCode's own workflow (roles, stage skills, delegation rule) for projects without a team plugin (Phase 3) |

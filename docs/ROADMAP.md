@@ -13,7 +13,7 @@ Plan scris la 2026-12-04; starea, măsurătorile și etapa următoare sunt mai j
 | 4 – add-on-uri | gata, cu limitele din ADR 43 | PR #11, #22 |
 | 5 – nucleul Rust | **doar început**: crate-urile `core`, `orchestration`, `agent`, tipuri generate; sesiunile și pipeline-urile rulează tot în sidecar-ul Node; `crates/agent` e un trial nefolosit de aplicație; `protocol` și `trackers` nu există | PR #14, #15, #17, #18, #20; ADR 37–41 |
 | 6 – Rust Mode | gata, fără skill-ul gpui și fără `ship-rust` (ADR 39) | PR #16 |
-| 7 – GPUI | **doar trial**: un chat de test în `apps/native`, nefolosit de aplicație | PR #19; ADR 42 |
+| 7 – GPUI | **CuciCode Native** pe ramura `gpui`: proiecte, sesiuni, chat, permisiuni, întrebări, model, context și cost, peste motorul Rust; release-uri `native-v*` pre-release | PR #19, PR-ul ramurii `feature/native-client`; ADR 42, 47 |
 | – pluginul împărțit în `cucicode-extras` și `cucicode` | gata | PR #24, #25; ADR 44 |
 
 ## Ramuri și release-uri (din 2026-12-04)
@@ -33,6 +33,8 @@ Mesajul „Reply with ok” pe Haiku, în acest repo, Claude Code 2.1.336:
 | CLI `claude` direct (cum îl pornește Rust), la rece | 3,9–6,6 s | 4,7–7,2 s | 5,8–8,5 s |
 | CLI la rece, fără pluginuri și MCP | 2,5 s | 3,3 s | 4,4 s |
 | CLI pornit cu 10 s înainte de mesaj | 0,9 s | 1,6–2,2 s | 2,8–3,5 s |
+
+CuciCode Native (release, Intel Iris Xe): fereastra apare în 1,2 s; după deschiderea chatului proiectului, aplicația ocupă 93 MB (73 MB privat), plus procesul `claude` (~220 MB, același la ambele aplicații). Primul cadru cu 5.000 de rânduri e sub 2 s (testul din `apps/native/tests/chat.rs`). Comparația cu aplicația Tauri (WebView2 + Node) e de făcut pe build-uri release.
 
 Concluzii:
 - Sidecar-ul Node nu e cauza principală: SDK-ul și CLI-ul direct au aceleași timpi. Node costă ~70 MB RAM și un proces în plus.

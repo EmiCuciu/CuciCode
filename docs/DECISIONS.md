@@ -364,3 +364,14 @@ Short architecture decision records. Newest last.
 - On Windows, exit code 9009 counts as a missing interpreter, the same as a launcher that isn't on the PATH.
 
 **Consequence.** Anyone with work in progress commits, stashes or discards it before a run can start in that repo. No process a script started outlives a stopped run.
+
+## 47. CuciCode Native ships as a separate experimental app from the `gpui` branch (2026-12-04)
+
+**Context.** ADR 42 kept GPUI as a trial screen. The `claude` CLI's cold start, not Node, makes a first answer slow (ADR 45). Even so, the user wanted to see how smooth a client feels with no webview and no Node, installed beside the Tauri app rather than replacing it.
+
+**Decision.** `apps/native` becomes CuciCode Native, a client focused on daily chat work, not a copy of the Tauri app:
+- **Screens:** projects and sessions with prewarm; a virtualized transcript with collapsible tool and subagent rows; inline permission and `AskUserQuestion` cards; model and permission mode pickers; context and cost.
+- **Engine:** it runs `crates/agent` in its own process on a Tokio runtime owned by `bridge.rs`, and reads the project list through `crates/core`.
+- **Releases:** it lives on the `gpui` branch. Tags `native-v*` build it on Windows (`release-native.yml`) and publish a pre-release, so the Tauri updater, which follows the latest release, never picks it up.
+
+**Consequence.** Two apps share the Rust crates. Changes to `crates/agent` reach the native app when `gpui` takes in `tauri`. Pipelines, settings, add-ons, the terminal and voice exist only in the Tauri app until pipelines move to Rust.
