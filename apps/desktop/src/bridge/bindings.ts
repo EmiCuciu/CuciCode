@@ -122,10 +122,16 @@ export type ActivityEntry = {
 	ts: number,
 	projectId: string | null,
 	projectName: string | null,
-	kind: string,
+	kind: ActivityKind,
 	text: string,
 	needsUser?: boolean,
 };
+
+/**  What an activity entry records, so Activity can be filtered. */
+export type ActivityKind = "run" | "stage" | "approval" | "merge" | "error" | "permission";
+
+/**  How a command argument is entered in the command form. */
+export type ArgKind = "line" | "text" | "component" | "toggle";
 
 export type AvailablePlugin = {
 	name: string,
@@ -150,7 +156,7 @@ export type CliScope = "user" | "project" | "local";
 export type Command = {
 	id: string,
 	label: string,
-	kind: string,
+	kind: CommandKind,
 	target: string,
 	prompt: string | null,
 	args: CommandArg[],
@@ -160,10 +166,13 @@ export type Command = {
 export type CommandArg = {
 	name: string,
 	label: string,
-	type: string,
+	type: ArgKind,
 	placeholder: string,
 	required: boolean,
 };
+
+/**  What a command runs: a pipeline, a skill, an agent or a plugin script. */
+export type CommandKind = "pipeline" | "skill" | "agent" | "script";
 
 export type Conflict = {
 	wins: boolean,
@@ -176,6 +185,9 @@ export type Derived = {
 	env: string,
 	basic: [string, string],
 };
+
+/**  A kind of chat timeline event the user can hide. */
+export type EventCategory = "message" | "thinking" | "tool" | "subagent" | "skill" | "mcp" | "hook" | "permission" | "compaction" | "system" | "result";
 
 export type FileStat = {
 	path: string,
@@ -251,7 +263,7 @@ export type McpStatus = "connected" | "needsAuth" | "failed" | "unknown";
 
 export type MemoryFile = {
 	group: Group,
-	scope: string,
+	scope: Scope,
 	label: string,
 	path: string,
 	text: string,
@@ -287,7 +299,7 @@ export type OrchestrationView = {
 	plugin: Located,
 	manifest: Manifest,
 	repos: RepoState[],
-	values: { [key in string]: Value },
+	values: { [key in string]: SettingValue },
 	secretsSet: string[],
 	mode: string,
 };
@@ -329,7 +341,7 @@ export type ProjectSettings = {
 };
 
 export type ProjectUiSettings = {
-	hiddenCategories?: string[],
+	hiddenCategories: EventCategory[],
 };
 
 export type Remote = {
@@ -412,12 +424,12 @@ export type ScopeFile = {
 	path: string,
 	exists: boolean,
 	writable: boolean,
-	value: Value,
+	value: { [key in string]: Value },
 };
 
 export type ScriptRef = {
 	script: string,
-	args: { [key in string]: Value },
+	args: { [key in string]: string },
 };
 
 export type Secret = {
@@ -431,16 +443,22 @@ export type Secret = {
 export type Setting = {
 	id: string,
 	label: string,
-	type: string,
+	type: SettingKind,
 	options: string[],
-	default: Value,
+	default: SettingValue,
 	env: string | null,
 	help: string,
 	placeholder: string,
 	context: boolean,
 	optionsScript: ScriptRef | null,
-	when: { [key in string]: Value },
+	when: { [key in string]: string },
 };
+
+/**  How a plugin setting is edited and which values it accepts. */
+export type SettingKind = "select" | "toggle" | "text" | "number";
+
+/**  A setting's value: a toggle's flag, a number, or the text of a text or select setting. */
+export type SettingValue = boolean | number | string;
 
 export type Severity = "error" | "warning";
 
@@ -509,8 +527,8 @@ export type ToolkitItem = {
 	path: string,
 	relativePath: string,
 	plugin: string | null,
-	frontmatter: Value,
-	detail: Value,
+	frontmatter: { [key in string]: Value },
+	detail: { [key in string]: Value },
 	editable: boolean,
 	problem: string | null,
 	conflict: Conflict | null,

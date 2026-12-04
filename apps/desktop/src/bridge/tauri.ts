@@ -9,6 +9,7 @@ import type {
   RewindResult,
   Method,
   MethodParams,
+  PipelineCatalog,
   RunView,
   ScriptResult,
   SessionSummary,
@@ -25,8 +26,11 @@ const done = (call: Promise<null>): Promise<void> => call.then(() => undefined);
 /** A value the core stores as JSON as it is. */
 const json = (value: unknown): Value => value as Value;
 
-/** The core sends these shapes but types a field more loosely than the UI does: a String for a fixed set of values, or a JSON value for an object. */
+/** The core passes these on as free-form JSON: the sidecar's results, and settings and state files stored as they are. */
 const narrowed = <T,>(call: Promise<unknown>): Promise<T> => call as Promise<T>;
+
+/** A result the sidecar computed that the core hands on as JSON as it is. */
+const fromSidecar = <T,>(value: Value): T => value as unknown as T;
 
 export const SIDECAR_EVENT = 'sidecar://event';
 
@@ -171,20 +175,20 @@ export interface FinishedStory {
 }
 
 export const memoryApi = {
-  overview: (projectPath: string | null): Promise<MemoryOverview> => narrowed<MemoryOverview>(commands.memoryOverview(projectPath)),
+  overview: (projectPath: string | null): Promise<MemoryOverview> => commands.memoryOverview(projectPath),
   write: (projectPath: string | null, path: string, text: string): Promise<void> => done(commands.memoryWrite(projectPath, path, text)),
   create: (projectPath: string, name: string, text: string): Promise<string> => commands.memoryCreate(projectPath, name, text),
   remove: (projectPath: string, path: string): Promise<void> => done(commands.memoryDelete(projectPath, path)),
 };
 
 export const activityApi = {
-  list: (limit: number): Promise<ActivityEntry[]> => narrowed<ActivityEntry[]>(commands.activityList(limit)),
+  list: (limit: number): Promise<ActivityEntry[]> => commands.activityList(limit),
   append: (entry: ActivityEntry): Promise<void> => done(commands.activityAppend(entry)),
 };
 
 export const usageApi = {
-  report: (sinceMs: number): Promise<{ limits: ReportedLimits | null; rows: UsageRow[] }> => narrowed<{ limits: ReportedLimits | null; rows: UsageRow[] }>(commands.usageReport(sinceMs)),
-  limits: (): Promise<ReportedLimits | null> => narrowed<ReportedLimits | null>(commands.usageLimits()),
+  report: (sinceMs: number): Promise<{ limits: ReportedLimits | null; rows: UsageRow[] }> => commands.usageReport(sinceMs),
+  limits: (): Promise<ReportedLimits | null> => commands.usageLimits(),
 };
 
 export const workflowApi = {
@@ -211,7 +215,7 @@ export const workflowApi = {
 };
 
 export const toolkitApi = {
-  scan: (projectPath: string | null): Promise<ToolkitScan> => narrowed<ToolkitScan>(commands.toolkitScan(projectPath)),
+  scan: (projectPath: string | null): Promise<ToolkitScan> => commands.toolkitScan(projectPath),
   watch: (projectPath: string | null): Promise<void> => done(commands.toolkitWatch(projectPath)),
   onChanged: (handler: () => void): Promise<UnlistenFn> => listen('toolkit://changed', handler),
   read: (path: string, projectPath: string | null): Promise<string> => commands.toolkitRead(path, projectPath),
@@ -248,7 +252,10 @@ export const pluginApi = {
 };
 
 export const orchestrationApi = {
-  view: (projectPath: string | null): Promise<OrchestrationOverview | null> => narrowed<OrchestrationOverview | null>(commands.orchestrationView(projectPath)),
+  view: async (projectPath: string | null): Promise<OrchestrationOverview | null> => {
+    const overview = await commands.orchestrationView(projectPath);
+    return overview && { ...overview, catalog: fromSidecar<PipelineCatalog>(overview.catalog) };
+  },
   setValue: (projectPath: string, id: string, value: unknown): Promise<void> => done(commands.orchestrationSetValue(projectPath, id, json(value ?? null))),
   chooseFolder: (): Promise<boolean> => commands.orchestrationChooseFolder(),
   clearFolder: (): Promise<void> => done(commands.orchestrationClearFolder()),
@@ -289,10 +296,10 @@ export const voiceApi = {
 
 export const settingsApi = {
   resolveClaude: (projectPath: string | null): Promise<ResolvedSetting[]> => commands.claudeSettingsResolve(projectPath),
-  files: (projectPath: string | null): Promise<ScopeFile[]> => narrowed<ScopeFile[]>(commands.claudeSettingsFiles(projectPath)),
+  files: (projectPath: string | null): Promise<ScopeFile[]> => commands.claudeSettingsFiles(projectPath),
   setValue: (scope: SettingsScope, projectPath: string | null, key: string, value: unknown): Promise<void> =>
     done(commands.claudeSettingsSet(scope, projectPath, key, json(value ?? null))),
-  getProjectUi: (projectPath: string): Promise<ProjectUiSettings> => narrowed<ProjectUiSettings>(commands.cucicodeProjectUiGet(projectPath)),
+  getProjectUi: (projectPath: string): Promise<ProjectUiSettings> => commands.cucicodeProjectUiGet(projectPath),
   setProjectUi: (projectPath: string, settings: ProjectUiSettings): Promise<void> =>
     done(commands.cucicodeProjectUiSet(projectPath, settings)),
   getUser: (): Promise<Record<string, unknown>> => narrowed<Record<string, unknown>>(commands.cucicodeUserSettingsGet()),

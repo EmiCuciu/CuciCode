@@ -1,7 +1,8 @@
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde::Serialize;
-use serde_json::{Map, Value};
+use serde_json::{Map, Number, Value};
 
 use cucicode_core::jsonfile::read_optional;
 
@@ -11,7 +12,78 @@ pub const MANIFEST_FILE: &str = "orchestration.json";
 #[serde(rename_all = "camelCase")]
 pub struct ScriptRef {
     pub script: String,
-    pub args: Map<String, Value>,
+    pub args: BTreeMap<String, String>,
+}
+
+/// How a command argument is entered in the command form.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ArgKind {
+    Line,
+    Text,
+    Component,
+    Toggle,
+}
+
+/// What a command runs: a pipeline, a skill, an agent or a plugin script.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum CommandKind {
+    Pipeline,
+    Skill,
+    Agent,
+    Script,
+}
+
+impl CommandKind {
+    /// The manifest key that declares a command of this kind.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Pipeline => "pipeline",
+            Self::Skill => "skill",
+            Self::Agent => "agent",
+            Self::Script => "script",
+        }
+    }
+}
+
+/// How a plugin setting is edited and which values it accepts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum SettingKind {
+    Select,
+    Toggle,
+    Text,
+    Number,
+}
+
+/// A setting's value: a toggle's flag, a number, or the text of a text or select setting.
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
+#[serde(untagged)]
+pub enum SettingValue {
+    Toggle(bool),
+    Number(Number),
+    Text(String),
+}
+
+impl SettingValue {
+    fn of(kind: SettingKind, value: &Value) -> Option<Self> {
+        match (kind, value) {
+            (SettingKind::Toggle, Value::Bool(flag)) => Some(Self::Toggle(*flag)),
+            (SettingKind::Number, Value::Number(number)) => Some(Self::Number(number.clone())),
+            (SettingKind::Text | SettingKind::Select, Value::String(text)) => Some(Self::Text(text.clone())),
+            _ => None,
+        }
+    }
+
+    /// The value as an environment variable or the agents' context shows it.
+    pub fn text(&self) -> String {
+        match self {
+            Self::Toggle(flag) => flag.to_string(),
+            Self::Number(number) => number.to_string(),
+            Self::Text(text) => text.clone(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
@@ -20,7 +92,7 @@ pub struct CommandArg {
     pub name: String,
     pub label: String,
     #[serde(rename = "type")]
-    pub kind: String,
+    pub kind: ArgKind,
     pub placeholder: String,
     pub required: bool,
 }
@@ -30,7 +102,7 @@ pub struct CommandArg {
 pub struct Command {
     pub id: String,
     pub label: String,
-    pub kind: String,
+    pub kind: CommandKind,
     pub target: String,
     pub prompt: Option<String>,
     pub args: Vec<CommandArg>,
@@ -43,15 +115,15 @@ pub struct Setting {
     pub id: String,
     pub label: String,
     #[serde(rename = "type")]
-    pub kind: String,
+    pub kind: SettingKind,
     pub options: Vec<String>,
-    pub default: Value,
+    pub default: SettingValue,
     pub env: Option<String>,
     pub help: String,
     pub placeholder: String,
     pub context: bool,
     pub options_script: Option<ScriptRef>,
-    pub when: Map<String, Value>,
+    pub when: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
@@ -110,7 +182,7 @@ pub struct Manifest {
     pub problems: Vec<String>,
 }
 
-const COMMAND_KINDS: [&str; 4] = ["pipeline", "skill", "agent", "script"];
+const COMMAND_KINDS: [CommandKind; 4] = [CommandKind::Pipeline, CommandKind::Skill, CommandKind::Agent, CommandKind::Script];
 const RESERVED_NAMES: [&str; 10] = ["PATH", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SHELL", "COMSPEC", "SYSTEMROOT", "TEMP", "TMP"];
 const RESERVED_PREFIXES: [&str; 5] = ["ANTHROPIC_", "CLAUDE_", "NODE_", "ELECTRON_", "CUCICODE_"];
 
@@ -153,7 +225,7 @@ fn script_ref(value: Option<&Value>) -> Option<ScriptRef> {
         .map(|args| {
             args.iter()
                 .filter(|(key, _)| identifier(key))
-                .map(|(key, value)| (key.clone(), Value::String(value.as_str().map_or_else(|| value.to_string(), str::to_owned))))
+                .map(|(key, value)| (key.clone(), value.as_str().map_or_else(|| value.to_string(), str::to_owned)))
                 .collect()
         })
         .unwrap_or_default();
@@ -164,8 +236,10 @@ fn parse_arg(raw: &Value) -> Option<CommandArg> {
     let record = raw.as_object()?;
     let name = text(record.get("name")).filter(|name| identifier(name))?;
     let kind = match record.get("type").and_then(Value::as_str) {
-        Some(kind @ ("text" | "component" | "toggle")) => kind.to_owned(),
-        _ => "line".to_owned(),
+        Some("text") => ArgKind::Text,
+        Some("component") => ArgKind::Component,
+        Some("toggle") => ArgKind::Toggle,
+        _ => ArgKind::Line,
     };
     Some(CommandArg {
         label: text(record.get("label")).unwrap_or_else(|| name.clone()),
@@ -179,18 +253,19 @@ fn parse_arg(raw: &Value) -> Option<CommandArg> {
 fn parse_command(raw: &Value) -> Result<Command, String> {
     let record = raw.as_object().ok_or("a command must be an object")?;
     let id = text(record.get("id")).ok_or("a command without an id")?;
-    let kinds: Vec<&str> = COMMAND_KINDS.into_iter().filter(|kind| text(record.get(*kind)).is_some()).collect();
+    let kinds: Vec<CommandKind> = COMMAND_KINDS.into_iter().filter(|kind| text(record.get(kind.key())).is_some()).collect();
     let [kind] = kinds.as_slice() else {
-        return Err(format!("command \"{id}\" needs exactly one of {}", COMMAND_KINDS.join(", ")));
+        return Err(format!("command \"{id}\" needs exactly one of {}", COMMAND_KINDS.map(CommandKind::key).join(", ")));
     };
-    let target = text(record.get(*kind)).unwrap_or_default();
-    if *kind == "script" && !inside_plugin(&target) {
+    let kind = *kind;
+    let target = text(record.get(kind.key())).unwrap_or_default();
+    if kind == CommandKind::Script && !inside_plugin(&target) {
         return Err(format!("command \"{id}\": the script must be inside the plugin"));
     }
     Ok(Command {
         label: text(record.get("label")).unwrap_or_else(|| id.clone()),
-        kind: (*kind).to_owned(),
-        prompt: if *kind == "agent" { Some(text(record.get("prompt")).unwrap_or_default()) } else { None },
+        kind,
+        prompt: if kind == CommandKind::Agent { Some(text(record.get("prompt")).unwrap_or_default()) } else { None },
         args: record.get("args").and_then(Value::as_array).map(|args| args.iter().filter_map(parse_arg).collect()).unwrap_or_default(),
         confirm: text(record.get("confirm")),
         target,
@@ -198,34 +273,40 @@ fn parse_command(raw: &Value) -> Result<Command, String> {
     })
 }
 
-fn setting_default(kind: &str, options: &[String], scripted: bool, raw: Option<&Value>) -> Value {
-    let fits = match (kind, raw) {
-        ("toggle", Some(Value::Bool(_))) | ("number", Some(Value::Number(_))) => true,
-        ("select", Some(Value::String(value))) => scripted || options.contains(value),
-        ("text", Some(Value::String(_))) => true,
-        _ => false,
-    };
-    if fits {
-        return raw.cloned().unwrap_or(Value::Null);
+fn accepts(kind: SettingKind, options: &[String], scripted: bool, value: &SettingValue) -> bool {
+    match (kind, value) {
+        (SettingKind::Select, SettingValue::Text(choice)) => scripted || options.contains(choice),
+        _ => true,
+    }
+}
+
+fn setting_default(kind: SettingKind, options: &[String], scripted: bool, raw: Option<&Value>) -> SettingValue {
+    if let Some(value) = raw.and_then(|raw| SettingValue::of(kind, raw)).filter(|value| accepts(kind, options, scripted, value)) {
+        return value;
     }
     match kind {
-        "toggle" => Value::Bool(false),
-        "number" => Value::from(0),
-        "select" => Value::String(options.first().cloned().unwrap_or_default()),
-        _ => Value::String(String::new()),
+        SettingKind::Toggle => SettingValue::Toggle(false),
+        SettingKind::Number => SettingValue::Number(Number::from(0)),
+        SettingKind::Select => SettingValue::Text(options.first().cloned().unwrap_or_default()),
+        SettingKind::Text => SettingValue::Text(String::new()),
     }
 }
 
 fn parse_setting(raw: &Value) -> Result<Setting, String> {
     let record = raw.as_object().ok_or("a setting must be an object")?;
     let id = text(record.get("id")).ok_or("a setting without an id")?;
-    let kind = record.get("type").and_then(Value::as_str).filter(|kind| matches!(*kind, "toggle" | "text" | "number")).unwrap_or("select");
+    let kind = match record.get("type").and_then(Value::as_str) {
+        Some("toggle") => SettingKind::Toggle,
+        Some("text") => SettingKind::Text,
+        Some("number") => SettingKind::Number,
+        _ => SettingKind::Select,
+    };
     let options: Vec<String> = record.get("options").and_then(Value::as_array).map(|items| items.iter().filter_map(|item| text(Some(item))).collect()).unwrap_or_default();
-    let options_script = if kind == "select" { script_ref(record.get("options_script")) } else { None };
+    let options_script = if kind == SettingKind::Select { script_ref(record.get("options_script")) } else { None };
     if record.contains_key("options_script") && options_script.is_none() {
         return Err(format!("setting \"{id}\": options_script must name a script inside the plugin"));
     }
-    if kind == "select" && options.is_empty() && options_script.is_none() {
+    if kind == SettingKind::Select && options.is_empty() && options_script.is_none() {
         return Err(format!("setting \"{id}\" is a select without options"));
     }
     let env = env_name(record.get("env"));
@@ -234,14 +315,14 @@ fn parse_setting(raw: &Value) -> Result<Setting, String> {
     }
     Ok(Setting {
         label: text(record.get("label")).unwrap_or_else(|| id.clone()),
-        kind: kind.to_owned(),
+        kind,
         default: setting_default(kind, &options, options_script.is_some(), record.get("default")),
         options,
         env,
         help: text(record.get("help")).unwrap_or_default(),
         placeholder: text(record.get("placeholder")).unwrap_or_default(),
         context: record.get("context").and_then(Value::as_bool).unwrap_or(false),
-        when: record.get("when").and_then(Value::as_object).map(|when| when.iter().map(|(key, value)| (key.clone(), Value::String(value_text(value)))).collect()).unwrap_or_default(),
+        when: record.get("when").and_then(Value::as_object).map(|when| when.iter().map(|(key, value)| (key.clone(), value_text(value))).collect()).unwrap_or_default(),
         options_script,
         id,
     })
@@ -364,23 +445,17 @@ pub fn read(plugin_path: &Path) -> Option<Manifest> {
 }
 
 /// A setting's value for a project: what the user chose, if still valid, else the plugin's default.
-pub fn setting_value(setting: &Setting, chosen: &Map<String, Value>) -> Value {
-    let value = chosen.get(&setting.id);
-    let valid = match (setting.kind.as_str(), value) {
-        ("toggle", Some(Value::Bool(_))) | ("number", Some(Value::Number(_))) | ("text", Some(Value::String(_))) => true,
-        ("select", Some(Value::String(choice))) => setting.options_script.is_some() || setting.options.contains(choice),
-        _ => false,
-    };
-    if valid {
-        value.cloned().unwrap_or(Value::Null)
-    } else {
-        setting.default.clone()
-    }
+pub fn setting_value(setting: &Setting, chosen: &Map<String, Value>) -> SettingValue {
+    chosen
+        .get(&setting.id)
+        .and_then(|value| SettingValue::of(setting.kind, value))
+        .filter(|value| accepts(setting.kind, &setting.options, setting.options_script.is_some(), value))
+        .unwrap_or_else(|| setting.default.clone())
 }
 
 /// Whether a setting applies in this project: every setting its `when` names has the listed value.
 pub fn applies(setting: &Setting, settings: &[Setting], chosen: &Map<String, Value>) -> bool {
-    setting.when.iter().all(|(id, expected)| settings.iter().find(|other| &other.id == id).is_some_and(|other| value_text(&setting_value(other, chosen)) == value_text(expected)))
+    setting.when.iter().all(|(id, expected)| settings.iter().find(|other| &other.id == id).is_some_and(|other| &setting_value(other, chosen).text() == expected))
 }
 
 /// The settings that apply in this project.
@@ -388,7 +463,7 @@ pub fn active_settings<'a>(manifest: &'a Manifest, chosen: &'a Map<String, Value
     manifest.settings.iter().filter(move |setting| applies(setting, &manifest.settings, chosen))
 }
 
-pub fn value_text(value: &Value) -> String {
+fn value_text(value: &Value) -> String {
     match value {
         Value::String(text) => text.clone(),
         Value::Null => String::new(),
@@ -401,7 +476,7 @@ pub fn settings_context(manifest: &Manifest, chosen: &Map<String, Value>) -> Str
     let lines: Vec<String> = active_settings(manifest, chosen)
         .filter(|setting| setting.context)
         .filter_map(|setting| {
-            let value = value_text(&setting_value(setting, chosen));
+            let value = setting_value(setting, chosen).text();
             (!value.is_empty()).then(|| format!("- {}: {value}{}", setting.label, setting.env.as_ref().map(|env| format!(" (also in ${env})")).unwrap_or_default()))
         })
         .collect();
@@ -468,12 +543,12 @@ mod tests {
     fn a_chosen_value_wins_only_while_it_is_valid() {
         let manifest = parse(&sample());
         let mode = &manifest.settings[0];
-        assert_eq!(setting_value(mode, &Map::new()), json!("normal"));
+        assert_eq!(setting_value(mode, &Map::new()), SettingValue::Text("normal".into()));
         let chosen = json!({ "mode": "full-auto", "team": "ENG" }).as_object().cloned().unwrap_or_default();
-        assert_eq!(setting_value(mode, &chosen), json!("full-auto"));
+        assert_eq!(setting_value(mode, &chosen), SettingValue::Text("full-auto".into()));
         let stale = json!({ "mode": "turbo" }).as_object().cloned().unwrap_or_default();
-        assert_eq!(setting_value(mode, &stale), json!("normal"));
-        assert_eq!(setting_value(&manifest.settings[1], &chosen), json!("ENG"));
+        assert_eq!(setting_value(mode, &stale), SettingValue::Text("normal".into()));
+        assert_eq!(setting_value(&manifest.settings[1], &chosen), SettingValue::Text("ENG".into()));
         assert_eq!(settings_context(&manifest, &chosen), "# Project settings\n\nChosen for this project in CuciCode:\n\n- Linear team: ENG (also in $LINEAR_TEAM)");
         assert_eq!(settings_context(&manifest, &Map::new()), "");
     }
@@ -503,6 +578,28 @@ mod tests {
         let chosen = json!({ "tracker": "kaneo" }).as_object().cloned().unwrap_or_default();
         assert!(applies(kaneo, &manifest.settings, &chosen));
         assert_eq!(active_settings(&manifest, &chosen).map(|setting| setting.id.as_str()).collect::<Vec<_>>(), ["tracker", "kaneo-project"]);
+    }
+
+    #[test]
+    fn kinds_are_typed_and_values_keep_to_their_setting_kind() {
+        let manifest = parse(&json!({
+            "commands": [{ "id": "go", "script": "scripts/go.py", "args": [{ "name": "what", "type": "toggle" }, { "name": "why", "type": "odd" }] }],
+            "settings": [
+                { "id": "fast", "type": "toggle", "default": "yes" },
+                { "id": "limit", "type": "number", "default": 3 },
+                { "id": "note", "type": "text" }
+            ]
+        }));
+        let command = &manifest.commands[0];
+        assert_eq!(command.kind, CommandKind::Script);
+        assert_eq!(command.args.iter().map(|arg| arg.kind).collect::<Vec<_>>(), [ArgKind::Toggle, ArgKind::Line]);
+        assert_eq!(manifest.settings.iter().map(|setting| setting.kind).collect::<Vec<_>>(), [SettingKind::Toggle, SettingKind::Number, SettingKind::Text]);
+        assert_eq!(manifest.settings[0].default, SettingValue::Toggle(false));
+        let chosen = json!({ "fast": true, "limit": "many", "note": 4 }).as_object().cloned().unwrap_or_default();
+        assert_eq!(setting_value(&manifest.settings[0], &chosen), SettingValue::Toggle(true));
+        assert_eq!(setting_value(&manifest.settings[1], &chosen).text(), "3");
+        assert_eq!(setting_value(&manifest.settings[2], &chosen), SettingValue::Text(String::new()));
+        assert_eq!(serde_json::to_value(&manifest.settings[1]).unwrap()["default"], json!(3));
     }
 
     #[test]

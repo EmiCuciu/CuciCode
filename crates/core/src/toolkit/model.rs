@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -69,8 +69,8 @@ pub struct ToolkitItem {
     pub path: String,
     pub relative_path: String,
     pub plugin: Option<String>,
-    pub frontmatter: Value,
-    pub detail: Value,
+    pub frontmatter: Map<String, Value>,
+    pub detail: Map<String, Value>,
     pub editable: bool,
     pub problem: Option<String>,
     pub conflict: Option<Conflict>,

@@ -9,13 +9,25 @@ use crate::error::{AppError, AppResult};
 /// Lines kept when the log is trimmed; the file is cut back once it is twice this long.
 const KEEP: usize = 2000;
 
+/// What an activity entry records, so Activity can be filtered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ActivityKind {
+    Run,
+    Stage,
+    Approval,
+    Merge,
+    Error,
+    Permission,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ActivityEntry {
     pub ts: u64,
     pub project_id: Option<String>,
     pub project_name: Option<String>,
-    pub kind: String,
+    pub kind: ActivityKind,
     pub text: String,
     #[serde(default)]
     pub needs_user: bool,
@@ -23,8 +35,8 @@ pub struct ActivityEntry {
 
 /// Appends one entry. The log is CuciCode's own record; Claude Code never reads it.
 pub fn append(file: &Path, entry: &ActivityEntry) -> AppResult<()> {
-    if entry.text.trim().is_empty() || entry.kind.trim().is_empty() {
-        return Err(AppError::Invalid("an activity entry needs a kind and a text".into()));
+    if entry.text.trim().is_empty() {
+        return Err(AppError::Invalid("an activity entry needs a text".into()));
     }
     if let Some(parent) = file.parent() {
         fs::create_dir_all(parent)?;
@@ -64,16 +76,17 @@ mod tests {
     use super::*;
 
     fn entry(ts: u64, text: &str) -> ActivityEntry {
-        ActivityEntry { ts, project_id: Some("p".into()), project_name: Some("App".into()), kind: "stage".into(), text: text.into(), needs_user: false }
+        ActivityEntry { ts, project_id: Some("p".into()), project_name: Some("App".into()), kind: ActivityKind::Stage, text: text.into(), needs_user: false }
     }
 
     #[test]
-    fn appends_and_lists_newest_first_skipping_bad_lines() {
+    fn appends_and_lists_newest_first_skipping_bad_lines_and_unknown_kinds() {
         let file = std::env::temp_dir().join(format!("cucicode-activity-{}.jsonl", std::process::id()));
         let _ = fs::remove_file(&file);
         assert!(list(&file, 10).unwrap().is_empty());
         append(&file, &entry(1, "first")).unwrap();
-        fs::write(&file, format!("{}not json\n", fs::read_to_string(&file).unwrap())).unwrap();
+        let unknown_kind = r#"{"ts":1,"projectId":null,"projectName":null,"kind":"retired","text":"old"}"#;
+        fs::write(&file, format!("{}not json\n{unknown_kind}\n", fs::read_to_string(&file).unwrap())).unwrap();
         append(&file, &entry(2, "second")).unwrap();
         let listed = list(&file, 10).unwrap();
         assert_eq!(listed.iter().map(|item| item.text.as_str()).collect::<Vec<_>>(), vec!["second", "first"]);

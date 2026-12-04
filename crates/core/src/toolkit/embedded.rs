@@ -1,4 +1,4 @@
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 use super::model::{ItemKind, ItemScope, ToolkitItem};
 
@@ -40,17 +40,17 @@ pub fn hooks(hooks: &Value, origin: &Origin) -> Vec<ToolkitItem> {
                     path: origin.path.to_owned(),
                     relative_path: origin.relative_path.to_owned(),
                     plugin: origin.plugin.map(str::to_owned),
-                    frontmatter: json!({}),
-                    detail: json!({
-                        "event": event,
-                        "matcher": matcher,
-                        "type": handler_type,
-                        "run": summary,
-                        "timeout": handler.get("timeout"),
-                        "groupIndex": group_index,
-                        "handlerIndex": handler_index,
-                        "handler": handler,
-                    }),
+                    frontmatter: Map::new(),
+                    detail: Map::from_iter([
+                        ("event".to_owned(), json!(event)),
+                        ("matcher".to_owned(), json!(matcher)),
+                        ("type".to_owned(), json!(handler_type)),
+                        ("run".to_owned(), json!(summary)),
+                        ("timeout".to_owned(), json!(handler.get("timeout"))),
+                        ("groupIndex".to_owned(), json!(group_index)),
+                        ("handlerIndex".to_owned(), json!(handler_index)),
+                        ("handler".to_owned(), handler.clone()),
+                    ]),
                     editable: origin.editable,
                     problem: None,
                     conflict: None,
@@ -96,15 +96,15 @@ pub fn mcp_servers(servers: &Value, origin: &Origin) -> Vec<ToolkitItem> {
                 path: origin.path.to_owned(),
                 relative_path: origin.relative_path.to_owned(),
                 plugin: origin.plugin.map(str::to_owned),
-                frontmatter: json!({}),
-                detail: json!({
-                    "transport": transport,
-                    "command": command,
-                    "args": args,
-                    "url": url,
-                    "envKeys": keys(config.get("env")),
-                    "headerKeys": keys(config.get("headers")),
-                }),
+                frontmatter: Map::new(),
+                detail: Map::from_iter([
+                    ("transport".to_owned(), json!(transport)),
+                    ("command".to_owned(), json!(command)),
+                    ("args".to_owned(), json!(args)),
+                    ("url".to_owned(), json!(url)),
+                    ("envKeys".to_owned(), json!(keys(config.get("env")))),
+                    ("headerKeys".to_owned(), json!(keys(config.get("headers")))),
+                ]),
                 editable: origin.editable,
                 problem: None,
                 conflict: None,

@@ -3,7 +3,7 @@
 pub mod manifest;
 pub mod shim;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -14,7 +14,7 @@ use cucicode_core::error::{AppError, AppResult};
 use cucicode_core::jsonfile::read_optional;
 use cucicode_core::settings::cucicode::{effective_setting, read_project_settings, read_user_settings, set_project_setting, user_settings_path};
 use cucicode_core::toolkit::frontmatter::yaml_to_json;
-use manifest::{active_settings, reserved_env, setting_value, value_text, Manifest, MANIFEST_FILE};
+use manifest::{active_settings, reserved_env, setting_value, Manifest, SettingValue, MANIFEST_FILE};
 
 const SECTION: &str = "orchestration";
 const REPOS_SECTION: &str = "orchestrationRepos";
@@ -94,7 +94,7 @@ pub struct OrchestrationView {
     pub plugin: Located,
     pub manifest: Manifest,
     pub repos: Vec<RepoState>,
-    pub values: Map<String, Value>,
+    pub values: BTreeMap<String, SettingValue>,
     pub secrets_set: Vec<String>,
     pub mode: String,
 }
@@ -383,7 +383,7 @@ pub fn mode(manifest: &Manifest, chosen: &Map<String, Value>) -> String {
         .settings
         .iter()
         .find(|setting| setting.env.as_deref() == Some(MODE_ENV) || setting.id == "mode")
-        .map(|setting| value_text(&setting_value(setting, chosen)))
+        .map(|setting| setting_value(setting, chosen).text())
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| DEFAULT_MODE.to_owned())
 }
@@ -404,7 +404,7 @@ pub fn environment(manifest: &Manifest, chosen: &Map<String, Value>, secret: imp
     }
     for setting in active_settings(manifest, chosen) {
         if let Some(name) = &setting.env {
-            env.insert(name.clone(), value_text(&setting_value(setting, chosen)));
+            env.insert(name.clone(), setting_value(setting, chosen).text());
         }
     }
     let repo_list: Vec<String> = repos.iter().map(|repo| repo.display().to_string()).collect();
@@ -493,7 +493,7 @@ pub fn view(project: Option<&Path>) -> AppResult<Option<OrchestrationView>> {
     };
     let manifest = manifest::read(&plugin.path).unwrap_or_default();
     let values_chosen = project.map(chosen).transpose()?.unwrap_or_default();
-    let values: Map<String, Value> = manifest.settings.iter().map(|setting| (setting.id.clone(), setting_value(setting, &values_chosen))).collect();
+    let values: BTreeMap<String, SettingValue> = manifest.settings.iter().map(|setting| (setting.id.clone(), setting_value(setting, &values_chosen))).collect();
     let stored = cucicode_core::secrets::names().unwrap_or_default();
     let secrets_set = manifest.secrets.iter().filter(|secret| stored.contains(&secret.env)).map(|secret| secret.env.clone()).collect();
     Ok(Some(OrchestrationView {

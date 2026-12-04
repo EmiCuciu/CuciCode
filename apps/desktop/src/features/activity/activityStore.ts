@@ -4,17 +4,9 @@ import { create } from 'zustand';
 import type { TimelineEvent } from '@cucicode/protocol';
 import { chatListeners, useApp } from '../../state/store.ts';
 import { isRunChat } from '../orchestration/orchestrationLogic.ts';
+import type { ActivityEntry, ActivityKind } from '../../bridge/bindings.ts';
 
-export type ActivityKind = 'run' | 'stage' | 'approval' | 'merge' | 'error' | 'permission';
-
-export interface ActivityEntry {
-  ts: number;
-  projectId: string | null;
-  projectName: string | null;
-  kind: ActivityKind;
-  text: string;
-  needsUser: boolean;
-}
+export type { ActivityEntry, ActivityKind };
 
 interface ActivityState {
   entries: ActivityEntry[];
