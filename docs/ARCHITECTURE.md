@@ -93,6 +93,7 @@ Every request is validated against its schema before it runs; an invalid request
 
 ### How a chat turn flows
 
+0. When a project is opened (Settings → CuciCode app → Sessions, on by default), the UI calls `chat.open` at once, so Claude Code spends its start-up time, mostly plugins and MCP servers, before the user sends anything: measured, the first token comes after about 2 s instead of 8 s. A prewarmed session nobody wrote to is closed when another project is opened. `chat.open` requests for the same chat share one call.
 1. The UI calls `chat.send`. The sidecar emits a `user_message` event and pushes the message onto the session's input queue.
 2. The SDK consumes the queue and streams messages back. `normalize.ts` converts each one into typed timeline events (`assistant_text`, `tool_call`, `hook`, `subagent`, ...).
 3. If Claude Code needs approval for a tool, the SDK calls `canUseTool`. The broker emits `permission_request` and holds a promise open until `permission.respond` arrives.

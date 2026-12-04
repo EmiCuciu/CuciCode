@@ -25,6 +25,7 @@ import { CommandForm } from './features/orchestration/CommandForm.tsx';
 import { useOrchestration } from './features/orchestration/orchestrationStore.ts';
 import { TeamPluginSettings } from './features/orchestration/TeamPluginSettings.tsx';
 import { useWorkflow } from './features/workflow/workflowStore.ts';
+import { useAppSettings } from './features/settings/appSettingsStore.ts';
 import { SETTINGS_TAB_LABEL, SETTINGS_TABS, useNav } from './state/nav.ts';
 import { CommandPalette } from './features/palette/CommandPalette.tsx';
 import { selectChat, useApp } from './state/store.ts';
@@ -58,6 +59,28 @@ export function App() {
       void useOrchestration.getState().load(activeId);
     }
   }, [desktop, activeId]);
+
+  const prewarm = useAppSettings((state) => state.loaded && state.settings.chat.prewarm);
+  const activeOpen = useApp((state) => (state.activeProjectId ? (state.chats[state.activeProjectId]?.open ?? false) : false));
+
+  useEffect(() => {
+    if (desktop) {
+      void useAppSettings.getState().load();
+    }
+  }, [desktop]);
+
+  useEffect(() => {
+    if (desktop && activeId && prewarm && !activeOpen) {
+      void useApp.getState().prewarm(activeId);
+    }
+  }, [desktop, activeId, prewarm, activeOpen]);
+
+  useEffect(() => {
+    if (!activeId) {
+      return;
+    }
+    return () => void useApp.getState().releasePrewarm(activeId);
+  }, [activeId]);
 
   useZoom(desktop);
   const toggleTheme = (): void => setTheme((current) => (current === 'dark' ? 'light' : 'dark'));

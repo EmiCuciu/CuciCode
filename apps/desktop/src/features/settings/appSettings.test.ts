@@ -20,6 +20,12 @@ describe('resolveAppSettings', () => {
     });
   });
 
+  it('starts sessions early unless turned off', () => {
+    expect(defaultAppSettings().chat.prewarm).toBe(true);
+    expect(resolveAppSettings({ chat: { prewarm: false } }).chat.prewarm).toBe(false);
+    expect(resolveAppSettings({ chat: { prewarm: 'no' } }).chat.prewarm).toBe(true);
+  });
+
   it('resolves missing or non-object input to defaults', () => {
     expect(resolveAppSettings(undefined)).toEqual(defaultAppSettings());
     expect(resolveAppSettings(null)).toEqual(defaultAppSettings());
