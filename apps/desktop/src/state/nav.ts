@@ -1,11 +1,16 @@
 import { create } from 'zustand';
 
+export type UsageTab = 'figures' | 'tips';
+
 export type RailSection = 'projects' | 'activity' | 'toolkit' | 'usage' | 'concepts' | 'settings';
 
 interface NavState {
   section: RailSection;
   creatingProject: boolean;
+  usageTab: UsageTab;
   go: (section: RailSection) => void;
+  setUsageTab: (tab: UsageTab) => void;
+  showUsageTips: () => void;
   setCreatingProject: (value: boolean) => void;
 }
 
@@ -20,6 +25,9 @@ function initialSection(): RailSection {
 export const useNav = create<NavState>((set) => ({
   section: initialSection(),
   creatingProject: false,
+  usageTab: 'figures',
+  setUsageTab: (usageTab) => set({ usageTab }),
+  showUsageTips: () => set({ section: 'usage', usageTab: 'tips' }),
   setCreatingProject: (creatingProject) => set({ creatingProject, section: 'projects' }),
-  go: (section) => set({ section }),
+  go: (section) => set(section === 'usage' ? { section, usageTab: 'figures' } : { section }),
 }));

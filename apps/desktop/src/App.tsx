@@ -9,7 +9,7 @@ import { AppSettingsView } from './features/settings/AppSettingsView.tsx';
 import { SettingsView } from './features/settings/SettingsView.tsx';
 import { ToolkitView } from './features/toolkit/ToolkitView.tsx';
 import { NewProjectWizard } from './features/projects/NewProjectWizard.tsx';
-import { UsageView } from './features/usage/UsageView.tsx';
+import { UsageScreen } from './features/usage/UsageScreen.tsx';
 import { ConceptsView } from './features/learn/ConceptsView.tsx';
 import { ActivityView } from './features/activity/ActivityView.tsx';
 import { useActivity } from './features/activity/activityStore.ts';
@@ -144,7 +144,7 @@ export function App() {
         )}
         {section === 'toolkit' && <ToolkitView />}
         <CommandForm />
-        {section === 'usage' && <UsageView />}
+        {section === 'usage' && <UsageScreen />}
         {section === 'concepts' && <ConceptsView />}
         {section === 'activity' && <ActivityView />}
         {section !== 'projects' && section !== 'settings' && section !== 'toolkit' && section !== 'usage' && section !== 'concepts' && section !== 'activity' && (
