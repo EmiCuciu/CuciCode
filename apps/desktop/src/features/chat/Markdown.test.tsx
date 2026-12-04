@@ -20,7 +20,16 @@ describe('Markdown', () => {
     expect(out).toContain('<h2');
     expect(out.match(/<li>/g)).toHaveLength(2);
     expect(out).toContain('<code');
-    expect(out).toContain('const x = 1;');
+    expect(out).toContain('<span class="hljs-keyword">const</span>');
+    expect(out).toContain('>ts</span>');
+    expect(out).toContain('Copy');
+  });
+
+  it('labels a block without a language as text and leaves it unhighlighted', () => {
+    const out = html('```\nplain words\n```');
+    expect(out).toContain('>text</span>');
+    expect(out).toContain('plain words');
+    expect(out).not.toContain('hljs-');
   });
 
   it('does not render raw HTML or javascript links', () => {
