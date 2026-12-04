@@ -9,6 +9,7 @@ import { Collapsible } from '../layout/SidePanel.tsx';
 import { runLabel } from '../orchestration/orchestrationLogic.ts';
 import { useWorkflow, viewChatId, type CenterView } from '../workflow/workflowStore.ts';
 import { subagentsOf, subagentTotals } from './subagents.ts';
+import { ContextCost } from './ContextCost.tsx';
 
 const MAIN: CenterView = { kind: 'main' };
 const NO_RUNS: Record<string, RunView> = {};
@@ -100,6 +101,7 @@ function ContextMeter({ chatId, label }: { chatId: string; label: string }) {
       <div className="mt-1 font-mono text-[11px] text-muted">
         {context ? `${context.usedTokens.toLocaleString()} / ${context.maxTokens.toLocaleString()} tokens (${percentage}%)` : 'Known after the first turn'}
       </div>
+      <ContextCost chatId={chatId} info={chat?.info ?? null} />
       <div className="mt-2 flex gap-2">
         <button type="button" disabled={!chat?.open || running} className="rounded border border-line px-2 py-0.5 hover:bg-raised disabled:opacity-40" onClick={() => void send(chatId, '/compact', [], false)}>
           Compact

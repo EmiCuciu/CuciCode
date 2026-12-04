@@ -63,7 +63,8 @@ Methods:
 | `chat.send` | Send a user message with optional attachments |
 | `chat.interrupt` | Stop the current turn |
 | `chat.setModel`, `chat.setPermissionMode` | Change a running session |
-| `chat.info` | Models, slash commands, subscription type, context usage |
+| `chat.info` | Models, slash commands, subscription type, context usage with the `/context` breakdown (categories, MCP servers, skills, agents, memory files), MCP server states |
+| `chat.toggleMcpServer` | Turn one MCP server on or off for that chat only |
 | `chat.close` | End the session |
 | `permission.respond` | Answer a permission request (`allow` / `deny`, optionally remember) |
 | `sessions.list`, `.messages`, `.rename`, `.delete`, `.fork` | Session management through the SDK's session functions; the list leaves out sessions pipeline stages ran in |

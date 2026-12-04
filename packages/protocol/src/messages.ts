@@ -26,10 +26,35 @@ export interface CommandOption {
   builtin: boolean;
 }
 
+export interface ContextCategory {
+  id: string | null;
+  name: string;
+  tokens: number;
+  kind: 'used' | 'free' | 'buffer' | 'deferred';
+}
+
+export interface ContextSource {
+  name: string;
+  tokens: number;
+}
+
 export interface ContextUsage {
   usedTokens: number;
   maxTokens: number;
   percentage: number;
+  /** The /context breakdown: system prompt, tools, MCP tools, agents, memory, skills, messages. */
+  categories: ContextCategory[];
+  /** Tokens each MCP server's tool definitions add to every request. */
+  mcpServers: ContextSource[];
+  memoryFiles: ContextSource[];
+  skills: ContextSource[];
+  agents: ContextSource[];
+}
+
+export interface McpServerState {
+  name: string;
+  status: 'connected' | 'failed' | 'needs-auth' | 'pending' | 'disabled';
+  error: string | null;
 }
 
 export interface ChatInfo {
@@ -38,6 +63,7 @@ export interface ChatInfo {
   subscriptionType: string | null;
   authSource: string | null;
   context: ContextUsage | null;
+  mcpServers: McpServerState[];
   outputStyle: string | null;
   outputStyles: string[];
 }

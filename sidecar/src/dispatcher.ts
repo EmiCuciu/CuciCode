@@ -70,6 +70,7 @@ export class Dispatcher {
       'chat.setPermissionMode': (params) => this.chat(params.chatId).setPermissionMode(params.mode),
       'chat.info': (params) => this.chat(params.chatId).info(),
       'chat.setOutputStyle': (params) => this.chat(params.chatId).setOutputStyle(params.style),
+      'chat.toggleMcpServer': (params) => this.chat(params.chatId).toggleMcpServer(params.server, params.enabled),
       'chat.rewind': (params) => this.chat(params.chatId).rewind(params.messageId, params.dryRun),
       'chat.close': (params) => {
         this.chats.get(params.chatId)?.close();
