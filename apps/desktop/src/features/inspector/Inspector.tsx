@@ -5,6 +5,7 @@ import { totalTokens } from '../../state/timeline.ts';
 import { PipelinePanel } from '../workflow/PipelinePanel.tsx';
 import { WorktreesPanel } from '../workflow/WorktreesPanel.tsx';
 import { useOrchestration } from '../orchestration/orchestrationStore.ts';
+import { Collapsible } from '../layout/SidePanel.tsx';
 import { PipelinesPanel } from '../orchestration/PipelinesPanel.tsx';
 import { TasksPanel } from '../orchestration/TasksPanel.tsx';
 
@@ -19,10 +20,9 @@ const NO_SESSIONS: SessionSummary[] = [];
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="border-b border-line p-3">
-      <div className="mb-2 font-mono text-[11px] tracking-wide text-muted uppercase">{title}</div>
+    <Collapsible id={`inspector:${title}`} title={title}>
       {children}
-    </div>
+    </Collapsible>
   );
 }
 
@@ -188,7 +188,7 @@ function TeamDrawer({ projectId }: { projectId: string }) {
 export function Inspector({ projectId }: { projectId: string }) {
   const teamPlugin = useOrchestration((state) => state.projects[projectId]?.overview ?? null);
   return (
-    <aside className="flex w-80 shrink-0 flex-col overflow-y-auto border-l border-line bg-panel">
+    <aside className="flex w-full min-w-0 flex-col overflow-y-auto border-l border-line bg-panel">
       {teamPlugin === null && (
         <>
           <PipelinePanel projectId={projectId} />

@@ -268,6 +268,7 @@ Guidance rules are bullet points in `.claude/rules/cucicode-code-rules.md`, a na
 | `bridge/tauri.ts` | The only file that talks to Rust: typed wrappers over Tauri commands and the sidecar event stream |
 | `state/timeline.ts` | Pure reducer from timeline events to what the chat shows (streaming draft, merged hook and subagent rows, tool results keyed by call, collapsed repeats, nesting by `parentToolUseId`) |
 | `state/store.ts` | Zustand store: projects, one chat per project, sessions, per-project filter preference |
+| `state/layout.ts` | Zoom (applied with the webview's own zoom; Ctrl +/-/0), the Projects and Inspector widths and visibility, and folded Inspector sections; kept in `localStorage` like the theme |
 | `features/*` | Components grouped by screen area: `layout`, `projects`, `chat`, `inspector`, `settings` |
 
 A session is opened lazily: viewing an old session only loads its history; the Claude Code process starts (with `resume`) on the first message sent.
