@@ -9,7 +9,7 @@ use crate::error::{AppError, AppResult};
 /// Lines kept when the log is trimmed; the file is cut back once it is twice this long.
 const KEEP: usize = 2000;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ActivityEntry {
     pub ts: u64,

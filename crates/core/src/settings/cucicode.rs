@@ -12,7 +12,7 @@ pub const SETTINGS_VERSION: u64 = 1;
 const LOCAL_IGNORE_ENTRY: &str = ".claude/cucicode/*.local.json";
 const RESERVED_USER_KEYS: [&str; 3] = ["version", "projects", "secretNames"];
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectUiSettings {
     #[serde(default)]
@@ -36,7 +36,7 @@ pub fn pipeline_state_path(project_path: &Path) -> PathBuf {
 }
 
 /// The project's shared and personal CuciCode settings, as stored.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 pub struct ProjectSettings {
     pub shared: Map<String, Value>,
     pub local: Map<String, Value>,

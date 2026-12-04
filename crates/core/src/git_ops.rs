@@ -82,7 +82,7 @@ fn ensure_local_excludes(project: &Path) -> AppResult<()> {
     Ok(())
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Worktree {
     pub story_id: String,
@@ -172,7 +172,7 @@ pub fn worktree_remove(project: &Path, id: &str, delete_branch: bool) -> AppResu
     Ok(())
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct FileStat {
     pub path: String,
@@ -203,7 +203,7 @@ fn diff_stat(worktree: &Path, base: &str) -> AppResult<Vec<FileStat>> {
     Ok(parse_numstat(&git(worktree, &["diff", "--numstat", &from])?))
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct StoryDiff {
     pub base: String,
@@ -263,7 +263,7 @@ pub fn commit_folder(project: &Path, folder: &str, message: &str) -> AppResult<b
     Ok(true)
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct StoryCommit {
     pub sha: String,

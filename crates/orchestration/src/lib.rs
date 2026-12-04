@@ -26,7 +26,7 @@ const DEFAULT_MODE: &str = "normal";
 const REPO_SEARCH_DEPTH: usize = 2;
 const SKIPPED_FOLDERS: [&str; 7] = ["node_modules", "dist", "build", "target", "out", ".idea", ".vscode"];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum PluginSource {
     Installed,
@@ -35,7 +35,7 @@ pub enum PluginSource {
 
 /// The plugin CuciCode orchestrates for a project: an enabled, installed plugin that ships
 /// `orchestration.json`, or a folder chosen in the app settings for working on a plugin.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Located {
     pub name: String,
@@ -45,7 +45,7 @@ pub struct Located {
     pub load_explicitly: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct RepoState {
     pub path: PathBuf,
@@ -61,18 +61,20 @@ pub struct RepoState {
     pub hotfix_base: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct PipelineSource {
     pub file: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
     pub definition: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
     pub error: Option<String>,
 }
 
 /// What the sidecar gets with every orchestration request. Built here so plugin keys never pass through the UI.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct SidecarContext {
     pub plugin_name: String,
@@ -86,7 +88,7 @@ pub struct SidecarContext {
 }
 
 /// Everything the UI shows about a project's orchestration plugin; key values are never included.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationView {
     pub plugin: Located,
@@ -322,7 +324,7 @@ pub fn repo_states(project: &Path) -> Vec<RepoState> {
 }
 
 /// A kept repo's current branch and whether it has uncommitted changes, for the project header.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct RepoStatus {
     pub path: PathBuf,

@@ -7,14 +7,14 @@ use cucicode_core::jsonfile::read_optional;
 
 pub const MANIFEST_FILE: &str = "orchestration.json";
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ScriptRef {
     pub script: String,
     pub args: Map<String, Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct CommandArg {
     pub name: String,
@@ -25,7 +25,7 @@ pub struct CommandArg {
     pub required: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Command {
     pub id: String,
@@ -37,7 +37,7 @@ pub struct Command {
     pub confirm: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Setting {
     pub id: String,
@@ -54,7 +54,7 @@ pub struct Setting {
     pub when: Map<String, Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Secret {
     pub env: String,
@@ -64,14 +64,14 @@ pub struct Secret {
     pub masked: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Derived {
     pub env: String,
     pub basic: [String; 2],
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct TaskPipeline {
     pub kind: Option<String>,
@@ -79,7 +79,7 @@ pub struct TaskPipeline {
 }
 
 /// The tracker tasks a project can list and the pipelines that run them.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Tasks {
     pub list: ScriptRef,
@@ -87,7 +87,7 @@ pub struct Tasks {
     pub pipelines: Vec<TaskPipeline>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Mockups {
     pub pull: Option<ScriptRef>,
@@ -95,7 +95,7 @@ pub struct Mockups {
 }
 
 /// What a plugin's `orchestration.json` declares for the app. Claude Code itself ignores this file.
-#[derive(Debug, Clone, PartialEq, Default, Serialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Manifest {
     pub commands: Vec<Command>,

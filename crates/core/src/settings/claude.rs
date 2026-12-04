@@ -9,7 +9,7 @@ use crate::error::{AppError, AppResult};
 use crate::jsonfile::{read_optional, write_atomic};
 use crate::paths::{claude_config_dir, managed_settings_dir};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize, specta::Type)]
 #[serde(rename_all = "lowercase")]
 pub enum Scope {
     Managed,
@@ -25,7 +25,7 @@ pub struct SettingsSource {
     pub value: Value,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ResolvedSetting {
     pub key: String,
@@ -217,7 +217,7 @@ pub fn load_sources(locations: &SettingsLocations, project_path: Option<&Path>) 
 }
 
 /// One settings file as the editor sees it, whether or not it exists yet.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ScopeFile {
     pub scope: Scope,

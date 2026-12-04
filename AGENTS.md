@@ -21,7 +21,7 @@ A desktop UI for Claude Code that makes an agentic workflow visible and controll
 | Types | `npm run typecheck` |
 | UI and sidecar tests | `npm test` (also runs the plugin hook tests) |
 | Rust lints | `cargo clippy --workspace --all-targets -- -D warnings` |
-| Rust tests | `cargo test --workspace` |
+| Rust tests | `cargo test --workspace` (after changing a command or a type it returns: `UPDATE_BINDINGS=1 cargo test -p cucicode --test bindings`) |
 | Run the app | `npm run dev` |
 
 ## Rules

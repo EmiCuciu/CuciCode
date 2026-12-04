@@ -8,7 +8,7 @@ use crate::error::{AppError, AppResult};
 use crate::git_ops::git;
 use crate::jsonfile::{read_optional, write_atomic};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, specta::Type)]
 #[serde(rename_all = "lowercase")]
 pub enum Template {
     Empty,
@@ -18,7 +18,7 @@ pub enum Template {
     Java,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ScaffoldSpec {
     pub name: String,
@@ -33,7 +33,7 @@ pub struct ScaffoldSpec {
     pub predefined_routing: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct StepResult {
     pub step: String,
