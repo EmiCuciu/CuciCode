@@ -1,15 +1,17 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { query, type CanUseTool, type Options } from '@anthropic-ai/claude-agent-sdk';
+import { query, type CanUseTool, type Options, type PermissionMode } from '@anthropic-ai/claude-agent-sdk';
 import type { OrchestrationContext } from '@cucicode/protocol';
 import { buildAgentEnv, STAGE_STYLE_DEFAULTS } from '../env.ts';
 import type { AgentOutcome, AgentRequest, Executors } from './engine.ts';
 import { changedFiles, ensureBranch, fileDiff, readRepo } from './repos.ts';
 import { allowedPluginEnv } from './reservedEnv.ts';
 import { argEnv, runScript, SCRIPT_TIMEOUT_MS } from './scripts.ts';
+import { stepLine } from './stepLine.ts';
 
 const EDIT_TOOLS = ['Edit', 'MultiEdit', 'Write', 'NotebookEdit'];
+export const STAGE_PERMISSION_MODE = 'auto' satisfies PermissionMode;
 
 /** Who owns a pipeline stage's permission requests: the run, not the chat that shows them. */
 export const runOwner = (runId: string): string => `pipeline:${runId}`;
@@ -37,7 +39,11 @@ function linkedController(signal: AbortSignal): AbortController {
   return controller;
 }
 
-/** Options for a stage's short SDK session, run as the stage's plugin agent, without the user's own MCP servers and plugins. */
+/**
+ * Options for a stage's short SDK session, run as the stage's plugin agent, without the user's own MCP servers and plugins.
+ * Stages run in Claude Code's `auto` mode, as in a terminal: its classifier approves routine calls and asks through
+ * `canUseTool` when it can't decide. A read-only stage has no edit tools at all.
+ */
 export function stageOptions(context: OrchestrationContext, request: AgentRequest, canUseTool: CanUseTool, log: (message: string) => void): Options {
   return {
     cwd: request.cwd,
@@ -49,7 +55,7 @@ export function stageOptions(context: OrchestrationContext, request: AgentReques
     ...(request.schema ? { outputFormat: { type: 'json_schema' as const, schema: request.schema } } : {}),
     ...(request.model ? { model: request.model } : {}),
     ...(request.resume ? { resume: request.resume } : {}),
-    permissionMode: request.readOnly ? 'default' : 'acceptEdits',
+    permissionMode: STAGE_PERMISSION_MODE,
     disallowedTools: ['AskUserQuestion', ...(request.readOnly ? EDIT_TOOLS : [])],
     persistSession: true,
     abortController: linkedController(request.signal),
@@ -98,6 +104,13 @@ export function realExecutors(deps: ExecutorDeps): Executors {
           if ('session_id' in message && typeof message.session_id === 'string' && message.session_id !== sessionId) {
             sessionId = message.session_id;
             deps.onSession?.(sessionId);
+          }
+          if (message.type === 'assistant') {
+            for (const block of message.message.content) {
+              if (block.type === 'tool_use') {
+                request.activity?.(stepLine(block.name, (block.input ?? {}) as Record<string, unknown>, request.cwd));
+              }
+            }
           }
           if (message.type !== 'result') {
             continue;

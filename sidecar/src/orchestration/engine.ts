@@ -39,6 +39,8 @@ export interface AgentRequest {
   /** An earlier session of this stage's agent to continue instead of starting cold. */
   resume: string | null;
   signal: AbortSignal;
+  /** Told each tool call the agent makes, as a short line ("Read src/a.ts"), for the stage's live activity. */
+  activity?: (line: string) => void;
 }
 
 export interface AgentOutcome {
@@ -136,6 +138,7 @@ const STATUS_INPUT_MAX = 200;
 export const MAX_EXCERPTS = 80;
 const SCRIPT_UNAVAILABLE_EXIT = 3;
 const MINUTE_MS = 60_000;
+export const ACTIVITY_EMIT_MS = 1000;
 const clip = (text: string, max = REPORT_MAX): string => (text.length > max ? `${text.slice(0, max)}\n…` : text);
 const tail = (text: string, max = 3000): string => (text.length > max ? `…\n${text.slice(-max)}` : text);
 const folderPrefix = (path: string): string => (path === '.' || !path ? '' : `${path.replace(/\/+$/, '')}/`);
@@ -369,6 +372,11 @@ export class PipelineEngine {
   private readonly branching = new Map<string, Promise<void>>();
   private readonly onBranch = new Set<string>();
   private readonly controllers = new Map<string, AbortController>();
+  /** Per repo, the latest branch switch queued on it: switches go one at a time, whichever run asks. */
+  private readonly repoSwitches = new Map<string, Promise<void>>();
+  /** Per run and stage, what its agents do now and how many tool calls they made: shown live, never saved. */
+  private readonly live = new Map<string, Map<string, { lines: Map<string, string>; steps: number }>>();
+  private readonly liveTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   constructor(
     private readonly executors: () => Executors,
@@ -718,6 +726,7 @@ export class PipelineEngine {
       return this.wait(run, state, { kind: 'failed', stageId: stage.id, text: `${stage.id}: ${(error as Error).message}` });
     } finally {
       state.ms = (state.ms ?? 0) + (Date.now() - started);
+      this.live.get(run.id)?.delete(stage.id);
     }
   }
 
@@ -861,8 +870,7 @@ export class PipelineEngine {
     let pending = this.branching.get(key);
     if (!pending) {
       const from = branch.from || (branch.hotfix ? (repo.branches?.hotfixBase ?? repo.branches?.base ?? null) : (repo.branches?.base ?? null));
-      pending = this.x
-        .ensureBranch(repo.path, branch.name, from, Boolean(branch.from))
+      pending = this.oneSwitchAtATime(repo.path, () => this.x.ensureBranch(repo.path, branch.name, from, Boolean(branch.from)))
         .then(() => {
           this.onBranch.add(key);
           if (!run.branched.includes(repo.path)) {
@@ -874,6 +882,55 @@ export class PipelineEngine {
       this.branching.set(key, pending);
     }
     return pending;
+  }
+
+  /** Runs a branch switch after every switch already queued on the repo, by this run or another, has settled. */
+  private oneSwitchAtATime(repo: string, work: () => Promise<void>): Promise<void> {
+    const mine = (this.repoSwitches.get(repo) ?? Promise.resolve()).catch(() => undefined).then(work);
+    this.repoSwitches.set(repo, mine);
+    const forget = (): void => {
+      if (this.repoSwitches.get(repo) === mine) {
+        this.repoSwitches.delete(repo);
+      }
+    };
+    mine.then(forget, forget);
+    return mine;
+  }
+
+  /** Notes an agent's tool call on the stage running now and shows it, at most once per ACTIVITY_EMIT_MS per run. */
+  private activity(run: RunState, def: PipelineDef, fallback: string, who: string, line: string): void {
+    if (run.status !== 'running') {
+      return;
+    }
+    const stageId = (run.def ?? def).stages[run.index]?.id ?? fallback;
+    const stages = this.live.get(run.id) ?? new Map<string, { lines: Map<string, string>; steps: number }>();
+    this.live.set(run.id, stages);
+    const entry = stages.get(stageId) ?? { lines: new Map<string, string>(), steps: 0 };
+    stages.set(stageId, entry);
+    entry.lines.set(who, line);
+    entry.steps += 1;
+    if (this.liveTimers.has(run.id)) {
+      return;
+    }
+    this.liveTimers.set(
+      run.id,
+      setTimeout(() => {
+        this.liveTimers.delete(run.id);
+        if (this.runs.has(run.id)) {
+          this.emit(this.view(run));
+        }
+      }, ACTIVITY_EMIT_MS),
+    );
+  }
+
+  /** A running stage's live activity: each agent's latest step, named when several work at once. */
+  private liveOf(run: RunState, stageId: string): { activity: string | null; steps: number } {
+    const entry = this.live.get(run.id)?.get(stageId);
+    if (!entry || run.stages[stageId]?.status !== 'running') {
+      return { activity: null, steps: 0 };
+    }
+    const lines = [...entry.lines].map(([who, line]) => (who && entry.lines.size > 1 ? `${who}: ${line}` : line));
+    return { activity: lines.join('\n') || null, steps: entry.steps };
   }
 
   /** The signal that stops the run's running sessions and scripts. */
@@ -1157,6 +1214,7 @@ export class PipelineEngine {
       model: stage.model,
       resume,
       signal: this.signal(run),
+      activity: (line) => this.activity(run, def, stage.id, component?.id ?? '', line),
     });
     if (outcome.sessionId && own) {
       own.sessions = { ...own.sessions, [key]: outcome.sessionId };
@@ -1192,6 +1250,7 @@ export class PipelineEngine {
       model: stage.model,
       resume: sessionId,
       signal: this.signal(run),
+      activity: (line) => this.activity(run, def, stage.id, component?.id ?? '', line),
     });
     this.count(run, def, stage.id, outcome);
     return outcome.result ?? resultInText(outcome.report, keys);
@@ -1322,6 +1381,7 @@ export class PipelineEngine {
             model: null,
             resume: null,
             signal: this.signal(run),
+            activity: (line) => this.activity(run, def, stage.id, `${unit.key} · ${reviewer}`, line),
           });
           this.count(run, def, stage.id, outcome);
           const blocking = outcome.result?.blocking === true;
@@ -1438,6 +1498,9 @@ export class PipelineEngine {
   private finish(run: RunState, status: RunStatus, text: string): void {
     this.controllers.get(run.id)?.abort();
     this.controllers.delete(run.id);
+    this.live.delete(run.id);
+    clearTimeout(this.liveTimers.get(run.id));
+    this.liveTimers.delete(run.id);
     this.forgetBranchChecks(run);
     run.status = status;
     run.waiting = null;
@@ -1532,6 +1595,7 @@ export class PipelineEngine {
           ms: state?.ms ?? 0,
           turns: state?.turns ?? 0,
           cost: state?.cost ?? 0,
+          ...this.liveOf(run, id),
         };
       }),
       waiting: run.waiting,

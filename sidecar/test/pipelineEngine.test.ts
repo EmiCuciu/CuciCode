@@ -3,11 +3,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { RunView } from '@cucicode/protocol';
-import { allowedTarget, branchName, PipelineEngine, type AgentRequest, type Executors, type RepoInfo, type RunState } from '../src/orchestration/engine.ts';
+import { ACTIVITY_EMIT_MS, allowedTarget, branchName, PipelineEngine, type AgentRequest, type Executors, type RepoInfo, type RunState } from '../src/orchestration/engine.ts';
 import { catalog, parsePipeline } from '../src/orchestration/pipelineDef.ts';
 import { fill, fillArgs } from '../src/orchestration/template.ts';
 import { argEnv, launcherMissing, runScript, scriptLaunches } from '../src/orchestration/scripts.ts';
 import { pipelineToolDescription } from '../src/orchestration/pipelineTool.ts';
+import { stepLine, STEP_TEXT_MAX } from '../src/orchestration/stepLine.ts';
+import { STAGE_PERMISSION_MODE, stageOptions } from '../src/orchestration/executors.ts';
 
 const ONBOARDING = parsePipeline({
   name: 'onboarding',
@@ -115,11 +117,11 @@ function harness(options: { repos: RepoInfo[]; script: Executors['script']; agen
   };
   const settle = async (): Promise<void> => {
     for (let index = 0; index < 100; index += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await new Promise((resolve) => setImmediate(resolve));
     }
   };
   const agentCalls = (): AgentRequest[] => executors.agent.mock.calls.map(([request]) => request);
-  return { engine, x: executors, last, settle, ended, agentCalls };
+  return { engine, x: executors, last, settle, ended, agentCalls, views };
 }
 
 const start = (pipeline: string, scope: string[], mode: string, inputs: Record<string, string> = {}) => ({ pipeline, projectPath: '/w', chatId: 'c', inputs, scope, mode });
@@ -213,6 +215,71 @@ describe('pipeline engine', () => {
     expect(h.agentCalls().some((request) => request.agent === 'kit:backend-dev' && request.prompt.includes('This failed'))).toBe(true);
     expect(h.agentCalls().some((request) => request.prompt.includes('Reviewers found blocking problems'))).toBe(true);
     expect(h.last().status).toBe('done');
+  });
+
+  it("shows what a running stage's agent is doing and its step count, throttled, and clears both when the stage ends", async () => {
+    const seen: { building: AgentRequest | null } = { building: null };
+    let finish: () => void = () => {};
+    const agent: AgentFn = async (request) => {
+      if (request.agent === 'kit:planner') {
+        return { ok: true, report: 'Plan', result: { title: 'Export', components: ['api'] } };
+      }
+      if (request.agent === 'kit:backend-dev') {
+        seen.building = request;
+        await new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+      }
+      return { ok: true, report: 'built', result: null };
+    };
+    const h = harness({ repos: [api], script: async () => ({ output: 'PASS', exitCode: 0 }), agent });
+    const run = h.engine.start(start('ship-ticket', [api.path], 'normal', { ticket: 'NEX-1', requirement: 'Export' }));
+    await h.settle();
+    h.engine.answer(run.id, { kind: 'gate', approve: true });
+    await h.settle();
+    const implement = (view: RunView) => view.stages.find((stage) => stage.id === 'implement');
+    expect(implement(h.engine.find(run.id))).toMatchObject({ status: 'running', activity: null, steps: 0 });
+
+    vi.useFakeTimers();
+    const shown = h.views.length;
+    seen.building?.activity?.('Read src/A.java');
+    seen.building?.activity?.('Write src/B.java');
+    expect(h.views.length).toBe(shown);
+    vi.advanceTimersByTime(ACTIVITY_EMIT_MS);
+    vi.useRealTimers();
+    expect(h.views.length).toBe(shown + 1);
+    expect(implement(h.last())).toMatchObject({ activity: 'Write src/B.java', steps: 2 });
+
+    finish();
+    await h.settle();
+    expect(h.engine.find(run.id).stages.every((stage) => stage.activity === null && stage.steps === 0)).toBe(true);
+  });
+
+  it('switches a repo one branch at a time, even across runs', async () => {
+    const TINY = parsePipeline({ name: 'tiny', title: 'Tiny', stages: [{ id: 'branch', branch: { name: 'chore/x' } }, { id: 'work', script: 'scripts/work.py' }] });
+    const h = harness({ repos: [api], script: async () => ({ output: 'ok', exitCode: 0 }), agent: async () => ({ ok: true, report: '', result: null }) });
+    h.engine.setDefs([TINY]);
+    const releases: (() => void)[] = [];
+    let inFlight = 0;
+    let most = 0;
+    h.x.ensureBranch.mockImplementation(async () => {
+      inFlight += 1;
+      most = Math.max(most, inFlight);
+      await new Promise<void>((resolve) => releases.push(resolve));
+      inFlight -= 1;
+    });
+    const first = h.engine.start(start('tiny', [api.path], 'normal'));
+    await h.settle();
+    expect(h.x.ensureBranch).toHaveBeenCalledTimes(1);
+    h.engine.stop(first.id);
+    h.engine.start(start('tiny', [api.path], 'normal'));
+    await h.settle();
+    expect(h.x.ensureBranch).toHaveBeenCalledTimes(1);
+    releases.shift()?.();
+    await h.settle();
+    expect(h.x.ensureBranch).toHaveBeenCalledTimes(2);
+    expect(most).toBe(1);
+    releases.shift()?.();
   });
 
   it('waits on a failure and retries when asked', async () => {
@@ -415,6 +482,30 @@ describe('safety checks', () => {
     const porcelain = [' M pom.xml', '?? .claude/repo.json', '?? .claude/rules/java.md', 'R  old.ts -> src/new.ts', '?? "a b.txt"'].join('\n');
     expect(strayChanges(porcelain)).toEqual(['pom.xml', 'src/new.ts', 'a b.txt']);
     expect(strayChanges('')).toEqual([]);
+  });
+
+  it('runs stages in auto mode, keeps read-only stages without edit tools, and still asks through the permission cards', () => {
+    const context = { pluginName: 'kit', pluginPath: '/p', loadExplicitly: true, env: {}, context: '', repos: [], mode: 'normal', pipelines: [] };
+    const request: AgentRequest = { runId: 'r', chatId: 'c', stageId: 'plan', agent: 'kit:planner', prompt: 'x', cwd: '/w/api', additional: [], readOnly: true, schema: null, model: null, resume: null, signal: new AbortController().signal };
+    const canUseTool = vi.fn();
+    const readOnly = stageOptions(context, request, canUseTool, () => {});
+    const editing = stageOptions(context, { ...request, readOnly: false }, canUseTool, () => {});
+    expect(STAGE_PERMISSION_MODE).toBe('auto');
+    expect([readOnly.permissionMode, editing.permissionMode]).toEqual(['auto', 'auto']);
+    expect(readOnly.disallowedTools).toEqual(expect.arrayContaining(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']));
+    expect(editing.disallowedTools).toEqual(['AskUserQuestion']);
+    expect(readOnly.canUseTool).toBe(canUseTool);
+  });
+
+  it("describes each tool call of a stage's agent in one short line", () => {
+    const cwd = join(tmpdir(), 'repo');
+    expect(stepLine('Read', { file_path: join(cwd, 'src', 'a.ts') }, cwd)).toBe('Read src/a.ts');
+    expect(stepLine('Edit', { file_path: join(tmpdir(), 'other', 'b.ts') }, cwd)).toBe(`Edit ${join(tmpdir(), 'other', 'b.ts').replace(/\\/g, '/')}`);
+    expect(stepLine('Bash', { command: 'mvn   test\n -q', description: 'Run the tests' }, cwd)).toBe('Bash: mvn test -q');
+    expect(stepLine('Grep', { pattern: 'TODO' }, cwd)).toBe('Grep: TODO');
+    expect(stepLine('mcp__plugin_kit_codegraph__codegraph_explore', { query: 'AuthService' }, cwd)).toBe('codegraph_explore: AuthService');
+    expect(stepLine('TodoWrite', { todos: [] }, cwd)).toBe('TodoWrite');
+    expect(stepLine('Bash', { command: 'x'.repeat(500) }, cwd)).toHaveLength(STEP_TEXT_MAX);
   });
 
   it("treats Windows' Store python stub as a missing interpreter, so the next one is tried", () => {

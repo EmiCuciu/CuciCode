@@ -214,6 +214,23 @@ async fn orchestration_add_repo(app: AppHandle, project_path: PathBuf) -> AppRes
     .await
 }
 
+/// Saves a pipeline stage's report as a Markdown file where the user chooses in a native save dialog opened by the core,
+/// so the UI cannot write anywhere by itself. Returns false when the dialog was cancelled.
+#[tauri::command]
+#[specta::specta]
+async fn orchestration_export_report(app: AppHandle, file_name: String, text: String) -> AppResult<bool> {
+    use tauri_plugin_dialog::DialogExt;
+    blocking(move || {
+        let Some(picked) = app.dialog().file().set_title("Save the report").set_file_name(&file_name).add_filter("Markdown", &["md"]).blocking_save_file() else {
+            return Ok(false);
+        };
+        let path = picked.into_path().map_err(|error| AppError::Invalid(format!("cannot save there: {error}")))?;
+        std::fs::write(path, text)?;
+        Ok(true)
+    })
+    .await
+}
+
 /// Goes back to the installed plugin.
 #[tauri::command]
 #[specta::specta]
@@ -805,6 +822,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         memory_create,
         memory_delete,
         orchestration_add_repo,
+        orchestration_export_report,
         orchestration_json_script,
         orchestration_run_command,
         projects_list,

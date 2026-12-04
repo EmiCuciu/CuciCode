@@ -234,7 +234,7 @@ export function historyOrder(runs: RunView[]): RunView[] {
 }
 
 /** A run's name in lists: its chat's title ("NEX-142 · Ship a ticket"), else the pipeline's title. */
-export function runLabel(run: RunView): string {
+export function runLabel(run: Pick<RunView, 'chatTitle' | 'title'>): string {
   return run.chatTitle || run.title;
 }
 
@@ -288,6 +288,36 @@ export function stageMeta(stage: Pick<StageView, 'ms' | 'turns' | 'cost'>): stri
     parts.push(`$${stage.cost.toFixed(2)}`);
   }
   return parts.join(' · ');
+}
+
+/** The file a stage's exported report is saved as: "NEX-142-plan.md", or the pipeline's name without a ticket. */
+export function reportFileName(run: Pick<RunView, 'inputs' | 'pipeline'>, stageId: string): string {
+  const ticket = typeof run.inputs.ticket === 'string' ? run.inputs.ticket.trim() : '';
+  const name = `${ticket || run.pipeline}-${stageId}`
+    .replace(/[^\w.-]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^[-.]+|[-.]+$/g, '');
+  return `${name || 'report'}.md`;
+}
+
+/** An exported report: a heading naming the run and the stage, then the report as the agent wrote it. */
+export function reportMarkdown(run: Pick<RunView, 'chatTitle' | 'title'>, stageId: string, report: string): string {
+  return `# ${runLabel(run)}: ${stageId}\n\n${report.trim()}\n`;
+}
+
+/** What a running stage's agents are doing now, one line per agent; empty when it isn't running. */
+export function stageActivity(stage: Pick<StageView, 'activity'>): string[] {
+  return (stage.activity ?? '').split('\n').filter((line) => line.trim() !== '');
+}
+
+/** "1 step", "12 steps"; empty before the first. */
+export function stepCount(steps: number): string {
+  return steps > 0 ? `${steps} step${steps === 1 ? '' : 's'}` : '';
+}
+
+/** A running stage's activity on one line, for lists: "Read src/a.ts · 12 steps". */
+export function activitySummary(stage: Pick<StageView, 'activity' | 'steps'>): string {
+  return [...stageActivity(stage), stepCount(stage.steps)].filter(Boolean).join(' · ');
 }
 
 /** The stages a run card lists: quiet ones only while they run, fail or wait on the user. */
