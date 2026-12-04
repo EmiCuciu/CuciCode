@@ -56,7 +56,7 @@ impl ToolkitWatcher {
         for (path, recursive) in targets(config, project) {
             let mode = if recursive { RecursiveMode::Recursive } else { RecursiveMode::NonRecursive };
             if let Err(error) = watcher.watch(&path, mode) {
-                eprintln!("[toolkit] cannot watch {}: {error}", path.display());
+                log::warn!("cannot watch {}: {error}", path.display());
             }
         }
         std::thread::spawn(move || {

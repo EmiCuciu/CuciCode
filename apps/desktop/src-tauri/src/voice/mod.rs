@@ -86,7 +86,7 @@ fn open_microphone() -> Result<Microphone, String> {
     let limit = sample_rate as usize * usize::from(channels) * MAX_RECORDING_SECONDS;
     let buffer = Arc::new(Mutex::new(Vec::new()));
     let sink = Arc::clone(&buffer);
-    let on_error = |error: cpal::Error| eprintln!("[voice] stream error: {error}");
+    let on_error = |error: cpal::Error| log::error!("voice stream error: {error}");
     let stream = match config.sample_format() {
         SampleFormat::I8 => device.build_input_stream(config.into(), move |data: &[i8], _: &_| append(data, &sink, limit), on_error, None),
         SampleFormat::I16 => device.build_input_stream(config.into(), move |data: &[i16], _: &_| append(data, &sink, limit), on_error, None),

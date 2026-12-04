@@ -268,3 +268,11 @@ Short architecture decision records. Newest last.
 
 **Consequence.** The limit is opt-in and applies to every Claude Code session that loads the plugin, in the app and in the terminal. A real task that needs more calls either gets the user's approval per call or is split into a delegated task.
 
+
+## 37. Strict Rust lints and log instead of prints (2026-12-04)
+
+**Context.** Phase 5 moves more of the app into Rust. ArtCraft, a large Rust app on Tauri, keeps its core reliable with lints that are denied rather than allowed, and with structured logging.
+
+**Decision.** `Cargo.toml` forbids `unsafe` code and denies `unwrap`, `expect`, `panic!`, `todo!`, `unimplemented!`, `dbg!`, `println!` and `eprintln!` outside tests (`clippy.toml` allows them in tests). Diagnostics go through `log`, written by `tauri-plugin-log` to the console and the app's log folder. `AGENTS.md` holds the repository guide for every coding agent; `CLAUDE.md` only imports it. Moving the Rust tests to `tests/it/main.rs` waits for the crate split, because integration tests reach only public items.
+
+**Consequence.** A panic path or a stray print fails `cargo clippy -D warnings`. Users can attach the log file to a bug report.

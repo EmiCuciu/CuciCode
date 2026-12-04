@@ -53,7 +53,7 @@ pub struct Sidecar {
 
 fn handle_line(app: &AppHandle, shared: &Shared, line: &str) {
     let Ok(message) = serde_json::from_str::<Value>(line) else {
-        eprintln!("[sidecar] unparseable line: {line}");
+        log::warn!("unparseable sidecar line: {line}");
         return;
     };
     match message.get("type").and_then(Value::as_str) {
@@ -71,12 +71,12 @@ fn handle_line(app: &AppHandle, shared: &Shared, line: &str) {
         Some("event") => {
             let payload = json!({ "chatId": message.get("chatId"), "event": message.get("event") });
             if let Err(error) = app.emit(SIDECAR_EVENT, payload) {
-                eprintln!("[sidecar] failed to forward event: {error}");
+                log::warn!("failed to forward a sidecar event: {error}");
             }
         }
-        Some("ready") => eprintln!("[sidecar] ready: {line}"),
-        Some("log") => eprintln!("[sidecar] {}", message.get("message").and_then(Value::as_str).unwrap_or_default()),
-        _ => eprintln!("[sidecar] unknown message: {line}"),
+        Some("ready") => log::info!("sidecar ready: {line}"),
+        Some("log") => log::info!("sidecar: {}", message.get("message").and_then(Value::as_str).unwrap_or_default()),
+        _ => log::warn!("unknown sidecar message: {line}"),
     }
 }
 
@@ -138,7 +138,7 @@ impl Sidecar {
             tauri::async_runtime::spawn(async move {
                 let mut lines = BufReader::new(stderr).lines();
                 while let Ok(Some(line)) = lines.next_line().await {
-                    eprintln!("[sidecar] {line}");
+                    log::info!("sidecar: {line}");
                 }
             });
         }
@@ -151,7 +151,7 @@ impl Sidecar {
                 handle_line(&app, &shared, &line);
             }
             let status = child.wait().await;
-            eprintln!("[sidecar] exited: {status:?}");
+            log::warn!("sidecar exited: {status:?}");
             *shared.stdin.lock().await = None;
             shared.fail_all("the sidecar process exited");
         });
