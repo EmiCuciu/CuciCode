@@ -20,6 +20,7 @@ import { useUpdates } from './features/updates/updateStore.ts';
 import { WorkflowSettings } from './features/workflow/WorkflowSettings.tsx';
 import { MemorySettings } from './features/memory/MemorySettings.tsx';
 import { AddonsSettings } from './features/addons/AddonsSettings.tsx';
+import { AboutSettings } from './features/about/AboutSettings.tsx';
 import { CommandForm } from './features/orchestration/CommandForm.tsx';
 import { useOrchestration } from './features/orchestration/orchestrationStore.ts';
 import { TeamPluginSettings } from './features/orchestration/TeamPluginSettings.tsx';
@@ -147,7 +148,8 @@ export function App() {
               {settingsTab === 'workflow' && <WorkflowSettings project={project} />}
               {settingsTab === 'memory' && <MemorySettings project={project} />}
               {settingsTab === 'addons' && <AddonsSettings project={project} />}
-              {settingsTab === 'app' && <AppSettingsView />}</div>
+              {settingsTab === 'app' && <AppSettingsView />}
+              {settingsTab === 'about' && <AboutSettings />}</div>
           </div>
         )}
         {section === 'toolkit' && <ToolkitView />}

@@ -4,7 +4,7 @@ export type UsageTab = 'figures' | 'tips';
 
 export type RailSection = 'projects' | 'activity' | 'toolkit' | 'usage' | 'concepts' | 'settings';
 
-export const SETTINGS_TABS = ['claude', 'team', 'workflow', 'memory', 'addons', 'app'] as const;
+export const SETTINGS_TABS = ['claude', 'team', 'workflow', 'memory', 'addons', 'app', 'about'] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
 export const SETTINGS_TAB_LABEL: Record<SettingsTab, string> = {
   claude: 'Claude Code settings',
@@ -13,6 +13,7 @@ export const SETTINGS_TAB_LABEL: Record<SettingsTab, string> = {
   memory: 'Memory',
   addons: 'Add-ons',
   app: 'CuciCode app',
+  about: 'About',
 };
 
 interface NavState {

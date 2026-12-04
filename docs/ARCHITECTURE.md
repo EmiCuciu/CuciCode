@@ -263,6 +263,8 @@ Guidance rules are bullet points in `.claude/rules/cucicode-code-rules.md`, a na
 
 `settings/claude.rs` lists the settings file of each scope (`scope_files`) and sets or removes one key in one of them (`set_value`). The screen (`features/settings`) is generated from the published schema (ADR 15): for each setting it shows the effective value, the value in each scope, and an editor that writes to the scope the user chooses.
 
+Settings → About (`features/about`) describes the app, its capabilities and its stack from `about.json`, and shows the running version from Tauri.
+
 ## Voice input
 
 `voice/mod.rs` records from the default microphone (`cpal`) while the button or Ctrl+Space is held, converts the audio to mono 16 kHz (`voice/audio.rs`) and transcribes it with whisper.cpp (`whisper-rs`). The transcript is placed in the message box for editing; nothing is sent automatically. The Whisper base model (about 148 MB, multilingual) is downloaded from Hugging Face on first use into the app data directory. No audio leaves the machine.
