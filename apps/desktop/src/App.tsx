@@ -4,6 +4,8 @@ import { ChatView } from './features/chat/ChatView.tsx';
 import { Inspector } from './features/inspector/Inspector.tsx';
 import { LeftRail, sectionPhase } from './features/layout/LeftRail.tsx';
 import { TopBar } from './features/layout/TopBar.tsx';
+import { SidePanel } from './features/layout/SidePanel.tsx';
+import { useZoom } from './features/layout/useZoom.ts';
 import { ProjectsSidebar } from './features/projects/ProjectsSidebar.tsx';
 import { AppSettingsView } from './features/settings/AppSettingsView.tsx';
 import { SettingsView } from './features/settings/SettingsView.tsx';
@@ -60,6 +62,8 @@ export function App() {
     }
   }, [desktop, activeId]);
 
+  useZoom(desktop);
+
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem(THEME_KEY, theme);
@@ -114,13 +118,17 @@ export function App() {
         <LeftRail active={section} onSelect={setSection} />
         {section === 'projects' && (
           <>
-            <ProjectsSidebar />
+            <SidePanel id="projects" side="left" label="Projects">
+              <ProjectsSidebar />
+            </SidePanel>
             {creatingProject ? (
               <NewProjectWizard onClose={() => useNav.getState().setCreatingProject(false)} />
             ) : activeId ? (
               <>
                 <ChatView projectId={activeId} />
-                <Inspector projectId={activeId} />
+                <SidePanel id="inspector" side="right" label="Inspector">
+                  <Inspector projectId={activeId} />
+                </SidePanel>
               </>
             ) : (
               <div className="flex flex-1 items-center justify-center text-muted">Add a folder with +, create a project with New, or select one.</div>

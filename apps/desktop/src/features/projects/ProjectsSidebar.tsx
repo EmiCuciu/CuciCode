@@ -30,7 +30,7 @@ export function ProjectsSidebar() {
   const visible = projects.filter((project) => project.name.toLowerCase().includes(needle) || project.path.toLowerCase().includes(needle));
 
   return (
-    <aside className="flex w-60 shrink-0 flex-col border-r border-line bg-panel">
+    <aside className="flex w-full min-w-0 flex-col border-r border-line bg-panel">
       <div className="flex gap-1 p-2">
         <input
           value={search}
