@@ -59,7 +59,7 @@ export class PermissionBroker {
     if (params.behavior === 'allow') {
       entry.resolve({
         behavior: 'allow',
-        updatedInput: entry.input,
+        updatedInput: params.answers ? { ...entry.input, answers: params.answers } : entry.input,
         ...(params.remember && entry.suggestions ? { updatedPermissions: entry.suggestions } : {}),
       });
       this.emitResolved(entry.chatId, params.requestId, 'allowed');

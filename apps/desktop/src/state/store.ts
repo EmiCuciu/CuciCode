@@ -70,7 +70,7 @@ interface AppState {
   deleteSession: (projectId: string, sessionId: string) => Promise<void>;
   send: (projectId: string, text: string, attachments: Attachment[], interruptFirst: boolean) => Promise<void>;
   interrupt: (projectId: string) => Promise<void>;
-  respondPermission: (requestId: string, behavior: 'allow' | 'deny', remember: boolean) => Promise<void>;
+  respondPermission: (requestId: string, behavior: 'allow' | 'deny', remember: boolean, answers?: Record<string, string>) => Promise<void>;
   setModel: (projectId: string, model: string | undefined) => Promise<void>;
   setEffort: (projectId: string, effort: Effort | undefined) => Promise<void>;
   closeChat: (chatId: string) => Promise<void>;
@@ -236,8 +236,8 @@ export const useApp = create<AppState>((set, get) => {
 
     interrupt: (projectId) => guard(async () => void (await sidecar('chat.interrupt', { chatId: projectId }))),
 
-    respondPermission: (requestId, behavior, remember) =>
-      guard(async () => void (await sidecar('permission.respond', { requestId, behavior, remember }))),
+    respondPermission: (requestId, behavior, remember, answers) =>
+      guard(async () => void (await sidecar('permission.respond', { requestId, behavior, remember, ...(answers ? { answers } : {}) }))),
 
     setModel: (projectId, model) =>
       guard(async () => {

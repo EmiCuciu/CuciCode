@@ -57,6 +57,8 @@ export const methodSchemas = {
     behavior: z.enum(['allow', 'deny']),
     remember: z.boolean().optional(),
     message: z.string().optional(),
+    /** The user's answers to an AskUserQuestion request, keyed by question text. */
+    answers: z.record(z.string(), z.string()).optional(),
   }),
   'sessions.list': z.object({ cwd: z.string().min(1), limit: z.number().int().positive().optional() }),
   'sessions.messages': z.object({ cwd: z.string().min(1), sessionId: z.string().min(1) }),

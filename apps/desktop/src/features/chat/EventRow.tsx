@@ -3,6 +3,7 @@ import type { EventCategory, RewindResult } from '@cucicode/protocol';
 import { sidecar } from '../../bridge/tauri.ts';
 import { useNav } from '../../state/nav.ts';
 import { Markdown } from './Markdown.tsx';
+import { QuestionCard } from './QuestionCard.tsx';
 import { useApp } from '../../state/store.ts';
 import { useLearn } from '../learn/ConceptsView.tsx';
 import { concept } from '../learn/concepts.ts';
@@ -244,7 +245,11 @@ function renderEvent(event: DisplayEvent, timeline: TimelineState, hidden: Reado
         </Line>
       );
     case 'permission_request':
-      return <PermissionCard event={event} outcome={timeline.permissionOutcomes[event.requestId]} />;
+      return event.toolName === 'AskUserQuestion' ? (
+        <QuestionCard requestId={event.requestId} input={event.input} outcome={timeline.permissionOutcomes[event.requestId]} />
+      ) : (
+        <PermissionCard event={event} outcome={timeline.permissionOutcomes[event.requestId]} />
+      );
     case 'compaction':
       return (
         <Line
