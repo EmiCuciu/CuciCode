@@ -85,7 +85,7 @@ async fn sidecar_request(sidecar: State<'_, Sidecar>, method: String, params: Op
         .await?;
         let context = match cwd {
             Some(cwd) => orchestration_context(cwd).await.unwrap_or_else(|error| {
-                eprintln!("[orchestration] no context for the chat: {error}");
+                log::warn!("no orchestration context for the chat: {error}");
                 None
             }),
             None => None,
@@ -467,7 +467,7 @@ async fn story_pull_request(project_path: PathBuf, story_id: String) -> AppResul
         let description = format!("Story {story_id}, built and reviewed with the CuciCode pipeline.\n\n## Acceptance criteria\n\n{criteria}\n");
         let opened = git_host::open_pull_request(&project_path, &story_id, &title, &description)?;
         if let Err(error) = git_ops::worktree_remove(&project_path, &story_id, false) {
-            eprintln!("[git] worktree for {story_id} was not removed: {error}");
+            log::warn!("worktree for {story_id} was not removed: {error}");
         }
         Ok(opened)
     })
@@ -728,7 +728,8 @@ async fn voice_stop(voice: State<'_, Arc<Voice>>) -> AppResult<String> {
 }
 
 pub fn run() {
-    tauri::Builder::default()
+    let outcome = tauri::Builder::default()
+        .plugin(tauri_plugin_log::Builder::new().level(log::LevelFilter::Info).build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
@@ -823,6 +824,9 @@ pub fn run() {
             voice_start,
             voice_stop,
         ])
-        .run(tauri::generate_context!())
-        .expect("failed to run CuciCode");
+        .run(tauri::generate_context!());
+    if let Err(error) = outcome {
+        log::error!("CuciCode stopped: {error}");
+        std::process::exit(1);
+    }
 }

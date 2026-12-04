@@ -32,9 +32,24 @@ notify = "=8.2.2"
 portable-pty = "=0.9.0"
 tauri-plugin-updater = "=2.14.1"
 tauri-plugin-process = "=2.4.0"
+log = "=0.4.35"
+tauri-plugin-log = "=2.10.2"
 
 [target.'cfg(windows)'.dependencies]
 winreg = "=0.56.0"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+print_stdout = "deny"
+print_stderr = "deny"
 
 [profile.release]
 strip = true
