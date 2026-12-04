@@ -10,7 +10,7 @@ CuciCode is a desktop UI for Claude Code. Claude Code does all the work and owns
 └───────────────▲──────────────────────────────┘
                 │ Tauri commands (UI → Rust) and events (Rust → UI)
 ┌───────────────┴──────────────────────────────┐
-│ Rust core (Tauri 2)                          │  apps/desktop/src-tauri
+│ Rust core (Tauri 2)                          │  apps/desktop/src-tauri + crates/
 │ settings scopes · fs scan/watch · git ·      │
 │ keychain · notifications · pty · whisper ·   │
 │ sidecar supervisor                           │
@@ -36,7 +36,9 @@ Why three processes: the Agent SDK is a Node library, so it needs a Node host (t
 | `packages/protocol` | The message contract between Rust, sidecar and UI: request schemas (zod), timeline event types, response shapes |
 | `sidecar` | Node process that hosts the Agent SDK |
 | `apps/desktop/src` | React UI |
-| `apps/desktop/src-tauri` | Rust core |
+| `crates/core` | Rust library without a window: projects, settings, git, the toolkit scan, stories, checks, usage, memory, keys |
+| `crates/orchestration` | Rust library for the team plugin: `orchestration.json`, its settings, keys, repos and the context a chat or pipeline gets |
+| `apps/desktop/src-tauri` | The desktop shell: Tauri commands and events over the crates, plus what needs the window (sidecar supervisor, terminal, voice, file watching) |
 | `plugin/cucicode` | CuciCode's roles, reviewers and Code Rules as a Claude Code plugin (Phase 3) |
 | `docs` | This file and `DECISIONS.md` |
 
@@ -252,6 +254,8 @@ Guidance rules are bullet points in `.claude/rules/cucicode-code-rules.md`, a na
 
 ## Rust core internals
 
+The Rust code is one Cargo workspace (`Cargo.toml` at the repository root, one `target/` and `Cargo.lock`). `crates/core` and `crates/orchestration` do not depend on Tauri, so a second front end (the native UI of phase 7) or a command-line tool can use them; `apps/desktop/src-tauri` is the glue. Lints are set once in `[workspace.lints]` (ADR 37). Paths below are relative to the crate that holds them: `lib.rs`, `sidecar.rs`, `pty.rs`, `voice/` and `toolkit_watch.rs` are in `src-tauri`, `orchestration` is its own crate, everything else is in `crates/core`.
+
 | File | Responsibility |
 |---|---|
 | `lib.rs` | Registers the Tauri commands; each one is a thin wrapper that runs file and git work off the UI thread |
@@ -306,5 +310,5 @@ npm install
 npm run dev        # builds the sidecar, starts Vite and the desktop shell
 npm test           # sidecar and UI unit tests
 npm run typecheck
-cd apps/desktop/src-tauri && cargo test
+cargo test --workspace
 ```

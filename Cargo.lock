@@ -927,8 +927,8 @@ name = "cucicode"
 version = "0.1.0"
 dependencies = [
  "cpal",
- "dirs",
- "keyring",
+ "cucicode-core",
+ "cucicode-orchestration",
  "log",
  "notify",
  "portable-pty",
@@ -942,12 +942,34 @@ dependencies = [
  "tauri-plugin-opener",
  "tauri-plugin-process",
  "tauri-plugin-updater",
+ "tokio",
+ "ureq",
+ "whisper-rs",
+]
+
+[[package]]
+name = "cucicode-core"
+version = "0.1.0"
+dependencies = [
+ "dirs",
+ "keyring",
+ "serde",
+ "serde_json",
  "thiserror 2.0.21",
  "tokio",
  "ureq",
  "walkdir",
- "whisper-rs",
  "winreg 0.56.0",
+ "yaml-rust2",
+]
+
+[[package]]
+name = "cucicode-orchestration"
+version = "0.1.0"
+dependencies = [
+ "cucicode-core",
+ "serde",
+ "serde_json",
  "yaml-rust2",
 ]
 

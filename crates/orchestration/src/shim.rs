@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 
-use crate::paths::{claude_config_dir, CUCICODE_DIR};
+use cucicode_core::paths::{claude_config_dir, CUCICODE_DIR};
 
 const SHIM_DIR: &str = "bin";
 const SH_SHIM: &str = "#!/bin/sh\nexec py -3 \"$@\"\n";

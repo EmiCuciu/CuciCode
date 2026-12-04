@@ -20,7 +20,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: swatinem/rust-cache@v2
         with:
-          workspaces: apps/desktop/src-tauri
+          workspaces: ". -> target"
       - run: npm ci
       - uses: tauri-apps/tauri-action@v0
         env:

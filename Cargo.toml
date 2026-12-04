@@ -1,0 +1,40 @@
+[workspace]
+members = ["apps/desktop/src-tauri", "crates/*"]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace.dependencies]
+cucicode-core = { path = "crates/core" }
+cucicode-orchestration = { path = "crates/orchestration" }
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = { version = "=1.0.154", features = ["preserve_order"] }
+tokio = { version = "=1.54.1", features = ["process", "io-util", "sync", "time", "macros", "rt", "rt-multi-thread"] }
+thiserror = "=2.0.21"
+dirs = "=7.0.0"
+ureq = "=3.5.2"
+yaml-rust2 = "=0.13.0"
+walkdir = "=2.5.0"
+keyring = "=4.2.0"
+log = "=0.4.35"
+winreg = "=0.56.0"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+print_stdout = "deny"
+print_stderr = "deny"
+
+[profile.release]
+strip = true
+lto = "thin"

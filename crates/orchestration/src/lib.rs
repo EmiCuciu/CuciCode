@@ -1,3 +1,5 @@
+//! The team plugin's side of a project: its `orchestration.json` manifest, settings, keys, repos and the context a chat or pipeline gets.
+
 pub mod manifest;
 pub mod shim;
 
@@ -8,10 +10,10 @@ use serde::Serialize;
 use serde_json::{json, Map, Value};
 use yaml_rust2::YamlLoader;
 
-use crate::error::{AppError, AppResult};
-use crate::jsonfile::read_optional;
-use crate::settings::cucicode::{effective_setting, read_project_settings, read_user_settings, set_project_setting, user_settings_path};
-use crate::toolkit::frontmatter::yaml_to_json;
+use cucicode_core::error::{AppError, AppResult};
+use cucicode_core::jsonfile::read_optional;
+use cucicode_core::settings::cucicode::{effective_setting, read_project_settings, read_user_settings, set_project_setting, user_settings_path};
+use cucicode_core::toolkit::frontmatter::yaml_to_json;
 use manifest::{active_settings, reserved_env, setting_value, value_text, Manifest, MANIFEST_FILE};
 
 const SECTION: &str = "orchestration";
@@ -130,12 +132,12 @@ pub fn set_folder_override(path: Option<&Path>) -> AppResult<()> {
         Some(path) => section.insert(PLUGIN_PATH_KEY.into(), json!(path.display().to_string())),
         None => section.shift_remove(PLUGIN_PATH_KEY),
     };
-    crate::settings::cucicode::set_user_setting(&file, SECTION, Value::Object(section))
+    cucicode_core::settings::cucicode::set_user_setting(&file, SECTION, Value::Object(section))
 }
 
 /// Finds the orchestration plugin for a project.
 pub fn locate(project: Option<&Path>) -> AppResult<Option<Located>> {
-    let enabled = crate::toolkit::enabled_plugins(project)?;
+    let enabled = cucicode_core::toolkit::enabled_plugins(project)?;
     if let Some(folder) = folder_override()?.filter(|folder| folder.join(MANIFEST_FILE).is_file()) {
         let installed = enabled.iter().any(|plugin| same_path(Path::new(&plugin.path), &folder));
         return Ok(Some(Located { name: plugin_name(&folder), version: plugin_version(&folder), source: PluginSource::Folder, load_explicitly: !installed, path: folder }));
@@ -334,8 +336,8 @@ pub fn repo_status(project: &Path) -> Vec<RepoStatus> {
         .into_iter()
         .map(|path| RepoStatus {
             name: path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default(),
-            branch: crate::git_ops::git_optional(&path, &["rev-parse", "--abbrev-ref", "HEAD"]).map(|branch| branch.trim().to_owned()).filter(|branch| !branch.is_empty()),
-            dirty: crate::git_ops::git_optional(&path, &["status", "--porcelain"]).is_some_and(|status| !status.trim().is_empty()),
+            branch: cucicode_core::git_ops::git_optional(&path, &["rev-parse", "--abbrev-ref", "HEAD"]).map(|branch| branch.trim().to_owned()).filter(|branch| !branch.is_empty()),
+            dirty: cucicode_core::git_ops::git_optional(&path, &["status", "--porcelain"]).is_some_and(|status| !status.trim().is_empty()),
             path,
         })
         .collect()
@@ -426,7 +428,7 @@ pub fn pipeline_sources(plugin_path: &Path, files: &[String]) -> Vec<PipelineSou
 
 /// Claude Code `env` settings that apply to the project, for the processes CuciCode starts itself.
 fn claude_env(project: &Path) -> Vec<(String, String)> {
-    crate::settings::claude::resolve_for_project(Some(project))
+    cucicode_core::settings::claude::resolve_for_project(Some(project))
         .unwrap_or_default()
         .into_iter()
         .filter_map(|setting| Some((setting.key.strip_prefix("env.")?.to_owned(), setting.value.as_str()?.to_owned())))
@@ -434,7 +436,7 @@ fn claude_env(project: &Path) -> Vec<(String, String)> {
 }
 
 fn plugin_secret(name: &str) -> Option<String> {
-    crate::secrets::get(name).ok().flatten()
+    cucicode_core::secrets::get(name).ok().flatten()
 }
 
 /// The sidecar context for a project, or None when no orchestration plugin applies to it.
@@ -449,7 +451,7 @@ pub fn sidecar_context(project: &Path) -> AppResult<Option<SidecarContext>> {
     let project_repos = repos(project);
     let mut env = environment(&manifest, &values, plugin_secret, &project_repos, &claude_env(project));
     if let Some(dir) = shim::python_shim_dir() {
-        let mut path_env: HashMap<String, String> = crate::system_env::current().into_iter().filter(|(key, _)| key.eq_ignore_ascii_case("PATH")).collect();
+        let mut path_env: HashMap<String, String> = cucicode_core::system_env::current().into_iter().filter(|(key, _)| key.eq_ignore_ascii_case("PATH")).collect();
         shim::prepend_path(&mut path_env, &dir);
         env.extend(path_env);
     }
@@ -490,7 +492,7 @@ pub fn view(project: Option<&Path>) -> AppResult<Option<OrchestrationView>> {
     let manifest = manifest::read(&plugin.path).unwrap_or_default();
     let values_chosen = project.map(chosen).transpose()?.unwrap_or_default();
     let values: Map<String, Value> = manifest.settings.iter().map(|setting| (setting.id.clone(), setting_value(setting, &values_chosen))).collect();
-    let stored = crate::secrets::names().unwrap_or_default();
+    let stored = cucicode_core::secrets::names().unwrap_or_default();
     let secrets_set = manifest.secrets.iter().filter(|secret| stored.contains(&secret.env)).map(|secret| secret.env.clone()).collect();
     Ok(Some(OrchestrationView {
         mode: mode(&manifest, &values_chosen),
