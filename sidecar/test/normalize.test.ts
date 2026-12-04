@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { classifyTool, flattenToolResult, MAX_RESULT_CHARS, normalizeMessage, recordedAt } from '../src/normalize.ts';
-import { buildAgentEnv } from '../src/env.ts';
+import { buildAgentEnv, CHAT_STYLE_DEFAULTS, STAGE_STYLE_DEFAULTS } from '../src/env.ts';
 import { AsyncQueue } from '../src/asyncQueue.ts';
 
 const live = { source: 'live' as const, now: () => 1000 };
@@ -194,6 +194,16 @@ describe('buildAgentEnv', () => {
     expect(env.ANTHROPIC_AUTH_TOKEN).toBeUndefined();
     expect(env.CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined();
     expect(env.CLAUDE_AGENT_SDK_CLIENT_APP).toMatch(/^cucicode\//);
+  });
+
+  it('keeps answer styles away from team agents and pipeline stages unless the user set the variables', () => {
+    const matcher = new RegExp(CHAT_STYLE_DEFAULTS.PONYTAIL_SUBAGENT_MATCHER ?? '');
+    expect(matcher.test('nexttech-toolkit:code-reviewer')).toBe(false);
+    expect(matcher.test('cucicode:planner')).toBe(false);
+    expect(matcher.test('Explore')).toBe(true);
+    expect(buildAgentEnv({}, {}, CHAT_STYLE_DEFAULTS).CAVEMAN_DEFAULT_MODE).toBe('caveman');
+    expect(buildAgentEnv({}, {}, STAGE_STYLE_DEFAULTS).CAVEMAN_DEFAULT_MODE).toBe('off');
+    expect(buildAgentEnv({ CAVEMAN_DEFAULT_MODE: 'ultra' }, {}, CHAT_STYLE_DEFAULTS).CAVEMAN_DEFAULT_MODE).toBe('ultra');
   });
 });
 

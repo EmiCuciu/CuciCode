@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { query, type CanUseTool, type Options } from '@anthropic-ai/claude-agent-sdk';
 import type { OrchestrationContext } from '@cucicode/protocol';
-import { buildAgentEnv } from '../env.ts';
+import { buildAgentEnv, STAGE_STYLE_DEFAULTS } from '../env.ts';
 import type { AgentOutcome, AgentRequest, Executors } from './engine.ts';
 import { changedFiles, ensureBranch, fileDiff, readRepo } from './repos.ts';
 import { allowedPluginEnv } from './reservedEnv.ts';
@@ -24,7 +24,7 @@ export interface ExecutorDeps {
 
 /** The environment of every process and session a pipeline starts: the plugin's settings and keys, without credential overrides. */
 export function pluginEnvironment(context: OrchestrationContext, extra: Record<string, string> = {}): Record<string, string | undefined> {
-  return buildAgentEnv(process.env, { ...allowedPluginEnv(context.env), ...extra });
+  return buildAgentEnv(process.env, { ...allowedPluginEnv(context.env), ...extra }, STAGE_STYLE_DEFAULTS);
 }
 
 function linkedController(signal: AbortSignal): AbortController {

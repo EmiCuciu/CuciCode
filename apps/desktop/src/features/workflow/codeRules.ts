@@ -1,3 +1,15 @@
+import presetData from './codeRulePresets.json';
+
+export interface RulePreset {
+  id: string;
+  title: string;
+  summary: string;
+  rules: string[];
+}
+
+/** Ready-made rule sets taken from the NextTech team plugin's conventions, added on request. */
+export const RULE_PRESETS = presetData as { source: string; presets: RulePreset[] };
+
 /** The project rules file CuciCode manages. Claude Code loads it like CLAUDE.md, and the code-rules reviewer checks against it. */
 export const RULES_NAME = 'cucicode-code-rules';
 export const RULES_RELATIVE = `.claude/rules/${RULES_NAME}.md`;
@@ -29,6 +41,19 @@ export function parseGuidance(content: string): string[] {
 export function renderGuidance(rules: string[]): string {
   const lines = rules.map((rule) => rule.replace(/\s+/g, ' ').trim()).filter((rule) => rule.length > 0);
   return `${HEADER}${lines.map((rule) => `- ${rule}`).join('\n')}\n`;
+}
+
+const normalized = (rule: string): string => rule.replace(/\s+/g, ' ').trim().toLowerCase();
+
+/** The rules with a preset added: its rules that are not there yet go after the existing ones. */
+export function withPreset(rules: string[], preset: RulePreset): string[] {
+  const present = new Set(rules.map(normalized));
+  return [...rules, ...preset.rules.filter((rule) => !present.has(normalized(rule)))];
+}
+
+/** How many of a preset's rules the file does not have yet. */
+export function missingFromPreset(rules: string[], preset: RulePreset): number {
+  return withPreset(rules, preset).length - rules.length;
 }
 
 export function rulesPath(projectPath: string): string {

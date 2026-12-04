@@ -1,0 +1,75 @@
+{
+  "source": "nexttech-toolkit 0.4.0",
+  "presets": [
+    {
+      "id": "nexttech-team",
+      "title": "NextTech team",
+      "summary": "The code-level team rules: tests, every language, siblings, no unrequested dependencies.",
+      "rules": [
+        "Mirror the closest existing sibling (class, component, test) before creating a new one; consistency over novelty.",
+        "Write the tests for every change; the touched modules build, lint and test green before the work is done.",
+        "Every user-facing string is translated in every language the product ships (English and Romanian), and every new error code is in every message bundle.",
+        "Do not add dependencies, bump versions, edit applied migrations or mass-fix legacy inconsistencies unless the task asks for it.",
+        "Changing an API means updating its callers, in their own repos; say so in the PR.",
+        "Update in-repo docs only where existing ones describe what changed."
+      ]
+    },
+    {
+      "id": "java-spring",
+      "title": "Java / Spring Boot",
+      "summary": "Layers, injection, DTOs, transactions, errors and tests as the team writes them.",
+      "rules": [
+        "Controller → Service → Repository: controllers hold no business logic, and services take and return DTOs, never entities.",
+        "Controllers and services are an interface plus an Impl (XxxService / XxxServiceImpl).",
+        "Constructor injection only, with @RequiredArgsConstructor and private final fields; never field @Autowired.",
+        "Method parameters and local variables are final.",
+        "New DTO classes end in DTO in upper case (CategoryRequestDTO), and their variables follow it.",
+        "Use org.springframework.transaction.annotation.Transactional, never jakarta.transaction.Transactional; readOnly = true for reads across lazy associations.",
+        "Entity ↔ DTO conversion goes through MapStruct mappers, not hand-written setters.",
+        "Business errors throw the project's typed exceptions with an error-code enum value, never RuntimeException, IllegalArgumentException or ResponseStatusException; one global @ControllerAdvice translates them.",
+        "User-facing and Bean Validation messages are i18n codes such as {ERR-117}, not free text.",
+        "Log with @Slf4j and parameterized messages; never concatenate in log calls or use System.out.",
+        "Constants live in @UtilityClass holders, and entity attribute names for Criteria and Sort come from a XxxFieldEnum.",
+        "Explicit imports, no wildcards.",
+        "No @Data on JPA entities, and entities are never returned from controllers or services.",
+        "Every service method has unit tests for every branch, and every endpoint has integration tests for its success status and each documented failure status."
+      ]
+    },
+    {
+      "id": "angular",
+      "title": "Angular",
+      "summary": "Standalone, signals, OnPush, inject(), NGXS and translated templates.",
+      "rules": [
+        "Standalone components with the app- selector prefix; imports list exactly what the template uses, never CommonModule.",
+        "ChangeDetectionStrategy.OnPush on every new component.",
+        "inject() in field initializers, no constructor injection; fields are private readonly, or protected readonly when the template uses them.",
+        "input(), output(), model() and viewChild() instead of @Input, @Output and @ViewChild in new code.",
+        "Component state is signals: signal() for local state, computed() for derived values, store.selectSignal() to read the store.",
+        "effect() only for side effects outside Angular, never to set other signals.",
+        "Every manual subscribe is torn down with takeUntilDestroyed(); no SharedOnDestroy base class or destroy$ Subject in new code.",
+        "Components dispatch NGXS actions and read store signals; they do not call HTTP services directly.",
+        "Templates use @if, @for with track, @switch and @let, self-closing tags for empty components, and no method calls except signal reads.",
+        "All template text goes through | translate; no hard-coded user-facing strings.",
+        "Routes, guards and interceptors are functional: Routes constants, CanActivateFn and HttpInterceptorFn, no NgModule.",
+        "Models mirror the backend DTOs exactly."
+      ]
+    },
+    {
+      "id": "react",
+      "title": "React",
+      "summary": "Function components, hooks for data, i18n and strict TypeScript.",
+      "rules": [
+        "Function components with typed props, no React.FC; one component per PascalCase file, hooks in useXxx.ts.",
+        "Data fetching and mutations live in hooks, through the project's query library and shared HTTP client, never a bare fetch in a component.",
+        "Derive values during render; do not copy props or server data into useState.",
+        "useEffect only to sync with something outside React, not for derived state or data fetching.",
+        "Memoize only when there is a measured or obvious cost.",
+        "Lists use stable keys, never array indexes for dynamic lists.",
+        "All user-facing text goes through the i18n library, in every language file.",
+        "API types mirror the backend DTOs exactly.",
+        "Strict TypeScript with no any; use unknown and narrow it.",
+        "Never add a second library for a job the project already has a library for."
+      ]
+    }
+  ]
+}

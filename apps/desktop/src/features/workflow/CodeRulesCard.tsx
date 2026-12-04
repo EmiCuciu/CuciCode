@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { toolkitApi } from '../../bridge/tauri.ts';
-import { DEFAULT_GUIDANCE, ENFORCEMENT, parseGuidance, renderGuidance, RULES_NAME, RULES_RELATIVE, rulesPath, type EnforcementKey } from './codeRules.ts';
+import { DEFAULT_GUIDANCE, ENFORCEMENT, missingFromPreset, parseGuidance, renderGuidance, RULE_PRESETS, RULES_NAME, RULES_RELATIVE, rulesPath, withPreset, type EnforcementKey } from './codeRules.ts';
 
 const input = 'rounded border border-line bg-bg px-2 py-1 outline-none focus:border-accent';
 
@@ -80,6 +80,25 @@ export function CodeRulesCard({ projectPath, enforce, onEnforce }: { projectPath
             >
               Add
             </button>
+          </div>
+          <h4 className="mt-3 text-[12px] text-muted uppercase">Rule sets</h4>
+          <p className="mb-1 text-[11px] text-muted">Taken from the conventions of {RULE_PRESETS.source}. Adding one appends only the rules the file does not have; remove any you don't want.</p>
+          <div className="flex flex-wrap gap-2">
+            {RULE_PRESETS.presets.map((preset) => {
+              const missing = missingFromPreset(rules, preset);
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  disabled={missing === 0}
+                  title={preset.summary}
+                  className="rounded border border-line px-2 py-0.5 hover:bg-raised disabled:opacity-40"
+                  onClick={() => void save(withPreset(rules, preset))}
+                >
+                  {missing === 0 ? `${preset.title} ✓` : `+ ${preset.title} (${missing})`}
+                </button>
+              );
+            })}
           </div>
           <p className="mt-1 text-[11px] text-muted">Other text in the file is kept; only its bullet points are listed here. Edit it freely in Toolkit → Rules.</p>
         </>

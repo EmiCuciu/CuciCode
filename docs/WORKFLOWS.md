@@ -125,7 +125,7 @@ At the top you choose where changes go: **project** (`.claude/cucicode/settings.
 | | Stories built at the same time | 2 | Parallel worktrees, 1–8 |
 | | Token | none | GitHub or Bitbucket token for pull requests and repository creation; kept in the OS keychain, never given to agents |
 | | Protected paths | `.env*`, `**/secrets/**`, `**/migrations/**` | Agents cannot edit matching files, in the app or the terminal |
-| Code Rules | Guidance | none until created | Bullet rules in `.claude/rules/cucicode-code-rules.md`, loaded in every session and checked by the code-rules reviewer |
+| Code Rules | Guidance | none until created | Bullet rules in `.claude/rules/cucicode-code-rules.md`, loaded in every session and checked by the code-rules reviewer. Rule sets (NextTech team, Java / Spring Boot, Angular, React), taken from the nexttech-toolkit conventions, add their missing rules in one click |
 | | Enforcement | all on | Block secrets in source, `.env` values in code, `.env` not ignored by git |
 | Budget guardrails | Most turns per worker task | 0 (no limit) | Stops a runaway worker turn |
 | | Warn at | 80% | Colour of the usage indicators |
