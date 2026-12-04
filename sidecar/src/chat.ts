@@ -3,6 +3,7 @@ import { query, type Query, type SDKUserMessage } from '@anthropic-ai/claude-age
 import type { Attachment, ChatInfo, MethodParams, RewindResult } from '@cucicode/protocol';
 import { AsyncQueue } from './asyncQueue.ts';
 import { buildAgentEnv } from './env.ts';
+import { contextUsage } from './contextUsage.ts';
 import { normalizeMessage } from './normalize.ts';
 import { pipelineServer, PIPELINE_SERVER, PIPELINE_TOOLS, type PipelineToolHandlers } from './orchestration/pipelineTool.ts';
 import { catalog } from './orchestration/pipelineDef.ts';
@@ -143,12 +144,13 @@ export class ChatSession {
   }
 
   async info(): Promise<ChatInfo> {
-    const [models, commands, account, context, init] = await Promise.all([
+    const [models, commands, account, context, init, servers] = await Promise.all([
       this.query.supportedModels(),
       this.query.supportedCommands(),
       this.query.accountInfo(),
-      this.query.getContextUsage().catch(() => null),
+      this.query.getContextUsage({ detail: 'full' }).catch(() => null),
       this.query.initializationResult().catch(() => null),
+      this.query.mcpServerStatus().catch(() => []),
     ]);
     return {
       models: models.map((model) => ({
@@ -166,12 +168,16 @@ export class ChatSession {
       })),
       subscriptionType: account.subscriptionType ?? null,
       authSource: account.tokenSource ?? account.apiKeySource ?? null,
-      context: context
-        ? { usedTokens: context.totalTokens, maxTokens: context.rawMaxTokens, percentage: context.percentage }
-        : null,
+      context: context ? contextUsage(context) : null,
+      mcpServers: servers.map((server) => ({ name: server.name, status: server.status, error: server.error ?? null })),
       outputStyle: init?.output_style ?? null,
       outputStyles: init?.available_output_styles ?? [],
     };
+  }
+
+  /** Turns one MCP server on or off for this chat only; its tool definitions stop or start costing tokens from the next request. */
+  async toggleMcpServer(server: string, enabled: boolean): Promise<void> {
+    await this.query.toggleMcpServer(server, enabled);
   }
 
   /** Same path as /output-style: written to the project's local settings and applied from the next message. */

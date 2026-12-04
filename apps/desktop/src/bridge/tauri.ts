@@ -28,6 +28,7 @@ interface SidecarResults {
   'chat.setPermissionMode': null;
   'chat.info': ChatInfo;
   'chat.setOutputStyle': null;
+  'chat.toggleMcpServer': null;
   'chat.rewind': RewindResult;
   'chat.close': null;
   'permission.respond': null;

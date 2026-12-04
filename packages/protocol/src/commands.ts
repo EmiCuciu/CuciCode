@@ -50,6 +50,7 @@ export const methodSchemas = {
   'chat.setPermissionMode': chatRef.extend({ mode: permissionModeSchema }),
   'chat.info': chatRef,
   'chat.setOutputStyle': chatRef.extend({ style: z.string().min(1) }),
+  'chat.toggleMcpServer': chatRef.extend({ server: z.string().min(1), enabled: z.boolean() }),
   'chat.rewind': chatRef.extend({ messageId: z.string().min(1), dryRun: z.boolean() }),
   'chat.close': chatRef,
   'permission.respond': z.object({
