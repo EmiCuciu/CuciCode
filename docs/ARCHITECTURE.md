@@ -40,7 +40,7 @@ Why three processes: the Agent SDK is a Node library, so it needs a Node host (t
 | `crates/orchestration` | Rust library for the team plugin: `orchestration.json`, its settings, keys, repos and the context a chat or pipeline gets |
 | `crates/agent` | Phase 5 trial, not used by the app yet: runs Claude Code sessions from Rust over the `claude` CLI's stream-json protocol (messages, control requests, permission prompts over stdio), the protocol the Node Agent SDK speaks (ADR 41) |
 | `apps/native` | Phase 7 trial, not shipped: the chat drawn natively with GPUI through gpui-kit (a 5,000-message Markdown transcript, a message box, the system file dialog). Its own Cargo workspace, outside the root one, so the app's builds do not compile GPUI (ADR 42) |
-| `apps/desktop/src-tauri` | The desktop shell: Tauri commands and events over the crates, plus what needs the window (sidecar supervisor, terminal, voice, file watching) |
+| `apps/desktop/src-tauri` | The desktop shell: Tauri commands and events over the crates, plus what needs the window (sidecar supervisor, file watching, and the event wrappers for the terminal and voice crates) |
 | `plugin/cucicode-extras` | What CuciCode adds beside any team plugin: the guard hooks behind its settings, the Rust agents and rules, the ADHD Caveman output style (ADR 44) |
 | `plugin/cucicode` | CuciCode's own workflow (roles, stage skills, delegation rule) for projects without a team plugin (Phase 3) |
 | `docs` | This file and `DECISIONS.md` |
@@ -268,7 +268,7 @@ Guidance rules are bullet points in `.claude/rules/cucicode-code-rules.md`, a na
 
 ## Terminal pane
 
-`pty.rs` runs the user's shell in a pseudo-terminal (`portable-pty`, ConPTY on Windows) and streams it to `xterm.js`. Slash commands that Claude Code reports as terminal-only (`terminal_slash_commands` in its init message) open the pane running `claude '/command'` (ADR 29).
+`crates/terminal` runs the user's shell in a pseudo-terminal (`portable-pty`, ConPTY on Windows) and delivers its output and exit through a callback; the Tauri shell turns the callback into the `pty://output` and `pty://exit` events that `xterm.js` reads (ADR 51). Slash commands that Claude Code reports as terminal-only (`terminal_slash_commands` in its init message) open the pane running `claude '/command'` (ADR 29).
 
 ## New-project wizard
 
@@ -282,11 +282,11 @@ Settings → About (`features/about`) describes the app, its capabilities and it
 
 ## Voice input
 
-`voice/mod.rs` records from the default microphone (`cpal`) while the button or Ctrl+Space is held, converts the audio to mono 16 kHz (`voice/audio.rs`) and transcribes it with whisper.cpp (`whisper-rs`). The transcript is placed in the message box for editing; nothing is sent automatically. The Whisper base model (about 148 MB, multilingual) is downloaded from Hugging Face on first use into the app data directory. No audio leaves the machine.
+`crates/voice` records from the default microphone (`cpal`) while the button or Ctrl+Space is held, converts the audio to mono 16 kHz (`audio.rs`) and transcribes it with whisper.cpp (`whisper-rs`). The transcript is placed in the message box for editing; nothing is sent automatically. The Whisper base model (about 148 MB, multilingual) is downloaded from Hugging Face on first use into the app data directory. Download progress goes to a callback, which the Tauri shell sends as the `voice://download` event. No audio leaves the machine.
 
 ## Rust core internals
 
-The Rust code is one Cargo workspace (`Cargo.toml` at the repository root, one `target/` and `Cargo.lock`). `crates/core` and `crates/orchestration` do not depend on Tauri, so a second front end (the native UI of phase 7) or a command-line tool can use them; `apps/desktop/src-tauri` is the glue. Lints are set once in `[workspace.lints]` (ADR 37). Paths below are relative to the crate that holds them: `lib.rs`, `sidecar.rs`, `pty.rs`, `voice/` and `toolkit_watch.rs` are in `src-tauri`, `orchestration` is its own crate, everything else is in `crates/core`.
+The Rust code is one Cargo workspace (`Cargo.toml` at the repository root, one `target/` and `Cargo.lock`). `crates/core`, `crates/orchestration`, `crates/terminal` and `crates/voice` do not depend on Tauri, so a second front end (the native UI of phase 7) or a command-line tool can use them; `apps/desktop/src-tauri` is the glue. Lints are set once in `[workspace.lints]` (ADR 37). Paths below are relative to the crate that holds them: `lib.rs`, `sidecar.rs` and `toolkit_watch.rs` are in `src-tauri`, `orchestration`, `terminal` and `voice` are their own crates, everything else is in `crates/core`.
 
 | File | Responsibility |
 |---|---|

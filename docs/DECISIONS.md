@@ -386,3 +386,11 @@ Pipeline stages of a team plugin no longer follow this: they run in `auto` mode 
 - The plan approval card has Expand, which shows the whole report in a large view, and Export (.md), which saves it as `<ticket or pipeline>-<stage>.md`. The core opens the save dialog and writes the file (`orchestration_export_report`), so the UI cannot write anywhere by itself.
 
 **Consequence.** Live activity costs a view update per second per busy run. A stuck switch on a repo holds back the next one until git returns.
+
+## 51. Terminal and voice backends are shared crates; the shell only wraps them (2026-12-04)
+
+**Context.** The pseudo-terminal manager and the voice recorder lived in `apps/desktop/src-tauri` and emitted Tauri events, so the GPUI app in `apps/native` could not use them without depending on Tauri.
+
+**Decision.** `crates/terminal` (`Terminals`, `TerminalEvent`, `Utf8Chunker`) and `crates/voice` (`Voice`, `VoiceStatus`, `DownloadProgress`, `to_mono_16k`) hold the code unchanged in behavior. Output, exit and download progress go to callbacks the caller passes in; neither crate knows Tauri. Both report errors as core's `AppError` and read the shell environment through core's `system_env`. The Tauri commands are thin wrappers that turn callbacks into the same `pty://output`, `pty://exit` and `voice://download` events as before, so the UI and the generated bindings do not change. Model path (`ggml-base.bin` in the app data `models` folder), download URL and limits are the same constants as before.
+
+**Consequence.** Both crates depend on `cucicode-core` for its error type and environment lookup. A front end other than Tauri passes its own callback and chooses the model folder.
