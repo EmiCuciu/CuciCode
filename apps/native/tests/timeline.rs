@@ -1,0 +1,76 @@
+use cucicode_agent::events::TimelineEvent;
+use cucicode_native::timeline::{summarize_input, Outcome, Row, RunState, Transcript};
+use serde_json::{json, Value};
+
+fn event(value: Value) -> TimelineEvent {
+    let mut object = json!({ "id": "e", "ts": 1.0, "category": "message", "parentToolUseId": null });
+    if let (Some(base), Some(fields)) = (object.as_object_mut(), value.as_object()) {
+        base.extend(fields.clone());
+    }
+    serde_json::from_value(object).unwrap()
+}
+
+#[test]
+fn a_turn_streams_then_settles_into_rows() {
+    let mut transcript = Transcript::default();
+    assert!(transcript.apply(event(json!({ "kind": "user_message", "text": "hi", "attachmentCount": 0 }))));
+    assert_eq!(transcript.run_state, RunState::Running);
+    assert!(!transcript.apply(event(json!({ "kind": "stream_delta", "blockIndex": 0, "deltaType": "text", "text": "Hel" }))));
+    transcript.apply(event(json!({ "kind": "stream_delta", "blockIndex": 0, "deltaType": "text", "text": "lo" })));
+    assert_eq!(transcript.draft, "Hello");
+    transcript.apply(event(json!({ "kind": "assistant_text", "messageId": "m", "text": "Hello" })));
+    assert!(transcript.draft.is_empty());
+    transcript.apply(event(json!({ "kind": "result", "subtype": "success", "isError": false, "durationMs": 900.0, "numTurns": 1.0, "estimatedCostUsd": 0.01, "modelUsage": {}, "errors": [] })));
+    assert_eq!(transcript.run_state, RunState::Idle);
+    assert_eq!(transcript.rows, vec![Row::User { text: "hi".into() }, Row::Assistant { text: "Hello".into() }, Row::TurnEnd { cost_usd: 0.01, duration_ms: 900.0, failed: false }]);
+    assert!((transcript.total_cost_usd - 0.01).abs() < f64::EPSILON);
+}
+
+#[test]
+fn tool_results_fill_their_row_and_subagent_work_is_counted_not_listed() {
+    let mut transcript = Transcript::default();
+    transcript.apply(event(json!({ "kind": "tool_call", "toolUseId": "t1", "toolName": "Agent", "input": { "description": "map the repo" }, "subagentType": "Explore" })));
+    let mut nested = event(json!({ "kind": "tool_call", "toolUseId": "t2", "toolName": "Read", "input": { "file_path": "a.rs" } }));
+    if let TimelineEvent::ToolCall { base, .. } = &mut nested {
+        base.parent_tool_use_id = Some("t1".into());
+    }
+    transcript.apply(nested);
+    transcript.apply(event(json!({ "kind": "tool_result", "toolUseId": "t1", "content": "done", "isError": false, "truncated": false })));
+    assert_eq!(transcript.rows, vec![Row::Tool { tool_use_id: "t1".into(), name: "Agent · Explore".into(), summary: "map the repo".into(), result: Some("done".into()), failed: false, nested: 1 }]);
+}
+
+#[test]
+fn a_prompt_waits_for_the_user_until_resolved() {
+    let mut transcript = Transcript::default();
+    transcript.apply(event(json!({ "kind": "user_message", "text": "ls", "attachmentCount": 0 })));
+    transcript.apply(event(
+        json!({ "kind": "permission_request", "requestId": "p1", "toolName": "Bash", "input": { "command": "ls -la" }, "title": null, "description": "not allowed yet", "canRemember": true }),
+    ));
+    assert_eq!(transcript.run_state, RunState::WaitingForYou);
+    assert!(transcript.open_prompt().is_some());
+    transcript.apply(event(json!({ "kind": "permission_resolved", "requestId": "p1", "outcome": "allowed" })));
+    assert_eq!(transcript.run_state, RunState::Running);
+    assert!(transcript.open_prompt().is_none());
+    assert!(matches!(&transcript.rows[1], Row::Permission { outcome: Some(Outcome::Allowed), summary, .. } if summary == "ls -la"));
+}
+
+#[test]
+fn history_ends_idle_with_the_session_known() {
+    let transcript = Transcript::from_history([
+        event(
+            json!({ "kind": "system_init", "sessionId": "s1", "model": "haiku", "permissionMode": "default", "cwd": "C:/w", "claudeCodeVersion": "2", "authSource": "x", "outputStyle": "default", "effort": null, "tools": [], "slashCommands": [], "terminalSlashCommands": [], "skills": [], "agents": [], "mcpServers": [], "plugins": [] }),
+        ),
+        event(json!({ "kind": "user_message", "text": "q", "attachmentCount": 0 })),
+    ]);
+    assert_eq!(transcript.session_id.as_deref(), Some("s1"));
+    assert_eq!(transcript.run_state, RunState::Idle);
+    assert_eq!(transcript.rows.len(), 1);
+}
+
+#[test]
+fn inputs_are_summarised_on_one_line() {
+    assert_eq!(summarize_input(&json!({ "command": "cargo test\n--all" })), "cargo test");
+    assert_eq!(summarize_input(&json!({ "file_path": "src/a.rs", "old_string": "x" })), "src/a.rs");
+    assert_eq!(summarize_input(&json!({ "a": 1 })), "{\"a\":1}");
+    assert_eq!(summarize_input(&json!({ "command": "x".repeat(200) })).chars().count(), 161);
+}

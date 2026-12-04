@@ -1,24 +1,65 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use cucicode_native::transcript::{configured_message_count, sample_transcript};
-use cucicode_native::ChatView;
+use std::rc::Rc;
+
+use cucicode_native::bridge::Bridge;
+use cucicode_native::{logging, AppView};
+use gpui_kit::component::{Theme, ThemeMode};
 use gpui_kit::{px, size, AppContext, Bounds, TitlebarOptions, WindowBounds, WindowOptions};
 
-const WINDOW_WIDTH: f32 = 960.;
-const WINDOW_HEIGHT: f32 = 720.;
-const WINDOW_TITLE: &str = "CuciCode (GPUI trial)";
+const WINDOW_WIDTH: f32 = 1280.;
+const WINDOW_HEIGHT: f32 = 800.;
+const MIN_WINDOW_WIDTH: f32 = 800.;
+const MIN_WINDOW_HEIGHT: f32 = 520.;
+const WINDOW_TITLE: &str = "CuciCode Native";
 
 fn main() {
-    gpui_kit::application().run(|cx| {
-        gpui_kit::init(cx);
-        let bounds = Bounds::centered(None, size(px(WINDOW_WIDTH), px(WINDOW_HEIGHT)), cx);
-        let titlebar = TitlebarOptions { title: Some(WINDOW_TITLE.into()), ..TitlebarOptions::default() };
-        let options = WindowOptions { window_bounds: Some(WindowBounds::Windowed(bounds)), titlebar: Some(titlebar), ..WindowOptions::default() };
-        let messages = sample_transcript(configured_message_count());
-        if gpui_kit::open_window(options, cx, |window, cx| cx.new(|cx| ChatView::new(messages, window, cx))).is_err() {
-            cx.quit();
+    logging::init_from_environment();
+    let (bridge, events) = match Bridge::start() {
+        Ok(started) => started,
+        Err(error) => {
+            log::error!("the engine could not start: {error}");
             return;
         }
-        cx.activate(true);
+    };
+    let bridge = Rc::new(bridge);
+    gpui_kit::application().with_assets(gpui_kit::assets::Assets).run(move |cx| {
+        gpui_kit::init(cx);
+        Theme::change(ThemeMode::Dark, None, cx);
+        let closing = Rc::clone(&bridge);
+        cx.on_app_quit(move |_| {
+            closing.shutdown();
+            async {}
+        })
+        .detach();
+        cx.on_window_closed(|cx, _| {
+            if cx.windows().is_empty() {
+                cx.quit();
+            }
+        })
+        .detach();
+        let bounds = Bounds::centered(None, size(px(WINDOW_WIDTH), px(WINDOW_HEIGHT)), cx);
+        let titlebar = TitlebarOptions { title: Some(WINDOW_TITLE.into()), ..TitlebarOptions::default() };
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            titlebar: Some(titlebar),
+            window_min_size: Some(size(px(MIN_WINDOW_WIDTH), px(MIN_WINDOW_HEIGHT))),
+            ..WindowOptions::default()
+        };
+        let mut events = Some(events);
+        let opened = gpui_kit::open_window(options, cx, |window, cx| {
+            let events = events.take().unwrap_or_else(|| tokio::sync::mpsc::unbounded_channel().1);
+            cx.new(|cx| AppView::new(bridge, events, window, cx))
+        });
+        match opened {
+            Ok((window, view)) => {
+                window.update(cx, |_, window, cx| view.update(cx, |app, cx| app.load_projects(window, cx))).ok();
+                cx.activate(true);
+            }
+            Err(error) => {
+                log::error!("the window could not open: {error}");
+                cx.quit();
+            }
+        }
     });
 }

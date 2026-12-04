@@ -3,12 +3,17 @@ name = "cucicode-native"
 version = "0.1.0"
 edition = "2021"
 publish = false
-description = "Phase 7 trial: the CuciCode chat drawn natively with GPUI instead of a webview"
+description = "CuciCode Native: a GPU-drawn desktop client for Claude Code on the Rust engine, without Node or a webview"
 
 [workspace]
 
 [dependencies]
 gpui-kit = "=0.12.0"
+cucicode-agent = { path = "../../crates/agent" }
+cucicode-core = { path = "../../crates/core" }
+serde_json = { version = "=1.0.154", features = ["preserve_order"] }
+tokio = { version = "=1.54.1", features = ["rt-multi-thread", "sync", "time"] }
+log = "=0.4.35"
 
 [dev-dependencies]
 gpui-kit = { version = "=0.12.0", features = ["test-support"] }

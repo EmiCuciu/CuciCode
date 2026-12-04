@@ -1,0 +1,36 @@
+name: release-native
+
+on:
+  push:
+    tags:
+      - 'native-v*'
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: apps/native
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "apps/native -> target"
+      - run: cargo build --release --locked
+      - name: Package
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}".Substring("native-v".Length)
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target/release/cucicode-native.exe "dist/CuciCode-Native-$version.exe"
+          Compress-Archive -Path "dist/CuciCode-Native-$version.exe" -DestinationPath "dist/CuciCode-Native-$version-windows-x64.zip"
+      - name: Publish as a pre-release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          gh release create "${{ github.ref_name }}" (Get-ChildItem dist/*).FullName --title "CuciCode Native ${{ github.ref_name }}" --prerelease --notes "Experimental native client (GPUI, Rust engine, no Node or webview). Needs the claude CLI on the PATH. Installs beside the Tauri app; the Tauri app's updater ignores pre-releases."

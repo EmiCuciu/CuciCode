@@ -1,3 +1,5 @@
+use crate::timeline::Row;
+
 /// Who wrote a message in the trial transcript.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Author {
@@ -50,4 +52,19 @@ pub fn sample_transcript(count: usize) -> Vec<Message> {
 pub fn outgoing(typed: &str) -> Option<String> {
     let trimmed = typed.trim();
     (!trimmed.is_empty()).then(|| trimmed.to_owned())
+}
+
+/// The sample as transcript rows: every eighth reply is a finished tool call, so rows differ in kind as well as height.
+pub fn sample_rows(count: usize) -> Vec<Row> {
+    sample_transcript(count)
+        .into_iter()
+        .enumerate()
+        .map(|(index, message)| match message.author {
+            Author::User => Row::User { text: message.text },
+            Author::Claude if index % 8 == 3 => {
+                Row::Tool { tool_use_id: format!("tool-{index}"), name: "Bash".into(), summary: format!("cargo test step_{index}"), result: Some("ok".into()), failed: false, nested: 0 }
+            }
+            Author::Claude => Row::Assistant { text: message.text },
+        })
+        .collect()
 }
