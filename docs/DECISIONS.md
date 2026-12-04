@@ -320,3 +320,16 @@ Short architecture decision records. Newest last.
 **Decision.** Tauri stays the UI. `apps/native` stays a trial in its own Cargo workspace, outside the root one, so `cargo test --workspace` and the release build do not compile GPUI. A native front end would be built over `crates/core` and `crates/orchestration`, screen by screen behind a "Native UI (beta)" setting, only once `crates/agent` can run sessions without the Node sidecar (ADR 41); before that, a native window would still need Node and would duplicate every screen for no gain.
 
 **Consequence.** Moving off the webview is no longer blocked by GPUI's availability or by Windows. What remains is the cost of rewriting the screens, which waits for the Rust session engine.
+
+## 43. Answer styles stop at the chat; ADHD Caveman ships as an output style (2026-12-04)
+
+**Context.** The Add-ons screen offers caveman and i-have-adhd as answer styles and ponytail for smaller changes, in projects that also run the nexttech-toolkit plugin. Reading the three plugins showed that in CuciCode caveman never started (it turns itself off in Agent SDK sessions unless `CAVEMAN_DEFAULT_MODE` is set), i-have-adhd "on" only made `/i-have-adhd` available (its always-on mode needs a flag file nobody writes), and caveman and ponytail inject into every subagent, including the team's agents whose text becomes commit messages, PR descriptions, tracker comments and structured pipeline results. Pipeline stages are full SDK sessions that load project and local settings, so an add-on switched on for one project reached them too. ponytail's rules also contradict project rules (tests for trivial changes, `shortcut:` comments), and turning both answer styles on gives contradictory endings (one next step against no closing line).
+
+**Decision.**
+- Chats get `CAVEMAN_DEFAULT_MODE=caveman`, so a caveman the user turned on applies. Pipeline stages get `off`.
+- Both get `CAVEMAN_SUBAGENT_MATCHER` and `PONYTAIL_SUBAGENT_MATCHER` set to `^(?!nexttech-toolkit:|cucicode:)`, so team agents keep their own voice. A value in the user's environment wins.
+- Add-on switches default to all projects (user scope), which pipeline stages do not load.
+- The catalog's advice says what each add-on really does and where it overlaps the team's reviewer and commit flow.
+- The combined style is not a third plugin: `ADHD Caveman` is an output style in the CuciCode plugin. Output styles shape only the main chat, never subagents, and its text names what stays in plain prose.
+
+**Consequence.** Answer styles change what the user reads, not what the team's agents write. Upstream changes to the add-ons' variable names would silently undo the boundary, so each new pinned version is checked for them.

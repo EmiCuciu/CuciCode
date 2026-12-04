@@ -11,7 +11,7 @@
       "title": "ponytail",
       "summary": "Pushes Claude to the simplest change that works: no unrequested abstractions, standard library first, less code per change.",
       "hooks": "Node hooks at session start, on subagents and after each turn. By default it writes one row per task (cost, turns, tokens) to ~/.config/ponytail/band/<project>.csv on this machine; its webhook is empty unless you set one.",
-      "advice": "Try it on a few tasks and compare the diffs and the cost with it off."
+      "advice": "Try it on a few tasks and compare the diffs and the cost with it off. Team agents (nexttech-toolkit, cucicode) and pipelines are left out, and project rules (tests, every language, no comments) win over it. Avoid ultra: it argues with requests, and pipelines cannot answer."
     },
     {
       "id": "caveman",
@@ -24,7 +24,7 @@
       "title": "caveman",
       "summary": "Very short answers: drops filler words and keeps code, commands, names and exact errors. Fewer output tokens per answer.",
       "hooks": "Node hooks at session start and when a subagent starts, which add its instructions to the context.",
-      "advice": "Answer style: use it instead of i-have-adhd, not together."
+      "advice": "Chat replies only: CuciCode turns it on in chats and keeps it out of team agents and pipeline stages, so commits, PRs and docs stay plain. Its review and commit skills overlap the team's reviewer and commit flow; prefer those. Use it instead of i-have-adhd, not together."
     },
     {
       "id": "i-have-adhd",
@@ -37,7 +37,7 @@
       "title": "i-have-adhd",
       "summary": "Answers that start with the next action, number the steps and skip tangents. About ten short rules, so very cheap.",
       "hooks": "One Node hook at session start that checks whether its always-on mode is set.",
-      "advice": "Answer style: use it instead of caveman, not together. It overlaps with the Concise output style."
+      "advice": "Turning it on only makes /i-have-adhd available: type it in a chat to start the style. Use it instead of caveman, not together. For both at once, pick ADHD Caveman in the chat's style menu instead."
     }
   ],
   "profiles": [

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { query, type Query, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { Attachment, ChatInfo, MethodParams, RewindResult } from '@cucicode/protocol';
 import { AsyncQueue } from './asyncQueue.ts';
-import { buildAgentEnv } from './env.ts';
+import { buildAgentEnv, CHAT_STYLE_DEFAULTS } from './env.ts';
 import { contextUsage } from './contextUsage.ts';
 import { normalizeMessage } from './normalize.ts';
 import { pipelineServer, PIPELINE_SERVER, PIPELINE_TOOLS, type PipelineToolHandlers } from './orchestration/pipelineTool.ts';
@@ -83,7 +83,7 @@ export class ChatSession {
         extraArgs: { 'replay-user-messages': null },
         includeHookEvents: true,
         forwardSubagentText: true,
-        env: buildAgentEnv(process.env, { ...params.env, ...allowedPluginEnv(params.orchestration?.env ?? {}) }),
+        env: buildAgentEnv(process.env, { ...params.env, ...allowedPluginEnv(params.orchestration?.env ?? {}) }, CHAT_STYLE_DEFAULTS),
         stderr: (data) => this.log(`[${params.chatId}] ${data.trimEnd()}`),
         ...orchestrationOptions(params, tools),
       },

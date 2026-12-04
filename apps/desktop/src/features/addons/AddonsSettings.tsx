@@ -34,7 +34,7 @@ export function AddonsSettings({ project }: { project: Project | null }) {
   const projectPath = project?.path ?? null;
   const plugins = useToolkit((state) => state.scan?.plugins ?? NO_PLUGINS);
   const load = useToolkit((state) => state.load);
-  const [scope, setScope] = useState<CliScope>(projectPath ? 'local' : 'user');
+  const [scope, setScope] = useState<CliScope>('user');
   const [busy, setBusy] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
@@ -44,7 +44,7 @@ export function AddonsSettings({ project }: { project: Project | null }) {
   }, [load, projectPath]);
 
   useEffect(() => {
-    setScope(projectPath ? 'local' : 'user');
+    setScope('user');
   }, [projectPath]);
 
   const run = async (label: string, work: () => Promise<void>, done: string): Promise<void> => {
@@ -82,7 +82,7 @@ export function AddonsSettings({ project }: { project: Project | null }) {
     <section className="min-w-0 flex-1 overflow-y-auto p-4">
       <div className="mx-auto max-w-4xl">
         <h2 className="text-base font-semibold">Add-ons</h2>
-        <p className="mb-3 text-muted">A few third-party plugins that make Claude cheaper or easier to read. Nothing is installed until you ask, and everything starts off. Only one answer style (caveman or i-have-adhd) is on at a time.</p>
+        <p className="mb-3 text-muted">A few third-party plugins that make Claude cheaper or easier to read. Nothing is installed until you ask, and everything starts off. Only one answer style (caveman or i-have-adhd) is on at a time; for both in one, pick ADHD Caveman in the chat's style menu. Switches default to all your projects, so pipeline stages, which load only project settings, are not affected.</p>
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <span>Turn on and off</span>
           <select aria-label="Where switches apply" className="rounded border border-line bg-bg px-2 py-1" value={scope} onChange={(event) => setScope(event.target.value as CliScope)}>
