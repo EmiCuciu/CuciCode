@@ -85,6 +85,9 @@ export function ProjectsSidebar() {
           </div>
         ))}
       </div>
+      <button type="button" className="m-2 rounded border border-line px-2 py-1 text-left text-[12px] text-muted hover:text-fg" title="How tokens are spent, and habits that make the same work cheaper" onClick={() => useNav.getState().showUsageTips()}>
+        Usage tips
+      </button>
     </aside>
   );
 }
