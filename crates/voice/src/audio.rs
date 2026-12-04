@@ -22,5 +22,5 @@ pub fn to_mono_16k(samples: &[f32], channels: u16, sample_rate: u32) -> Vec<f32>
 }
 
 #[cfg(test)]
-#[path = "../../tests/unit/voice/audio.rs"]
+#[path = "../tests/unit/audio.rs"]
 mod tests;

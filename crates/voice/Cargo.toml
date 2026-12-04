@@ -1,0 +1,18 @@
+[package]
+name = "cucicode-voice"
+description = "Local push-to-talk speech-to-text: microphone capture, model download and Whisper transcription"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+cucicode-core.workspace = true
+serde.workspace = true
+specta.workspace = true
+ureq.workspace = true
+log.workspace = true
+whisper-rs = "=0.16.0"
+cpal = "=0.18.2"
+
+[lints]
+workspace = true
