@@ -18,6 +18,7 @@ import { useActivity } from './features/activity/activityStore.ts';
 import { UpdateBanner } from './features/updates/UpdateBanner.tsx';
 import { useUpdates } from './features/updates/updateStore.ts';
 import { WorkflowSettings } from './features/workflow/WorkflowSettings.tsx';
+import { MemorySettings } from './features/memory/MemorySettings.tsx';
 import { CommandForm } from './features/orchestration/CommandForm.tsx';
 import { useOrchestration } from './features/orchestration/orchestrationStore.ts';
 import { TeamPluginSettings } from './features/orchestration/TeamPluginSettings.tsx';
@@ -27,12 +28,13 @@ import { selectChat, useApp } from './state/store.ts';
 
 type Theme = 'dark' | 'light';
 const THEME_KEY = 'cucicode.theme';
-const SETTINGS_TABS = ['claude', 'team', 'workflow', 'app'] as const;
+const SETTINGS_TABS = ['claude', 'team', 'workflow', 'memory', 'app'] as const;
 type SettingsTab = (typeof SETTINGS_TABS)[number];
 const SETTINGS_TAB_LABEL: Record<SettingsTab, string> = {
   claude: 'Claude Code settings',
   team: 'Team plugin',
   workflow: 'Workflow (CuciCode)',
+  memory: 'Memory',
   app: 'CuciCode app',
 };
 
@@ -147,6 +149,7 @@ export function App() {
             <div className="flex min-h-0 flex-1">{settingsTab === 'claude' && <SettingsView project={project} />}
               {settingsTab === 'team' && <TeamPluginSettings project={project} />}
               {settingsTab === 'workflow' && <WorkflowSettings project={project} />}
+              {settingsTab === 'memory' && <MemorySettings project={project} />}
               {settingsTab === 'app' && <AppSettingsView />}</div>
           </div>
         )}

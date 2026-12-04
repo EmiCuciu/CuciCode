@@ -14,6 +14,7 @@ import type {
   TimelineEvent,
 } from '@cucicode/protocol';
 import type { ArgValues, OrchestrationOverview, RepoStatus } from '../features/orchestration/types.ts';
+import type { MemoryOverview } from '../features/memory/memoryLogic.ts';
 import type { ItemKind, ItemScope, Project, ProjectUiSettings, ResolvedSetting, ScopeFile, SettingsScope, ToolkitScan, ValidationProblem } from './types.ts';
 
 export const SIDECAR_EVENT = 'sidecar://event';
@@ -147,6 +148,13 @@ export interface FinishedStory {
   pushed: boolean;
   warnings: string[];
 }
+
+export const memoryApi = {
+  overview: (projectPath: string | null): Promise<MemoryOverview> => invoke('memory_overview', { projectPath }),
+  write: (projectPath: string | null, path: string, text: string): Promise<void> => invoke('memory_write', { projectPath, path, text }),
+  create: (projectPath: string, name: string, text: string): Promise<string> => invoke('memory_create', { projectPath, name, text }),
+  remove: (projectPath: string, path: string): Promise<void> => invoke('memory_delete', { projectPath, path }),
+};
 
 export const usageApi = {
   report: (sinceMs: number): Promise<{ limits: ReportedLimits | null; rows: UsageRow[] }> => invoke('usage_report', { sinceMs }),

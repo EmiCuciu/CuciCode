@@ -5,6 +5,7 @@ mod error;
 mod git_host;
 mod git_ops;
 mod jsonfile;
+mod memory;
 mod orchestration;
 mod paths;
 mod project_files;
@@ -151,6 +152,34 @@ async fn orchestration_choose_folder(app: AppHandle) -> AppResult<bool> {
         Ok(true)
     })
     .await
+}
+
+fn memory_roots(project_path: Option<PathBuf>) -> AppResult<memory::Roots> {
+    Ok(memory::Roots { config: paths::claude_config_dir()?, managed: paths::managed_settings_dir(), project: project_path })
+}
+
+/// The project's memory, CLAUDE.md files and rules, with the tokens each adds to every session.
+#[tauri::command]
+async fn memory_overview(project_path: Option<PathBuf>) -> AppResult<memory::MemoryOverview> {
+    blocking(move || Ok(memory::overview(&memory_roots(project_path)?))).await
+}
+
+/// Saves one of the files the memory overview lists as editable.
+#[tauri::command]
+async fn memory_write(project_path: Option<PathBuf>, path: PathBuf, text: String) -> AppResult<()> {
+    blocking(move || memory::write(&memory_roots(project_path)?, &path, &text)).await
+}
+
+/// Adds a memory to the project's memory folder and its MEMORY.md index.
+#[tauri::command]
+async fn memory_create(project_path: PathBuf, name: String, text: String) -> AppResult<PathBuf> {
+    blocking(move || memory::create(&memory_roots(Some(project_path))?, &name, &text)).await
+}
+
+/// Deletes one memory and its line in MEMORY.md.
+#[tauri::command]
+async fn memory_delete(project_path: PathBuf, path: PathBuf) -> AppResult<()> {
+    blocking(move || memory::delete(&memory_roots(Some(project_path))?, &path)).await
 }
 
 /// The project's files for the chat's `@` picker, relative to the project folder.
@@ -722,6 +751,10 @@ pub fn run() {
             orchestration_set_repo,
             orchestration_repo_status,
             project_files,
+            memory_overview,
+            memory_write,
+            memory_create,
+            memory_delete,
             orchestration_add_repo,
             orchestration_json_script,
             orchestration_run_command,
