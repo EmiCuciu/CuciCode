@@ -1,0 +1,24 @@
+[package]
+name = "cucicode-native"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Phase 7 trial: the CuciCode chat drawn natively with GPUI instead of a webview"
+
+[workspace]
+
+[dependencies]
+gpui-kit = "=0.12.0"
+
+[dev-dependencies]
+gpui-kit = { version = "=0.12.0", features = ["test-support"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+print_stdout = "deny"
+print_stderr = "deny"
