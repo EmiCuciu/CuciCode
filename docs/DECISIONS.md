@@ -251,3 +251,12 @@ Short architecture decision records. Newest last.
 **Decision.** The session-start rule (`rules/delegation.md`) routes each request: a question is answered in the chat (no tools for general knowledge), a tiny change (about 3 lines, one file, no new behavior, interface, schema or config) is made directly and checked, anything bigger goes to workers or a pipeline. The user can force a path. Classifying with a model on every prompt was rejected: it would add a model call to every message, while the rule costs a few hundred tokens once per session. The branch rule is not left to the model: a `PreToolUse` hook refuses edits on protected branches and in folders without git, and the shell guard refuses commit, merge and push there (the initial commit of a new repository is allowed). In a parent folder of repositories, the branch of the repository holding the file decides.
 
 **Consequence.** Questions and tiny fixes cost one turn. "Never on main" holds in the app and in the terminal, for every agent that loads the plugin. CuciCode's own git operations (merging approved stories) run in the Rust core and are not affected.
+
+## 35. A short, pinned list of add-ons, off until turned on (2026-12-04)
+
+**Context.** Third-party plugins promise lower token use (ponytail, caveman, i-have-adhd), but each one adds hooks and context to every session, and installing one runs someone else's code.
+
+**Decision.** Settings → Add-ons offers only add-ons that were read and judged worth their cost (ROADMAP, phase 4), from `features/addons/catalog.json`. Each is installed only after the user confirms, from its marketplace pinned to the reviewed commit (`owner/repo#sha`), at user scope, and then turned off. Switches apply to this project (local scope) or all projects (user scope). Turning on one answer style (caveman or i-have-adhd) turns the other off. Profiles (Economic, Normal) switch several at once and never install. napkin and claude-mem were rejected: always-on context that grows, hooks on every tool call, a second paid model and telemetry on by default.
+
+**Consequence.** Nothing third-party runs unless the user installs and turns it on. A newer upstream version needs a new review and a new commit in the catalog.
+

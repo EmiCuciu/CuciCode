@@ -1,0 +1,57 @@
+{
+  "addons": [
+    {
+      "id": "ponytail",
+      "plugin": "ponytail",
+      "marketplace": "ponytail",
+      "repo": "DietrichGebert/ponytail",
+      "commit": "ebd8654c2c627f721eb8f9c0d1bd4090a29f9e10",
+      "version": "5.3.3",
+      "group": "coding",
+      "title": "ponytail",
+      "summary": "Pushes Claude to the simplest change that works: no unrequested abstractions, standard library first, less code per change.",
+      "hooks": "Node hooks at session start, on subagents and after each turn. By default it writes one row per task (cost, turns, tokens) to ~/.config/ponytail/band/<project>.csv on this machine; its webhook is empty unless you set one.",
+      "advice": "Try it on a few tasks and compare the diffs and the cost with it off."
+    },
+    {
+      "id": "caveman",
+      "plugin": "caveman",
+      "marketplace": "caveman",
+      "repo": "JuliusBrussee/caveman",
+      "commit": "41d4d9afb04a62a4ced3285326998b44895493b1",
+      "version": "5.1.0",
+      "group": "style",
+      "title": "caveman",
+      "summary": "Very short answers: drops filler words and keeps code, commands, names and exact errors. Fewer output tokens per answer.",
+      "hooks": "Node hooks at session start and when a subagent starts, which add its instructions to the context.",
+      "advice": "Answer style: use it instead of i-have-adhd, not together."
+    },
+    {
+      "id": "i-have-adhd",
+      "plugin": "i-have-adhd",
+      "marketplace": "i-have-adhd",
+      "repo": "ayghri/i-have-adhd",
+      "commit": "08ef2113990e2578f5f3097763211f0d53dc0f87",
+      "version": "0.4.1",
+      "group": "style",
+      "title": "i-have-adhd",
+      "summary": "Answers that start with the next action, number the steps and skip tangents. About ten short rules, so very cheap.",
+      "hooks": "One Node hook at session start that checks whether its always-on mode is set.",
+      "advice": "Answer style: use it instead of caveman, not together. It overlaps with the Concise output style."
+    }
+  ],
+  "profiles": [
+    {
+      "id": "economic",
+      "title": "Economic",
+      "summary": "ponytail and caveman on: less code and shorter answers.",
+      "enabled": ["ponytail", "caveman"]
+    },
+    {
+      "id": "normal",
+      "title": "Normal",
+      "summary": "All add-ons off: Claude Code as it ships.",
+      "enabled": []
+    }
+  ]
+}
