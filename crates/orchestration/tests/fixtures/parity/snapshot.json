@@ -1,0 +1,726 @@
+[
+  {
+    "name": "ships",
+    "views": [
+      {
+        "id": "RUN",
+        "pipeline": "ship-ticket",
+        "title": "Ship a ticket",
+        "projectPath": "/w",
+        "chatId": "c",
+        "scope": [
+          "/w/api"
+        ],
+        "repos": [
+          "/w/api"
+        ],
+        "chatTitle": "NEX-610 · Ship a ticket",
+        "endedAt": null,
+        "inputs": {
+          "ticket": "NEX-610",
+          "requirement": "Revoke tokens on logout"
+        },
+        "status": "waiting",
+        "stages": [
+          {
+            "id": "branch",
+            "status": "done",
+            "note": "feature/NEX-610-revoke-tokens-on-logout",
+            "report": "Branch feature/NEX-610-revoke-tokens-on-logout, created in each repo the run works in.",
+            "items": [],
+            "quiet": false,
+            "ms": 0,
+            "turns": 0,
+            "cost": 0,
+            "activity": null,
+            "steps": 0
+          },
+          {
+            "id": "plan",
+            "status": "waiting",
+            "note": null,
+            "report": "Plan: api.",
+            "items": [],
+            "quiet": false,
+            "ms": 0,
+            "turns": 0,
+            "cost": 0,
+            "activity": null,
+            "steps": 0
+          },
+          {
+            "id": "implement",
+            "status": "pending",
+            "note": null,
+            "report": "",
+            "items": [],
+            "quiet": false,
+            "ms": 0,
+            "turns": 0,
+            "cost": 0,
+            "activity": null,
+            "steps": 0
+          },
+          {
+            "id": "verify",
+            "status": "pending",
+            "note": null,
+            "report": "",
+            "items": [],
+            "quiet": false,
+            "ms": 0,
+            "turns": 0,
+            "cost": 0,
+            "activity": null,
+            "steps": 0
+          },
+          {
+            "id": "review",
+            "status": "pending",
+            "note": null,
+            "report": "",
+            "items": [],
+            "quiet": false,
+            "ms": 0,
+            "turns": 0,
+            "cost": 0,
+            "activity": null,
+            "steps": 0
+          }
+        ],
+        "waiting": {
+          "kind": "gate",
+          "stageId": "plan",
+          "report": "Plan: api."
+        },
+        "branch": "feature/NEX-610-revoke-tokens-on-logout",
+        "target": null,
+        "error": null,
+        "steer": null,
+        "createdAt": 0,
+        "updatedAt": 0
+      },
+      {
+        "id": "RUN",
+        "pipeline": "ship-ticket",
+        "title": "Ship a ticket",
+        "projectPath": "/w",
+        "chatId": "c",
+        "scope": [
+          "/w/api"
+        ],
+        "repos": [
+          "/w/api"
+        ],
+        "chatTitle": "NEX-610 · Ship a ticket",
+        "endedAt": 0,
+        "inputs": {
+          "ticket": "NEX-610",
+          "requirement": "Revoke tokens on logout"
+        },
+        "status": "done",
+        "stages": [
+          {
+            "id": "branch",
+            "status": "done",
+            "note": "feature/NEX-610-revoke-tokens-on-logout",
+            "report": "Branch feature/NEX-610-revoke-tokens-on-logout, created in each repo the run works in.",
+            "items": [],
+            "quiet": false,
+            "ms": 0,
+            "turns": 0,
+            "cost": 0,
+            "activity": null,
+            "steps": 0
+          },
+          {
+            "id": "plan",
+            "status": "done",
+            "note": null,
+            "report": "Plan: api.",
+            "items": [],
+            "quiet": false,
+            "ms": 0,
+            "turns": 0,
+            "cost": 0,
+            "activity": null,
+            "steps": 0
+          },
+          {
+            "id": "implement",
+            "status": "done",
+            "note": null,
+            "report": "built api",
+            "items": [
+              {
+                "key": "api",
+                "status": "done"
+              }
+            ],
+            "quiet": false,
+            "ms": 0,
+            "turns": 0,
+            "cost": 0,
+            "activity": null,
+            "steps": 0
+          },
+          {
+            "id": "verify",
+            "status": "done",
+            "note": null,
+            "report": "PASS",
+            "items": [
+              {
+                "key": "api",
+                "status": "done"
+              }
+            ],
+            "quiet": false,
+            "ms": 0,
+            "turns": 0,
+            "cost": 0,
+            "activity": null,
+            "steps": 0
+          },
+          {
+            "id": "review",
+            "status": "done",
+            "note": null,
+            "report": "### api · code-reviewer\nlooks fine",
+            "items": [
+              {
+                "key": "api",
+                "status": "done"
+              }
+            ],
+            "quiet": false,
+            "ms": 0,
+            "turns": 0,
+            "cost": 0,
+            "activity": null,
+            "steps": 0
+          }
+        ],
+        "waiting": null,
+        "branch": "feature/NEX-610-revoke-tokens-on-logout",
+        "target": null,
+        "error": null,
+        "steer": null,
+        "createdAt": 0,
+        "updatedAt": 0
+      }
+    ]
+  },
+  {
+    "name": "tests keep failing",
+    "views": [
+      {
+        "id": "RUN",
+        "pipeline": "ship-ticket",
+        "title": "Ship a ticket",
+        "projectPath": "/w",
+        "chatId": "c",
+        "scope": [
+          "/w/api"
+        ],
+        "repos": [
+          "/w/api"
+        ],
+        "chatTitle": "NEX-610 · Ship a ticket",
+        "endedAt": null,
+        "inputs": {
+          "ticket": "NEX-610",
+          "requirement": "Revoke tokens on logout"
+        },
+        "status": "waiting",
+        "stages": [
+          {
+            "id": "branch",
+            "status": "done",
+            "note": "feature/NEX-610-revoke-tokens-on-logout",
+            "report": "Branch feature/NEX-610-revoke-tokens-on-logout, created in each repo the run works in.",
+            "items": [],
+            "quiet": false,
+            "ms": 0,
+            "turns": 0,
+            "cost": 0,
+            "activity": null,
+            "steps": 0
+          },
+          {
+            "id": "plan",
+            "status": "waiting",
+            "note": null,
+            "report": "Plan: api.",
+            "items": [],
+            "quiet": false,
+            "ms": 0,
+            "turns": 0,
+            "cost": 0,
+            "activity": null,
+            "steps": 0
+          },
+          {
+            "id": "implement",
+            "status": "pending",
+            "note": null,
+            "report": "",
+            "items": [],
+            "quiet": false,
+            "ms": 0,
+            "turns": 0,
+            "cost": 0,
+            "activity": null,
+            "steps": 0
+          },
+          {
+            "id": "verify",
+            "status": "pending",
+            "note": null,
+            "report": "",
+            "items": [],
+            "quiet": false,
+            "ms": 0,
+            "turns": 0,
+            "cost": 0,
+            "activity": null,
+            "steps": 0
+          },
+          {
+            "id": "review",
+            "status": "pending",
+            "note": null,
+            "report": "",
+            "items": [],
+            "quiet": false,
+            "ms": 0,
+            "turns": 0,
+            "cost": 0,
+            "activity": null,
+            "steps": 0
+          }
+        ],
+        "waiting": {
+          "kind": "gate",
+          "stageId": "plan",
+          "report": "Plan: api."
+        },
+        "branch": "feature/NEX-610-revoke-tokens-on-logout",
+        "target": null,
+        "error": null,
+        "steer": null,
+        "createdAt": 0,
+        "updatedAt": 0
+      },
+      {
+        "id": "RUN",
+        "pipeline": "ship-ticket",
+        "title": "Ship a ticket",
+        "projectPath": "/w",
+        "chatId": "c",
+        "scope": [
+          "/w/api"
+        ],
+        "repos": [
+          "/w/api"
+        ],
+        "chatTitle": "NEX-610 · Ship a ticket",
+        "endedAt": null,
+        "inputs": {
+          "ticket": "NEX-610",
+          "requirement": "Revoke tokens on logout"
+        },
+        "status": "waiting",
+        "stages": [
+          {
+            "id": "branch",
+            "status": "done",
+            "note": "feature/NEX-610-revoke-tokens-on-logout",
+            "report": "Branch feature/NEX-610-revoke-tokens-on-logout, created in each repo the run works in.",
+            "items": [],
+            "quiet": false,
+            "ms": 0,
+            "turns": 0,
+            "cost": 0,
+            "activity": null,
+            "steps": 0
+          },
+          {
+            "id": "plan",
+            "status": "done",
+            "note": null,
+            "report": "Plan: api.",
+            "items": [],
+            "quiet": false,
+            "ms": 0,
+            "turns": 0,
+            "cost": 0,
+            "activity": null,
+            "steps": 0
+          },
+          {
+            "id": "implement",
+            "status": "done",
+            "note": null,
+            "report": "built api",
+            "items": [
+              {
+                "key": "api",
+                "status": "done"
+              }
+            ],
+            "quiet": false,
+            "ms": 0,
+            "turns": 0,
+            "cost": 0,
+            "activity": null,
+            "steps": 0
+          },
+          {
+            "id": "verify",
+            "status": "waiting",
+            "note": "api: scripts/run-tests.py failed (exit 1).\nFAIL x",
+            "report": "",
+            "items": [
+              {
+                "key": "api",
+                "status": "failed"
+              }
+            ],
+            "quiet": false,
+            "ms": 0,
+            "turns": 0,
+            "cost": 0,
+            "activity": null,
+            "steps": 0
+          },
+          {
+            "id": "review",
+            "status": "pending",
+            "note": null,
+            "report": "",
+            "items": [],
+            "quiet": false,
+            "ms": 0,
+            "turns": 0,
+            "cost": 0,
+            "activity": null,
+            "steps": 0
+          }
+        ],
+        "waiting": {
+          "kind": "failed",
+          "stageId": "verify",
+          "text": "api: scripts/run-tests.py failed (exit 1).\nFAIL x"
+        },
+        "branch": "feature/NEX-610-revoke-tokens-on-logout",
+        "target": null,
+        "error": null,
+        "steer": null,
+        "createdAt": 0,
+        "updatedAt": 0
+      },
+      {
+        "id": "RUN",
+        "pipeline": "ship-ticket",
+        "title": "Ship a ticket",
+        "projectPath": "/w",
+        "chatId": "c",
+        "scope": [
+          "/w/api"
+        ],
+        "repos": [
+          "/w/api"
+        ],
+        "chatTitle": "NEX-610 · Ship a ticket",
+        "endedAt": 0,
+        "inputs": {
+          "ticket": "NEX-610",
+          "requirement": "Revoke tokens on logout"
+        },
+        "status": "stopped",
+        "stages": [
+          {
+            "id": "branch",
+            "status": "done",
+            "note": "feature/NEX-610-revoke-tokens-on-logout",
+            "report": "Branch feature/NEX-610-revoke-tokens-on-logout, created in each repo the run works in.",
+            "items": [],
+            "quiet": false,
+            "ms": 0,
+            "turns": 0,
+            "cost": 0,
+            "activity": null,
+            "steps": 0
+          },
+          {
+            "id": "plan",
+            "status": "done",
+            "note": null,
+            "report": "Plan: api.",
+            "items": [],
+            "quiet": false,
+            "ms": 0,
+            "turns": 0,
+            "cost": 0,
+            "activity": null,
+            "steps": 0
+          },
+          {
+            "id": "implement",
+            "status": "done",
+            "note": null,
+            "report": "built api",
+            "items": [
+              {
+                "key": "api",
+                "status": "done"
+              }
+            ],
+            "quiet": false,
+            "ms": 0,
+            "turns": 0,
+            "cost": 0,
+            "activity": null,
+            "steps": 0
+          },
+          {
+            "id": "verify",
+            "status": "skipped",
+            "note": "api: scripts/run-tests.py failed (exit 1).\nFAIL x",
+            "report": "",
+            "items": [
+              {
+                "key": "api",
+                "status": "failed"
+              }
+            ],
+            "quiet": false,
+            "ms": 0,
+            "turns": 0,
+            "cost": 0,
+            "activity": null,
+            "steps": 0
+          },
+          {
+            "id": "review",
+            "status": "pending",
+            "note": null,
+            "report": "",
+            "items": [],
+            "quiet": false,
+            "ms": 0,
+            "turns": 0,
+            "cost": 0,
+            "activity": null,
+            "steps": 0
+          }
+        ],
+        "waiting": null,
+        "branch": "feature/NEX-610-revoke-tokens-on-logout",
+        "target": null,
+        "error": null,
+        "steer": null,
+        "createdAt": 0,
+        "updatedAt": 0
+      }
+    ]
+  },
+  {
+    "name": "plan rejected",
+    "views": [
+      {
+        "id": "RUN",
+        "pipeline": "ship-ticket",
+        "title": "Ship a ticket",
+        "projectPath": "/w",
+        "chatId": "c",
+        "scope": [
+          "/w/api"
+        ],
+        "repos": [
+          "/w/api"
+        ],
+        "chatTitle": "NEX-610 · Ship a ticket",
+        "endedAt": null,
+        "inputs": {
+          "ticket": "NEX-610",
+          "requirement": "Revoke tokens on logout"
+        },
+        "status": "waiting",
+        "stages": [
+          {
+            "id": "branch",
+            "status": "done",
+            "note": "feature/NEX-610-revoke-tokens-on-logout",
+            "report": "Branch feature/NEX-610-revoke-tokens-on-logout, created in each repo the run works in.",
+            "items": [],
+            "quiet": false,
+            "ms": 0,
+            "turns": 0,
+            "cost": 0,
+            "activity": null,
+            "steps": 0
+          },
+          {
+            "id": "plan",
+            "status": "waiting",
+            "note": null,
+            "report": "Plan: api.",
+            "items": [],
+            "quiet": false,
+            "ms": 0,
+            "turns": 0,
+            "cost": 0,
+            "activity": null,
+            "steps": 0
+          },
+          {
+            "id": "implement",
+            "status": "pending",
+            "note": null,
+            "report": "",
+            "items": [],
+            "quiet": false,
+            "ms": 0,
+            "turns": 0,
+            "cost": 0,
+            "activity": null,
+            "steps": 0
+          },
+          {
+            "id": "verify",
+            "status": "pending",
+            "note": null,
+            "report": "",
+            "items": [],
+            "quiet": false,
+            "ms": 0,
+            "turns": 0,
+            "cost": 0,
+            "activity": null,
+            "steps": 0
+          },
+          {
+            "id": "review",
+            "status": "pending",
+            "note": null,
+            "report": "",
+            "items": [],
+            "quiet": false,
+            "ms": 0,
+            "turns": 0,
+            "cost": 0,
+            "activity": null,
+            "steps": 0
+          }
+        ],
+        "waiting": {
+          "kind": "gate",
+          "stageId": "plan",
+          "report": "Plan: api."
+        },
+        "branch": "feature/NEX-610-revoke-tokens-on-logout",
+        "target": null,
+        "error": null,
+        "steer": null,
+        "createdAt": 0,
+        "updatedAt": 0
+      },
+      {
+        "id": "RUN",
+        "pipeline": "ship-ticket",
+        "title": "Ship a ticket",
+        "projectPath": "/w",
+        "chatId": "c",
+        "scope": [
+          "/w/api"
+        ],
+        "repos": [
+          "/w/api"
+        ],
+        "chatTitle": "NEX-610 · Ship a ticket",
+        "endedAt": 0,
+        "inputs": {
+          "ticket": "NEX-610",
+          "requirement": "Revoke tokens on logout"
+        },
+        "status": "stopped",
+        "stages": [
+          {
+            "id": "branch",
+            "status": "done",
+            "note": "feature/NEX-610-revoke-tokens-on-logout",
+            "report": "Branch feature/NEX-610-revoke-tokens-on-logout, created in each repo the run works in.",
+            "items": [],
+            "quiet": false,
+            "ms": 0,
+            "turns": 0,
+            "cost": 0,
+            "activity": null,
+            "steps": 0
+          },
+          {
+            "id": "plan",
+            "status": "skipped",
+            "note": null,
+            "report": "Plan: api.",
+            "items": [],
+            "quiet": false,
+            "ms": 0,
+            "turns": 0,
+            "cost": 0,
+            "activity": null,
+            "steps": 0
+          },
+          {
+            "id": "implement",
+            "status": "pending",
+            "note": null,
+            "report": "",
+            "items": [],
+            "quiet": false,
+            "ms": 0,
+            "turns": 0,
+            "cost": 0,
+            "activity": null,
+            "steps": 0
+          },
+          {
+            "id": "verify",
+            "status": "pending",
+            "note": null,
+            "report": "",
+            "items": [],
+            "quiet": false,
+            "ms": 0,
+            "turns": 0,
+            "cost": 0,
+            "activity": null,
+            "steps": 0
+          },
+          {
+            "id": "review",
+            "status": "pending",
+            "note": null,
+            "report": "",
+            "items": [],
+            "quiet": false,
+            "ms": 0,
+            "turns": 0,
+            "cost": 0,
+            "activity": null,
+            "steps": 0
+          }
+        ],
+        "waiting": null,
+        "branch": "feature/NEX-610-revoke-tokens-on-logout",
+        "target": null,
+        "error": null,
+        "steer": null,
+        "createdAt": 0,
+        "updatedAt": 0
+      }
+    ]
+  }
+]

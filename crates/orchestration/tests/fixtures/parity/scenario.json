@@ -1,0 +1,54 @@
+{
+  "pipeline": {
+    "name": "ship-ticket",
+    "title": "Ship a ticket",
+    "inputs": {
+      "ticket": { "label": "Ticket", "required": true },
+      "requirement": { "label": "Requirement", "type": "text", "required": true }
+    },
+    "stages": [
+      { "id": "branch", "branch": { "ticket": "{{inputs.ticket}}" } },
+      { "id": "plan", "agent": "planner", "scope": "product", "prompt": "Plan {{inputs.ticket}}: {{inputs.requirement}}", "result": { "title": "string", "components": { "array": "component" } }, "gate": "approve" },
+      { "id": "implement", "for_each": "plan.components", "agent_by_kind": { "backend": "backend-dev", "frontend": "frontend-dev" }, "require_changes": true, "prompt": "Build {{component.id}}. {{plan.report}}" },
+      { "id": "verify", "for_each": "plan.components", "script": "scripts/run-tests.py", "args": { "component": "{{component.id}}" }, "on_fail": { "fix_with": "implement", "max_rounds": 1 } },
+      { "id": "review", "for_each": "plan.components", "review": { "always": ["code-reviewer"] }, "on_blocking": { "fix_with": "implement", "max_rounds": 1 } }
+    ]
+  },
+  "repos": [
+    {
+      "path": "/w/api",
+      "name": "api",
+      "components": [{ "id": "api", "kind": "backend", "stack": "java-maven", "path": "." }],
+      "base": "development",
+      "hotfixBase": "main",
+      "protected": ["main"],
+      "sections": ["branches", "components"]
+    }
+  ],
+  "agents": {
+    "kit:planner": { "ok": true, "report": "Plan: api.", "result": { "title": "Revoke tokens", "components": ["api"] } },
+    "kit:backend-dev": { "ok": true, "report": "built api", "result": null },
+    "kit:code-reviewer": { "ok": true, "report": "", "result": { "blocking": false, "findings": "looks fine" } }
+  },
+  "scripts": {
+    "scripts/run-tests.py": { "output": "PASS", "exitCode": 0 }
+  },
+  "inputs": { "ticket": "NEX-610", "requirement": "Revoke tokens on logout" },
+  "scenarios": [
+    {
+      "name": "ships",
+      "scripts": {},
+      "steps": ["settle", { "answer": { "kind": "gate", "approve": true } }, "settle"]
+    },
+    {
+      "name": "tests keep failing",
+      "scripts": { "scripts/run-tests.py": { "output": "FAIL x", "exitCode": 1 } },
+      "steps": ["settle", { "answer": { "kind": "gate", "approve": true } }, "settle", { "answer": { "kind": "failed", "action": "stop" } }, "settle"]
+    },
+    {
+      "name": "plan rejected",
+      "scripts": {},
+      "steps": ["settle", { "answer": { "kind": "gate", "approve": false } }, "settle"]
+    }
+  ]
+}
