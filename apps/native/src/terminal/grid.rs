@@ -93,8 +93,19 @@ fn same_style(span: &Span, style: &Style) -> bool {
         && span.strikeout == style.strikeout
 }
 
-fn is_blank(span: &Span) -> bool {
-    span.background.is_none() && !span.underline && !span.strikeout && span.text.chars().all(|character| character == ' ')
+fn trim_trailing_blanks(row: &mut Vec<Span>) {
+    while let Some(last) = row.last_mut() {
+        if last.background.is_some() || last.underline || last.strikeout {
+            return;
+        }
+        let kept = last.text.trim_end_matches(' ').len();
+        last.cells -= last.text.len() - kept;
+        last.text.truncate(kept);
+        if !last.text.is_empty() {
+            return;
+        }
+        row.pop();
+    }
 }
 
 fn push_cell(spans: &mut Vec<Span>, column: usize, cells: usize, character: char, style: Style) {
@@ -139,9 +150,7 @@ pub fn snapshot<L: EventListener>(term: &Term<L>, palette: &Palette) -> Snapshot
         push_cell(&mut spans[row], indexed.point.column.0, cells, indexed.cell.c, style);
     }
     for row in &mut spans {
-        while row.last().is_some_and(|span| is_blank(span)) {
-            row.pop();
-        }
+        trim_trailing_blanks(row);
     }
     let cursor_row = content.cursor.point.line.0 + offset;
     let cursor = usize::try_from(cursor_row).ok().filter(|row| *row < rows && content.mode.contains(TermMode::SHOW_CURSOR) && content.cursor.shape != CursorShape::Hidden).map(|row| CursorCell {

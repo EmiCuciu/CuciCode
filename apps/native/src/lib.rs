@@ -14,8 +14,10 @@ pub mod question;
 pub mod queue;
 pub mod rows;
 pub mod tabs;
+pub mod terminal;
 pub mod timeline;
 pub mod transcript;
+pub mod voice;
 
 pub use app::AppView;
 pub use chat::ChatView;
