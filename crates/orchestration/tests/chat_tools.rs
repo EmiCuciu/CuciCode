@@ -193,7 +193,7 @@ async fn offers_no_tools_without_pipelines_or_to_a_lean_chat() {
     let summary = rig.assistant_summary().await;
     assert!(summary["initialize"].get("sdkMcpServers").is_none());
     assert!(!summary["args"].as_array().unwrap().iter().any(|arg| arg == "--mcp-config"));
-    assert_eq!(summary["started"]["error"].is_string(), true);
+    assert!(summary["started"]["error"].is_string());
 
     let params = json!({ "chatId": "c2", "cwd": std::env::temp_dir(), "lean": true, "orchestration": serde_json::to_value(shop_context()).unwrap() });
     rig.engine.request("chat.open", params).await.unwrap();
