@@ -8,6 +8,9 @@ on:
 permissions:
   contents: write
 
+env:
+  CARGO_PACKAGER_VERSION: '0.11.8'
+
 jobs:
   windows:
     runs-on: windows-latest
@@ -20,17 +23,65 @@ jobs:
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: "apps/native -> target"
+      - name: Check that the tag names the crate's version
+        shell: pwsh
+        run: |
+          $tagVersion = "${{ github.ref_name }}".Substring("native-v".Length)
+          $crateVersion = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          if ($tagVersion -ne $crateVersion) { throw "The tag says $tagVersion but apps/native/Cargo.toml says $crateVersion" }
       - run: cargo build --release --locked
-      - name: Package
+      - name: Install cargo-packager
+        run: cargo install cargo-packager --locked --version ${{ env.CARGO_PACKAGER_VERSION }}
+      - name: Build the installer
+        run: cargo packager --release --formats nsis
+      - name: Collect the release files
         shell: pwsh
         run: |
           $version = "${{ github.ref_name }}".Substring("native-v".Length)
-          New-Item -ItemType Directory -Force dist | Out-Null
-          Copy-Item target/release/cucicode-native.exe "dist/CuciCode-Native-$version.exe"
-          Compress-Archive -Path "dist/CuciCode-Native-$version.exe" -DestinationPath "dist/CuciCode-Native-$version-windows-x64.zip"
+          New-Item -ItemType Directory -Force release | Out-Null
+          $setup = Get-ChildItem dist -Filter "*-setup.exe" | Select-Object -First 1
+          if (-not $setup) { throw "cargo-packager produced no installer" }
+          Copy-Item $setup.FullName "release/CuciCode-Native-$version-windows-x64-setup.exe"
+          Copy-Item target/release/cucicode-native.exe "release/CuciCode-Native-$version.exe"
+          Compress-Archive -Path "release/CuciCode-Native-$version.exe" -DestinationPath "release/CuciCode-Native-$version-windows-x64.zip"
+          Remove-Item "release/CuciCode-Native-$version.exe"
+      - name: Sign the installer with the Tauri updater key
+        shell: pwsh
+        env:
+          CARGO_PACKAGER_SIGN_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          $version = "${{ github.ref_name }}".Substring("native-v".Length)
+          cargo packager signer sign "release/CuciCode-Native-$version-windows-x64-setup.exe"
+          if (-not (Test-Path "release/CuciCode-Native-$version-windows-x64-setup.exe.sig")) { throw "The installer was not signed" }
+      - name: Check the signature against the key the app trusts
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}".Substring("native-v".Length)
+          $env:NATIVE_UPDATE_ARTIFACT = (Resolve-Path "release/CuciCode-Native-$version-windows-x64-setup.exe").Path
+          cargo test --locked --test update_release_artifact -- --ignored
+      - name: Write the updater manifest
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}".Substring("native-v".Length)
+          $name = "CuciCode-Native-$version-windows-x64-setup.exe"
+          $signature = (Get-Content "release/$name.sig" -Raw).Trim()
+          $manifest = [ordered]@{
+            version = $version
+            notes = "CuciCode Native $version"
+            pub_date = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+            platforms = [ordered]@{
+              "windows-x86_64" = [ordered]@{
+                signature = $signature
+                url = "https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/$name"
+                format = "nsis"
+              }
+            }
+          }
+          $manifest | ConvertTo-Json -Depth 5 | Set-Content -Path release/latest-native.json -Encoding utf8
       - name: Publish as a pre-release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: pwsh
         run: |
-          gh release create "${{ github.ref_name }}" (Get-ChildItem dist/*).FullName --title "CuciCode Native ${{ github.ref_name }}" --prerelease --notes "Experimental native client (GPUI, Rust engine, no Node or webview). Needs the claude CLI on the PATH. Installs beside the Tauri app; the Tauri app's updater ignores pre-releases."
+          gh release create "${{ github.ref_name }}" (Get-ChildItem release/*).FullName --title "CuciCode Native ${{ github.ref_name }}" --prerelease --latest=false --notes "Experimental native client (GPUI, Rust engine, no Node or webview). Needs the claude CLI on the PATH. Run the setup file to install it beside the Tauri app; it updates itself from the newest native-v release. The portable zip needs no install. This is a pre-release, so the Tauri app's updater, which follows the latest release, never picks it up."

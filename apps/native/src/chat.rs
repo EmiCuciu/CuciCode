@@ -355,6 +355,11 @@ impl ChatView {
         self.expanded.contains(&index)
     }
 
+    /// Puts the cursor in the message box.
+    pub fn focus_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.input.update(cx, |input, cx| input.focus(window, cx));
+    }
+
     /// The chat id the engine knows this chat by.
     pub fn chat_id(&self) -> &str {
         &self.chat_id

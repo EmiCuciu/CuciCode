@@ -24,6 +24,7 @@ use crate::chat::{ChatRequest, ChatView};
 use crate::inbox::{self, WaitingChat};
 use crate::info::parse_sessions;
 use crate::nav::Screen;
+use crate::notify;
 use crate::pipelines::bar::PluginBar;
 use crate::pipelines::dock::RunDock;
 use crate::pipelines::drawer::drawer;
@@ -34,11 +35,13 @@ use crate::preferences::{AppPreferences, ChatDefaults};
 use crate::session_list::{delete_params, rename_params, SESSION_REFRESH_INTERVAL};
 use crate::session_panel::{confirm_delete, SessionPanel};
 use crate::settings_screen::{apply_theme, gear_icon, SettingsEvent, SettingsView};
+use crate::shortcuts;
 use crate::stories_screen::StoriesView;
 use crate::tabs::{Tab, Tabs};
 use crate::tasks::TasksPanel;
 use crate::terminal::{TerminalPanel, ToggleTerminal};
 use crate::timeline::{ends_turn, RunState};
+use crate::updater::Updater;
 use crate::usage_screen::UsageView;
 
 const SIDEBAR_WIDTH: f32 = 260.0;
@@ -74,6 +77,8 @@ pub struct AppView {
     hub: Entity<Hub>,
     plugin_bar: Entity<PluginBar>,
     tasks: Entity<TasksPanel>,
+    updater: Entity<Updater>,
+    terminal_was_visible: bool,
     focus: FocusHandle,
 }
 
@@ -114,6 +119,15 @@ impl AppView {
         cx.observe(&hub, |_, _, cx| cx.notify()).detach();
         let plugin_bar = cx.new(|cx| PluginBar::new(hub.clone(), cx));
         let tasks = cx.new(|cx| TasksPanel::new(hub.clone(), window, cx));
+        cx.observe_in(&terminal, window, |app, terminal, window, cx| {
+            let visible = terminal.read(cx).is_visible();
+            if shortcuts::terminal_closed(app.terminal_was_visible, visible) {
+                app.focus_composer(window, cx);
+            }
+            app.terminal_was_visible = visible;
+        })
+        .detach();
+        let updater = cx.new(|_| Updater::new());
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         Self {
@@ -137,7 +151,14 @@ impl AppView {
             usage: None,
             stories: None,
             addons: None,
+            updater,
+            terminal_was_visible: false,
         }
+    }
+
+    /// The update control.
+    pub fn updater(&self) -> &Entity<Updater> {
+        &self.updater
     }
 
     /// Where the user settings file lives, for the settings the Tauri app shares; `None` keeps settings in memory only.
@@ -437,6 +458,12 @@ impl AppView {
     /// The text in the session search box.
     pub fn session_search(&self, cx: &gpui_kit::App) -> String {
         self.panel.search_text(cx)
+    }
+
+    /// Puts the cursor in the session search box.
+    pub fn focus_session_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.panel.focus_search(window, cx);
+        cx.notify();
     }
 
     /// Fills the session search box.
@@ -800,7 +827,7 @@ impl AppView {
             };
             turn_ended |= ended && self.selected.as_deref() == Some(tab.project_id.as_str());
             let chat = tab.payload.clone();
-            chat.update(cx, |chat, cx| chat.apply_event(event, window, cx));
+            notify::apply_with_notice(&chat, event, window, cx);
         }
         if turn_ended {
             self.refresh_sessions(window, cx);
@@ -919,6 +946,7 @@ impl AppView {
                     )
                     .child(self.session_list(cx))
             })
+            .child(self.updater.clone())
             .child(self.nav_entries(cx))
             .child(self.settings_entry(cx))
     }
@@ -1009,16 +1037,7 @@ impl Render for AppView {
         let (background, foreground) = (theme.background, theme.foreground);
         let panel = self.main_panel(cx);
         let overlay = self.overlay(cx);
-        h_flex()
-            .id("app")
-            .relative()
-            .track_focus(&self.focus)
-            .on_action(cx.listener(|app, _: &ToggleTerminal, window, cx| app.toggle_terminal(window, cx)))
-            .size_full()
-            .bg(background)
-            .text_color(foreground)
-            .child(self.sidebar(cx))
-            .child(div().flex_1().min_w_0().h_full().child(panel))
-            .children(overlay)
+        let root = h_flex().id("app").relative().track_focus(&self.focus).on_action(cx.listener(|app, _: &ToggleTerminal, window, cx| app.toggle_terminal(window, cx)));
+        shortcuts::handle(root, cx).size_full().bg(background).text_color(foreground).child(self.sidebar(cx)).child(div().flex_1().min_w_0().h_full().child(panel)).children(overlay)
     }
 }

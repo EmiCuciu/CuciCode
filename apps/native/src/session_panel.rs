@@ -45,6 +45,11 @@ impl SessionPanel {
         Self { query, rename, renaming: None }
     }
 
+    /// Puts the cursor in the search box.
+    pub fn focus_search(&self, window: &mut Window, cx: &mut gpui_kit::App) {
+        self.query.update(cx, |query, cx| query.focus(window, cx));
+    }
+
     /// The search text.
     pub fn search_text(&self, cx: &gpui_kit::App) -> String {
         self.query.read(cx).value().to_string()

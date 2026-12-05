@@ -37,7 +37,7 @@ Both are installed from Settings → Workflow (CuciCode). See [ADR 44](docs/DECI
 
 ## CuciCode Native (experimental)
 
-A second, smaller app drawn with GPUI: projects, sessions, the chat with tool rows, permission and question cards, model and permission mode, context and cost. It runs Claude Code through the Rust engine in the same process, with no Node and no webview, and installs beside the main app. Download it from the `native-v*` pre-releases; it needs the `claude` CLI on the PATH. See [apps/native/README.md](apps/native/README.md).
+A second, smaller app drawn with GPUI: projects, sessions, the chat with tool rows, permission and question cards, model and permission mode, context and cost. It runs Claude Code through the Rust engine in the same process, with no Node and no webview, and installs beside the main app. Install it with the setup file from the newest `native-v*` pre-release; it updates itself from later native releases and needs the `claude` CLI on the PATH. See [apps/native/README.md](apps/native/README.md).
 
 ## Install
 

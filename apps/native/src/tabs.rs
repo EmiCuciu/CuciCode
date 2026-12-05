@@ -80,6 +80,17 @@ impl<T> Tabs<T> {
         self.active.as_deref().and_then(|chat_id| self.route(chat_id))
     }
 
+    /// The tab `delta` places from the one in front, wrapping around the ends; the first tab when none is in front.
+    pub fn step(&self, delta: isize) -> Option<&Tab<T>> {
+        let count = isize::try_from(self.tabs.len()).ok().filter(|count| *count > 0)?;
+        let current = self.active.as_deref().and_then(|chat_id| self.tabs.iter().position(|tab| tab.chat_id == chat_id));
+        let target = match current.and_then(|index| isize::try_from(index).ok()) {
+            Some(index) => (index + delta).rem_euclid(count),
+            None => 0,
+        };
+        self.tabs.get(usize::try_from(target).ok()?)
+    }
+
     /// The tab of a project that was in front most recently: the front tab when it belongs to the project, else its last tab.
     pub fn latest_of(&self, project_id: &str) -> Option<&Tab<T>> {
         self.active().filter(|tab| tab.project_id == project_id).or_else(|| self.tabs.iter().rev().find(|tab| tab.project_id == project_id))

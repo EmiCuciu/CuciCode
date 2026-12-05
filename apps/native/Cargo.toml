@@ -1,6 +1,6 @@
 [package]
 name = "cucicode-native"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 publish = false
 description = "CuciCode Native: a GPU-drawn desktop client for Claude Code on the Rust engine, without Node or a webview"
@@ -21,8 +21,30 @@ serde_json = { version = "=1.0.154", features = ["preserve_order"] }
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "sync", "time", "macros"] }
 log = "=0.4.35"
 uuid = { version = "=1.29.2", features = ["v4"] }
+semver = "=1.0.28"
+ureq = "=3.5.2"
+minisign-verify = "=0.3.0"
+
+[target.'cfg(windows)'.dependencies]
+notify-rust = { version = "=4.19.0", default-features = false }
+
+[build-dependencies]
+embed-resource = "=3.0.12"
+
+[package.metadata.packager]
+product-name = "CuciCode Native"
+identifier = "ro.cucicode.native"
+description = "A GPU-drawn desktop client for Claude Code on the Rust engine, without Node or a webview"
+formats = ["nsis"]
+out-dir = "dist"
+icons = ["../desktop/src-tauri/icons/icon.ico"]
+
+[package.metadata.packager.nsis]
+installer-mode = "currentUser"
+languages = ["English"]
 
 [dev-dependencies]
+minisign = "=0.10.0"
 async-trait = "=0.1.92"
 gpui-kit = { version = "=0.12.0", features = ["test-support"] }
 

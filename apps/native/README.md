@@ -2,7 +2,29 @@
 
 A GPU-drawn desktop client for Claude Code: GPUI (through gpui-kit) draws the screens and the Rust engine in `crates/agent` runs the chats in the same process. No Node, no webview. It is an experiment about how smooth a native client feels, and it is not a copy of the Tauri app.
 
-## Run
+## Install and update
+
+Download `CuciCode-Native-<version>-windows-x64-setup.exe` from the newest `native-v*` pre-release and run it: it installs for the current user, with a Start menu entry and an uninstaller, beside the Tauri app. A portable zip is attached as well.
+
+The app checks the newest `native-v*` release at startup (set `CUCICODE_NATIVE_NO_UPDATE_CHECK` to skip it) and from the update control in the sidebar. An update is downloaded, its signature is checked against the same key the Tauri app trusts, and only then the installer runs and the app restarts. The Tauri app's updater follows the latest release, so it never picks up a native one.
+
+## Shortcuts
+
+| Keys | Action |
+|---|---|
+| Ctrl+N | New chat |
+| Ctrl+W | Close the tab |
+| Ctrl+Tab, Ctrl+PageDown | Next tab |
+| Ctrl+Shift+Tab, Ctrl+PageUp | Previous tab |
+| Ctrl+L | Focus the composer |
+| Ctrl+` | Toggle the terminal |
+| Ctrl+, | Open settings |
+| Ctrl+K | Search sessions |
+| Ctrl+Space | Hold to talk |
+
+A notification appears when a turn ends or Claude waits for you while the window is in the background.
+
+## Run from source
 
 From this folder: `cargo run --release`. It needs the `claude` CLI on the PATH (or `CUCICODE_CLAUDE` pointing at it) and uses the same project list as the Tauri app.
 
