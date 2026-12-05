@@ -10,6 +10,7 @@ permissions:
 
 env:
   CARGO_PACKAGER_VERSION: '0.11.8'
+  TAURI_CLI_VERSION: '2.12.4'
 
 jobs:
   windows:
@@ -45,14 +46,17 @@ jobs:
           Copy-Item target/release/cucicode-native.exe "release/CuciCode-Native-$version.exe"
           Compress-Archive -Path "release/CuciCode-Native-$version.exe" -DestinationPath "release/CuciCode-Native-$version-windows-x64.zip"
           Remove-Item "release/CuciCode-Native-$version.exe"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - name: Sign the installer with the Tauri updater key
         shell: pwsh
         env:
-          CARGO_PACKAGER_SIGN_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           $version = "${{ github.ref_name }}".Substring("native-v".Length)
-          cargo packager signer sign "release/CuciCode-Native-$version-windows-x64-setup.exe"
+          npx --yes "@tauri-apps/cli@${{ env.TAURI_CLI_VERSION }}" signer sign "release/CuciCode-Native-$version-windows-x64-setup.exe"
           if (-not (Test-Path "release/CuciCode-Native-$version-windows-x64-setup.exe.sig")) { throw "The installer was not signed" }
       - name: Check the signature against the key the app trusts
         shell: pwsh
