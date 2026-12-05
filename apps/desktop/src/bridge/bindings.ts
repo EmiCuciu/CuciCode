@@ -567,6 +567,7 @@ export type UsageRow = {
 
 export type Value = null | boolean | number | string | Value[] | { [key in string]: Value };
 
+/**  Whether the speech model is on disk, whether the microphone is recording, and where the model lives. */
 export type VoiceStatus = {
 	modelReady: boolean,
 	recording: boolean,

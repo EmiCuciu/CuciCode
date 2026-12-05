@@ -11,6 +11,15 @@ serde.workspace = true
 serde_json.workspace = true
 yaml-rust2.workspace = true
 specta.workspace = true
+cucicode-agent.workspace = true
+tokio.workspace = true
+uuid.workspace = true
+log.workspace = true
+async-trait.workspace = true
+futures-util.workspace = true
+regex.workspace = true
+sha2.workspace = true
+dirs.workspace = true
 
 [lints]
 workspace = true
