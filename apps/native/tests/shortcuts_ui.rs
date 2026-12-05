@@ -2,7 +2,7 @@ mod common;
 
 use common::{close, draw, fake_cli, press, start_app};
 use cucicode_native::shortcuts;
-use gpui_kit::{Entity, TestAppContext};
+use gpui_kit::{AppContext, Entity, Focusable, TestAppContext};
 
 fn active_chat_id(cx: &mut TestAppContext, app: &Entity<cucicode_native::AppView>) -> Option<String> {
     cx.read(|cx| app.read(cx).tabs().active().map(|tab| tab.chat_id.clone()))

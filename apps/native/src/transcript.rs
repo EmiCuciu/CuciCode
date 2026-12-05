@@ -60,7 +60,7 @@ pub fn sample_rows(count: usize) -> Vec<Row> {
         .into_iter()
         .enumerate()
         .map(|(index, message)| match message.author {
-            Author::User => Row::User { text: message.text, attachments: 0 },
+            Author::User => Row::User { message_id: format!("sample-{index}"), text: message.text, attachments: 0 },
             Author::Claude if index % 8 == 3 => Row::Tool {
                 tool_use_id: format!("tool-{index}"),
                 name: "Bash".into(),

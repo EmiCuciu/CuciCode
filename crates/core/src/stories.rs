@@ -119,6 +119,65 @@ pub fn update_frontmatter(content: &str, key: &str, value: Option<&str>) -> Stri
     result
 }
 
+/// The parts of a story a person writes; the rest of its frontmatter is set by the pipeline.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct NewStory {
+    pub title: String,
+    pub feature: String,
+    pub acceptance_criteria: Vec<String>,
+    pub owned_files: Vec<String>,
+    pub body: String,
+}
+
+const DEFAULT_ID_PREFIX: &str = "S";
+const ID_DIGITS: usize = 3;
+const SLUG_MAX_CHARS: usize = 40;
+
+fn slug(title: &str) -> String {
+    let mut slug = String::new();
+    for character in title.chars() {
+        if character.is_ascii_alphanumeric() {
+            slug.push(character.to_ascii_lowercase());
+        } else if !slug.ends_with('-') && !slug.is_empty() {
+            slug.push('-');
+        }
+    }
+    slug.truncate(SLUG_MAX_CHARS);
+    slug.trim_end_matches('-').to_owned()
+}
+
+fn next_id(stories: &[Story]) -> String {
+    let split = |id: &str| id.rsplit_once('-').and_then(|(prefix, number)| number.parse::<u64>().ok().map(|number| (prefix.to_owned(), number)));
+    let prefix = stories.iter().find_map(|story| split(&story.id).map(|(prefix, _)| prefix)).unwrap_or_else(|| DEFAULT_ID_PREFIX.to_owned());
+    let highest = stories.iter().filter_map(|story| split(&story.id)).filter(|(existing, _)| *existing == prefix).map(|(_, number)| number).max().unwrap_or(0);
+    format!("{prefix}-{:0width$}", highest + 1, width = ID_DIGITS)
+}
+
+fn render_story(fields: &Map<String, Value>, body: &str) -> String {
+    let mut text = String::from("---\n");
+    for (key, value) in fields {
+        text.push_str(&format!("{key}: {value}\n"));
+    }
+    text.push_str("---\n\n");
+    text.push_str(body.trim());
+    text.push('\n');
+    text
+}
+
+fn apply_draft(fields: &mut Map<String, Value>, draft: &NewStory) {
+    fields.insert("title".into(), Value::String(draft.title.trim().to_owned()));
+    fields.insert("feature".into(), Value::String(draft.feature.trim().to_owned()));
+    fields.insert("acceptance_criteria".into(), Value::Array(draft.acceptance_criteria.iter().map(|item| Value::String(item.trim().to_owned())).collect()));
+    fields.insert("owned_files".into(), Value::Array(draft.owned_files.iter().map(|item| Value::String(item.trim().to_owned())).collect()));
+}
+
+fn check_draft(draft: &NewStory) -> AppResult<()> {
+    if draft.title.trim().is_empty() {
+        return Err(AppError::Invalid("a story needs a title".into()));
+    }
+    Ok(())
+}
+
 pub struct FolderTarget {
     project: PathBuf,
     folder: PathBuf,
@@ -151,6 +210,40 @@ impl FolderTarget {
 
     pub fn find(&self, id: &str) -> AppResult<Story> {
         self.read_dir(&self.folder, false).into_iter().find(|story| story.id == id).ok_or_else(|| AppError::Invalid(format!("story {id} was not found in {}", self.folder.display())))
+    }
+
+    /// Writes a new story as `todo` into the stories folder, numbered after the stories already there.
+    pub fn create(&self, draft: &NewStory) -> AppResult<Story> {
+        check_draft(draft)?;
+        let existing = self.list()?;
+        let id = next_id(&existing);
+        let mut fields = Map::new();
+        fields.insert("id".into(), Value::String(id.clone()));
+        fields.insert("status".into(), Value::String("todo".into()));
+        apply_draft(&mut fields, draft);
+        fields.insert("depends_on".into(), Value::Array(Vec::new()));
+        for key in ["worker", "branch", "review"] {
+            fields.insert(key.into(), Value::Null);
+        }
+        fs::create_dir_all(&self.folder)?;
+        let name = match slug(&draft.title) {
+            title if title.is_empty() => format!("{id}.md"),
+            title => format!("{id}-{title}.md"),
+        };
+        let path = self.folder.join(name);
+        fs::write(&path, render_story(&fields, &draft.body))?;
+        self.find(&id)
+    }
+
+    /// Replaces a story's title, feature, criteria, owned files and body; every other frontmatter key stays as it was.
+    pub fn update(&self, id: &str, draft: &NewStory) -> AppResult<Story> {
+        check_draft(draft)?;
+        let story = self.find(id)?;
+        let content = fs::read_to_string(&story.path)?;
+        let mut fields = frontmatter::parse(&content).frontmatter;
+        apply_draft(&mut fields, draft);
+        fs::write(&story.path, render_story(&fields, &draft.body))?;
+        self.find(id)
     }
 
     fn worktree_status(&self, story: &Story) -> Option<String> {

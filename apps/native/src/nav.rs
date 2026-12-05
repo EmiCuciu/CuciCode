@@ -1,0 +1,39 @@
+//! The screens the sidebar switches between.
+
+/// What the main panel shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Screen {
+    #[default]
+    Chat,
+    Usage,
+    Stories,
+    Addons,
+    Settings,
+}
+
+impl Screen {
+    /// The screens that have their own sidebar entry besides the chat, in the order they are listed.
+    pub const ENTRIES: [Screen; 3] = [Screen::Usage, Screen::Stories, Screen::Addons];
+
+    /// The name on the sidebar entry.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Chat => "Chat",
+            Self::Usage => "Usage",
+            Self::Stories => "Stories",
+            Self::Addons => "Add-ons",
+            Self::Settings => "Settings",
+        }
+    }
+
+    /// The element id of the sidebar entry, for tests.
+    pub fn entry_id(self) -> &'static str {
+        match self {
+            Self::Chat => "nav-chat",
+            Self::Usage => "nav-usage",
+            Self::Stories => "nav-stories",
+            Self::Addons => "nav-addons",
+            Self::Settings => "nav-settings",
+        }
+    }
+}

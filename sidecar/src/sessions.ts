@@ -39,6 +39,6 @@ export async function deleteProjectSession(params: MethodParams<'sessions.delete
 }
 
 export async function forkProjectSession(params: MethodParams<'sessions.fork'>): Promise<{ sessionId: string }> {
-  const result = await forkSession(params.sessionId, { dir: params.cwd });
+  const result = await forkSession(params.sessionId, { dir: params.cwd, upToMessageId: params.upToMessageId });
   return { sessionId: result.sessionId };
 }

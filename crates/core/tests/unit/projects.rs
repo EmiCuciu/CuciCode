@@ -21,3 +21,17 @@ fn extracts_the_host_from_common_remote_url_forms() {
     assert_eq!(remote_host("../local/repo"), None);
     assert_eq!(remote_host(r"C:\repos\origin.git"), None);
 }
+
+#[test]
+fn reordering_follows_the_ids_and_keeps_unlisted_projects_last() {
+    let paths = vec![PathBuf::from("/work/a"), PathBuf::from("/work/b"), PathBuf::from("/work/c")];
+    let ids = vec![encode_project_path(Path::new("/work/c")), encode_project_path(Path::new("/work/a"))];
+    let ordered = reordered(paths, &ids);
+    assert_eq!(ordered, vec![PathBuf::from("/work/c"), PathBuf::from("/work/a"), PathBuf::from("/work/b")]);
+}
+
+#[test]
+fn reordering_ignores_unknown_ids() {
+    let ordered = reordered(vec![PathBuf::from("/work/a")], &["nope".to_owned()]);
+    assert_eq!(ordered, vec![PathBuf::from("/work/a")]);
+}

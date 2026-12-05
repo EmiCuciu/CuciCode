@@ -1,6 +1,6 @@
 [package]
 name = "cucicode-native"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 publish = false
 description = "CuciCode Native: a GPU-drawn desktop client for Claude Code on the Rust engine, without Node or a webview"

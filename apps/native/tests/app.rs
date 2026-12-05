@@ -85,6 +85,21 @@ fn denying_ends_the_turn_with_the_denial(cx: &mut TestAppContext) {
     close(cx, window);
 }
 
+const CHECK_ATTEMPTS: usize = 5;
+
+fn check(cx: &mut TestAppContext, window: WindowHandle<Root>, id: ElementId) {
+    for _ in 0..CHECK_ATTEMPTS {
+        click(cx, window, id.clone());
+        draw(cx, window);
+        let mut checked = false;
+        cx.update_window(window.into(), |_, window, _| checked = window.try_find(id.clone()).and_then(|target| target.checked()) == Some(true)).unwrap();
+        if checked {
+            return;
+        }
+    }
+    panic!("the checkbox never became checked");
+}
+
 #[gpui_kit::test]
 fn ask_user_question_options_become_answers(cx: &mut TestAppContext) {
     let (window, _app, chat) = start(cx, &ask_cli());
@@ -94,8 +109,8 @@ fn ask_user_question_options_become_answers(cx: &mut TestAppContext) {
     click(cx, window, ("submit-answers", card));
     cx.read(|cx| assert!(chat.read(cx).transcript().open_prompt().is_some(), "an unanswered question must not submit"));
     click(cx, window, option(0, 1));
-    click(cx, window, option(1, 1));
-    click(cx, window, option(1, 0));
+    check(cx, window, option(1, 1));
+    check(cx, window, option(1, 0));
     click(cx, window, ("submit-answers", card));
     wait_until(cx, "the answers", |cx| chat.read(cx).transcript().rows.iter().any(|row| matches!(row, Row::Assistant { text } if text.starts_with("answers: "))));
     let reply = cx.read(|cx| {

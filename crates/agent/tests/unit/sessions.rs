@@ -220,7 +220,7 @@ fn fork_copies_the_conversation_under_new_ids_and_a_fork_title() {
     let fixture = Fixture::new();
     let progress = json!({ "type": "progress", "uuid": "p1", "parentUuid": "a1", "sessionId": SESSION_A });
     fixture.write(SESSION_A, &[user("u1", None, "hello there"), assistant("a1", Some("u1"), "hi"), progress, user("u2", Some("p1"), "again")]);
-    let forked = fork_session(&fixture.root, &fixture.cwd, SESSION_A).expect("fork");
+    let forked = fork_session(&fixture.root, &fixture.cwd, SESSION_A, None).expect("fork");
     assert!(is_session_id(&forked));
     assert_ne!(forked, SESSION_A);
     let original = session_messages(&fixture.root, &fixture.cwd, SESSION_A).expect("original");
@@ -237,6 +237,16 @@ fn fork_copies_the_conversation_under_new_ids_and_a_fork_title() {
     assert_eq!(lines[3]["customTitle"], "hello there (fork)");
     let titles: Vec<String> = fixture.list().into_iter().map(|session| session.title).collect();
     assert!(titles.contains(&"hello there (fork)".to_string()), "{titles:?}");
+}
+
+#[test]
+fn fork_up_to_a_message_keeps_the_conversation_through_it() {
+    let fixture = Fixture::new();
+    fixture.write(SESSION_A, &[user("u1", None, "first"), assistant("a1", Some("u1"), "one"), user("u2", Some("a1"), "second"), assistant("a2", Some("u2"), "two")]);
+    let forked = fork_session(&fixture.root, &fixture.cwd, SESSION_A, Some("u2")).expect("fork");
+    let copy = session_messages(&fixture.root, &fixture.cwd, &forked).expect("copy");
+    assert_eq!(copy.len(), 3);
+    assert_eq!(fork_session(&fixture.root, &fixture.cwd, SESSION_A, Some("missing")).expect_err("unknown message").kind(), io::ErrorKind::NotFound);
 }
 
 #[test]

@@ -97,11 +97,19 @@ pub fn delete_session(root: &Path, cwd: &Path, session_id: &str) -> io::Result<(
 }
 
 /// Copies a session into a new one with fresh message ids and a `(fork)` title; returns the new session id.
-pub fn fork_session(root: &Path, cwd: &Path, session_id: &str) -> io::Result<String> {
+/// With `up_to_message_id` the copy ends with that message (the SDK's `forkSession` option `upToMessageId`).
+pub fn fork_session(root: &Path, cwd: &Path, session_id: &str, up_to_message_id: Option<&str>) -> io::Result<String> {
     ensure_session_id(session_id)?;
     let path = existing_transcript(root, cwd, session_id)?;
     let bytes = fs::read(&path)?;
-    let transcript: Vec<Value> = parse_entries(&bytes).into_iter().filter(|entry| !truthy(entry, "isSidechain")).collect();
+    let mut transcript: Vec<Value> = parse_entries(&bytes).into_iter().filter(|entry| !truthy(entry, "isSidechain")).collect();
+    if let Some(message_id) = up_to_message_id {
+        let position = transcript
+            .iter()
+            .position(|entry| text_field(entry, "uuid") == Some(message_id))
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("Message {message_id} not found in session {session_id}")))?;
+        transcript.truncate(position + 1);
+    }
     let forked_id = uuid::Uuid::new_v4().to_string();
     let now = now_iso();
     let mut lines = fork_entries(&transcript, session_id, &forked_id, &now)?;
@@ -180,6 +188,11 @@ fn resolved_path(cwd: &Path) -> String {
     } else {
         resolved.strip_prefix(VERBATIM_PREFIX).map(str::to_string).unwrap_or(resolved)
     }
+}
+
+/// The folder under `root` where Claude Code keeps the transcripts of the project at `cwd`.
+pub fn session_folder(root: &Path, cwd: &Path) -> PathBuf {
+    root.join(project_folder_name(&resolved_path(cwd)))
 }
 
 fn project_dirs(root: &Path, cwd: &Path) -> Vec<PathBuf> {

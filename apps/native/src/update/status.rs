@@ -13,7 +13,11 @@ pub enum UpdateStatus {
     Checking,
     UpToDate,
     Available(AvailableUpdate),
-    Downloading { update: AvailableUpdate, received: u64, total: Option<u64> },
+    Downloading {
+        update: AvailableUpdate,
+        received: u64,
+        total: Option<u64>,
+    },
     Verifying(AvailableUpdate),
     Failed(String),
 }

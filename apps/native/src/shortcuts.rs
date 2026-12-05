@@ -2,8 +2,6 @@
 //! the root view. The terminal handles its own keys, so every shortcut except the terminal toggle and the tab switches
 //! stands aside while a terminal has the focus.
 
-use gpui_kit::component::notification::Notification;
-use gpui_kit::component::WindowExt;
 use gpui_kit::prelude::*;
 use gpui_kit::{actions, App, Context, Div, KeyBinding, Stateful, Window};
 
@@ -47,9 +45,6 @@ pub const NEXT_TAB_PAGE_KEY: &str = "ctrl-pagedown";
 
 /// The keystroke of the extra shortcut for the previous tab.
 pub const PREVIOUS_TAB_PAGE_KEY: &str = "ctrl-pageup";
-
-/// The message shown while the screen a shortcut opens is not part of this build.
-pub const MISSING_SCREEN_MESSAGE: &str = "This screen is not available in this build yet";
 
 /// Whether the terminal panel was closed between two looks at it, which hands the focus back to the composer.
 pub fn terminal_closed(was_visible: bool, is_visible: bool) -> bool {
@@ -106,11 +101,12 @@ impl AppView {
 
     /// Opens the settings screen.
     pub fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        window.push_notification(Notification::info(MISSING_SCREEN_MESSAGE), cx);
+        self.show_screen(crate::nav::Screen::Settings, window, cx);
     }
 
     /// Puts the cursor in the sessions search box.
     pub fn search_sessions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        window.push_notification(Notification::info(MISSING_SCREEN_MESSAGE), cx);
+        self.show_screen(crate::nav::Screen::Chat, window, cx);
+        self.focus_session_search(window, cx);
     }
 }

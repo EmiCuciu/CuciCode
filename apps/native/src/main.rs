@@ -55,13 +55,8 @@ fn main() {
         });
         match opened {
             Ok((window, view)) => {
-                window.update(cx, |_, window, cx| view.update(cx, |app, cx| app.load_projects(window, cx))).ok();
-                window
-                    .update(cx, |_, window, cx| {
-                        appearance::follow_system(window);
-                        view.update(cx, |app, cx| app.updater().update(cx, |updater, cx| updater.check_at_startup(cx)))
-                    })
-                    .ok();
+                window.update(cx, |_, window, cx| view.update(cx, |app, cx| app.start(window, cx))).ok();
+                window.update(cx, |_, _, cx| view.update(cx, |app, cx| app.updater().update(cx, |updater, cx| updater.check_at_startup(cx)))).ok();
                 cx.activate(true);
             }
             Err(error) => {

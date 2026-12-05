@@ -11,7 +11,7 @@ use semver::Version;
 use tokio::sync::mpsc::unbounded_channel;
 
 use crate::update::config::{public_key, SKIP_STARTUP_CHECK_VARIABLE};
-use crate::update::install::{run_installer, staging_folder, stage_verified};
+use crate::update::install::{run_installer, stage_verified, staging_folder};
 use crate::update::manifest::parse_version;
 use crate::update::status::{percent, UpdateStatus, FULL_PERCENT};
 use crate::update::{client, AvailableUpdate};
@@ -30,6 +30,12 @@ enum InstallMessage {
 pub struct Updater {
     current: Version,
     status: UpdateStatus,
+}
+
+impl Default for Updater {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl Updater {

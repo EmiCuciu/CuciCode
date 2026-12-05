@@ -2,7 +2,29 @@
 
 A GPU-drawn desktop client for Claude Code: GPUI (through gpui-kit) draws the screens and the Rust engine in `crates/agent` runs the chats in the same process. No Node, no webview. It is an experiment about how smooth a native client feels, and it is not a copy of the Tauri app.
 
-## Run
+## Install and update
+
+Download `CuciCode-Native-<version>-windows-x64-setup.exe` from the newest `native-v*` pre-release and run it: it installs for the current user, with a Start menu entry and an uninstaller, beside the Tauri app. A portable zip is attached as well.
+
+The app checks the newest `native-v*` release at startup (set `CUCICODE_NATIVE_NO_UPDATE_CHECK` to skip it) and from the update control in the sidebar. An update is downloaded, its signature is checked against the same key the Tauri app trusts, and only then the installer runs and the app restarts. The Tauri app's updater follows the latest release, so it never picks up a native one.
+
+## Shortcuts
+
+| Keys | Action |
+|---|---|
+| Ctrl+N | New chat |
+| Ctrl+W | Close the tab |
+| Ctrl+Tab, Ctrl+PageDown | Next tab |
+| Ctrl+Shift+Tab, Ctrl+PageUp | Previous tab |
+| Ctrl+L | Focus the composer |
+| Ctrl+` | Toggle the terminal |
+| Ctrl+, | Open settings |
+| Ctrl+K | Search sessions |
+| Ctrl+Space | Hold to talk |
+
+A notification appears when a turn ends or Claude waits for you while the window is in the background.
+
+## Run from source
 
 From this folder: `cargo run --release`. It needs the `claude` CLI on the PATH (or `CUCICODE_CLAUDE` pointing at it) and uses the same project list as the Tauri app.
 
@@ -23,6 +45,11 @@ Set `CUCICODE_NATIVE_LOG=<file>` to write the engine's and the screens' diagnost
   - Attachments: paste a picture from the clipboard (or copied files), drop files on the chat, or pick them with the paperclip. Pictures (PNG, JPEG, GIF, WebP) and PDFs go as they are, other files when they are text; each must be under 10 MB and a message takes up to 10. They show as chips before sending (with a remove button), reach `chat.send` as `{ name, mediaType, dataBase64 }`, and the user row shows how many were attached.
   - `/` opens a filterable menu when the message is just a command word: the commands of `chat.info` and the slash commands, skills and agents of the session's `system_init`. Up and Down move, Enter or Tab complete, Escape closes. Commands and skills insert `/name `, agents insert `@agent-name `.
   - `@` after a space completes project file paths, best match first (file name prefix, then name, then path, then letters in order). The file list is the one the Tauri app uses (`cucicode_core::project_files`: what git tracks or would track, or a plain walk that skips build folders) and is read once per chat when `@` is first typed.
+
+- Header controls: model, effort (a change reopens the session with the new effort and resumes it), permission mode, output style (sent to the session as a setting), an MCP servers popover (status of each server, a switch to turn one on or off for this chat), and the git branch with the number of uncommitted changes (refreshed when a turn ends and every 20 seconds).
+- User rows: Rewind files to here (previews what would change, asks, then restores the files Claude edited after that message) and Fork from here (copies the conversation up to that message into a new session and opens it in a new tab).
+- Sessions in the sidebar: search, rename, delete with a confirmation. The list refreshes every 30 seconds and when a turn ends.
+- Screens, reached from the sidebar: Usage (limits, burn rate and totals by model, project and agent), Stories (list, details, create, edit, status, archive; Run is disabled until CuciCode's own story pipeline has a definition for the Rust pipeline engine), Add-ons (install and remove plugins and marketplaces through the `claude plugin` CLI; installing third-party code asks first) and Settings (projects: add, remove, reorder; prewarm; default model, effort and permission mode; theme light, dark or system). Settings are the shared core settings store, so the Tauri app sees them too.
 
 ## Terminal
 
@@ -58,6 +85,8 @@ The team plugin's pipelines run on the Rust engine of `crates/orchestration`, wi
 `pipelines/` holds the pipeline screens: `logic` and `model` have no GPUI (ports of the Tauri app's `orchestrationLogic.ts`, the run state and the event parsing), `host` is the orchestrator with its permission and question callbacks, `hub` is the screens' shared state and actions, and `bar`, `form`, `dock` (the run card and the proposal and permission cards of one chat), `panel`, `drawer` and `report` draw them; `tasks` and `inbox` are the Tasks and Inbox panels.
 
 `terminal/` holds the terminal: `keys`, `metrics`, `palette`, `grid` and `emulator` have no GPUI and are tested headless; `view` draws one tab and `panel` holds the tabs. `voice` has the shared recorder (`VoiceModel`) and the composer's control (`VoiceControl`).
+
+Per-screen modules: `usage_screen` and `usage_report`, `stories_screen` and `stories_view`, `addons_screen` and `addons`, `settings_screen` and `preferences`, `session_panel` and `session_list`, `nav` (which screen is shown), `pickers` (effort and style), `mcp`, `git_badge`, `rewind`.
 
 Pure logic lives in plain modules with tests beside the screens: `attachments` (reading files, the `chat.send` shape), `queue`, `autocomplete` (slash and file menus), `diff` (line diffs of tool inputs), `tabs` (open chats and event routing), `timeline` (events folded into rows), `format`, `info`. `chat` is one chat's screen, `rows` draws the transcript rows, `app` is the root with the sidebar and the tab strip.
 
