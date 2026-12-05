@@ -23,19 +23,6 @@ impl Sandbox {
 
 impl Drop for Sandbox {
     fn drop(&mut self) {
-        let mut stack = vec![self.root.clone()];
-        while let Some(dir) = stack.pop() {
-            for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
-                let path = entry.path();
-                if path.is_dir() {
-                    stack.push(path);
-                } else if let Ok(meta) = path.metadata() {
-                    let mut permissions = meta.permissions();
-                    permissions.set_readonly(false);
-                    let _ = std::fs::set_permissions(&path, permissions);
-                }
-            }
-        }
         let _ = std::fs::remove_dir_all(&self.root);
     }
 }

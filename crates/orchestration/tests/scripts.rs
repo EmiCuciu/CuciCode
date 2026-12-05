@@ -128,20 +128,31 @@ async fn stops_a_script_that_runs_too_long() {
 async fn stopping_a_run_also_ends_the_processes_its_script_started() {
     let plugin = Plugin::new();
     let marker = plugin.dir.join("grandchild-finished");
-    let grandchild = format!("setTimeout(() => require('fs').writeFileSync({}, 'x'), 1500)", serde_json::to_string(&marker.to_string_lossy()).unwrap());
+    let started = plugin.dir.join("grandchild-started");
+    let grandchild = format!(
+        "require('fs').writeFileSync({}, 'x'); setTimeout(() => require('fs').writeFileSync({}, 'x'), 2000)",
+        serde_json::to_string(&started.to_string_lossy()).unwrap(),
+        serde_json::to_string(&marker.to_string_lossy()).unwrap()
+    );
     plugin.write(
         "parent.cjs",
         &format!("require('child_process').spawn(process.execPath, ['-e', {}], {{ stdio: 'inherit' }}); setTimeout(() => {{}}, 5000);", serde_json::to_string(&grandchild).unwrap()),
     );
     let handle = StopHandle::new();
     let stopper = handle.clone();
+    let started_marker = started.clone();
     tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(600)).await;
+        let mut waited = 0;
+        while !started_marker.exists() && waited < 200 {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            waited += 1;
+        }
         stopper.stop();
     });
     let signal = handle.signal();
-    let result = run_script(&plugin.path(), "parent.cjs", &plugin.path(), &host_env(), Duration::from_secs(10), Some(&signal)).await;
-    tokio::time::sleep(Duration::from_millis(2500)).await;
+    let result = run_script(&plugin.path(), "parent.cjs", &plugin.path(), &host_env(), Duration::from_secs(30), Some(&signal)).await;
+    assert!(started.exists(), "the grandchild never started");
+    tokio::time::sleep(Duration::from_millis(3500)).await;
     assert!(result.output.contains("stopped with the run"), "{result:?}");
     assert!(!exists(&marker), "the grandchild outlived its parent");
 }

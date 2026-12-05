@@ -120,6 +120,8 @@ With Settings → CuciCode app → Agent engine set to Rust (beta), `agent_engin
 
 Agent stages run through `crates/agent::stage` (`--permission-mode auto`, `--agent`, `--json-schema`, `--resume`).
 
+`crates/orchestration/tests/fixtures/parity` holds a scenario and the run views the Node engine produced for it (`snapshot.json`); the `parity_snapshot` test runs the same scenario in Rust and compares the JSON. After changing the Node engine's views, regenerate the snapshot with `node --experimental-transform-types crates/orchestration/tests/fixtures/parity/generate.mjs`.
+
 ### How a chat turn flows
 
 0. When a project is opened (Settings → CuciCode app → Sessions, on by default), the UI calls `chat.open` at once, so Claude Code spends its start-up time, mostly plugins and MCP servers, before the user sends anything: measured, the first token comes after about 2 s instead of 8 s. A prewarmed session nobody wrote to is closed when another project is opened. `chat.open` requests for the same chat share one call.
