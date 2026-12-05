@@ -120,6 +120,8 @@ struct SessionsParams {
     limit: Option<usize>,
     session_id: Option<String>,
     title: Option<String>,
+    chat_id: Option<String>,
+    up_to_message_id: Option<String>,
 }
 
 fn parse<T: for<'de> Deserialize<'de>>(params: Value) -> Result<T, String> {
@@ -265,6 +267,11 @@ impl Engine {
     async fn sessions(&self, method: &str, params: SessionsParams) -> Result<Value, String> {
         let root = self.root()?;
         let method = method.to_owned();
+        let up_to_message_id = match (&params.up_to_message_id, &params.chat_id) {
+            (Some(message_id), Some(chat_id)) => Some(self.chat(chat_id).map_or_else(|_| message_id.clone(), |chat| chat.checkpoint_id(message_id))),
+            (Some(message_id), None) => Some(message_id.clone()),
+            _ => None,
+        };
         tokio::task::spawn_blocking(move || -> Result<Value, String> {
             let session_id = || params.session_id.clone().ok_or_else(|| "sessionId is required".to_owned());
             match method.as_str() {
@@ -279,7 +286,7 @@ impl Engine {
                     sessions::rename_session(&root, &params.cwd, &session_id()?, &title).map_err(io).map(|()| Value::Null)
                 }
                 "sessions.delete" => sessions::delete_session(&root, &params.cwd, &session_id()?).map_err(io).map(|()| Value::Null),
-                _ => sessions::fork_session(&root, &params.cwd, &session_id()?).map_err(io).map(|id| json!({ "sessionId": id })),
+                _ => sessions::fork_session(&root, &params.cwd, &session_id()?, up_to_message_id.as_deref()).map_err(io).map(|id| json!({ "sessionId": id })),
             }
         })
         .await

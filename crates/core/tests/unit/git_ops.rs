@@ -151,3 +151,22 @@ fn a_repository_without_commits_is_refused_with_a_clear_message() {
     assert!(worktree_add(&dir, "S-001").is_err());
     cleanup(&dir);
 }
+
+#[test]
+fn counts_changed_entries_and_reads_the_branch() {
+    let clean = parse_working_tree("# branch.oid abc\n# branch.head main\n# branch.upstream origin/main\n");
+    assert_eq!(clean, WorkingTree { branch: Some("main".into()), changed: 0 });
+    let dirty = parse_working_tree("# branch.head feature/x\n1 .M N... 100644 100644 100644 a b src/lib.rs\n2 R. N... 100644 100644 100644 a b R100 new.rs\told.rs\n? notes.txt\n");
+    assert_eq!(dirty, WorkingTree { branch: Some("feature/x".into()), changed: 3 });
+}
+
+#[test]
+fn working_tree_reads_a_real_repository() {
+    let dir = repo("working-tree");
+    commit_in(&dir, "a.txt", "1\n", "first");
+    assert_eq!(working_tree(&dir).unwrap(), WorkingTree { branch: Some("main".into()), changed: 0 });
+    fs::write(dir.join("b.txt"), "new\n").unwrap();
+    fs::write(dir.join("a.txt"), "2\n").unwrap();
+    assert_eq!(working_tree(&dir).unwrap().changed, 2);
+    cleanup(&dir);
+}

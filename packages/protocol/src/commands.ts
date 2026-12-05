@@ -65,7 +65,7 @@ export const methodSchemas = {
   'sessions.messages': z.object({ cwd: z.string().min(1), sessionId: z.string().min(1) }),
   'sessions.rename': z.object({ cwd: z.string().min(1), sessionId: z.string().min(1), title: z.string().min(1) }),
   'sessions.delete': z.object({ cwd: z.string().min(1), sessionId: z.string().min(1) }),
-  'sessions.fork': z.object({ cwd: z.string().min(1), sessionId: z.string().min(1) }),
+  'sessions.fork': z.object({ cwd: z.string().min(1), sessionId: z.string().min(1), upToMessageId: z.string().min(1).optional() }),
   'orchestration.catalog': z.object({ orchestration: orchestrationContextSchema }),
   'orchestration.script': z.object({
     orchestration: orchestrationContextSchema,
