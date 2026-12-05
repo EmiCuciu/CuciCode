@@ -1718,9 +1718,11 @@ name = "cucicode-native"
 version = "0.1.0"
 dependencies = [
  "alacritty_terminal",
+ "async-trait",
  "base64 0.23.1",
  "cucicode-agent",
  "cucicode-core",
+ "cucicode-orchestration",
  "cucicode-terminal",
  "cucicode-voice",
  "dirs 7.0.0",
@@ -1728,6 +1730,27 @@ dependencies = [
  "log",
  "serde_json",
  "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "cucicode-orchestration"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "cucicode-agent",
+ "cucicode-core",
+ "dirs 7.0.0",
+ "futures-util",
+ "log",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "specta",
+ "tokio",
+ "uuid",
+ "yaml-rust2",
 ]
 
 [[package]]
@@ -6643,9 +6666,9 @@ dependencies = [
 
 [[package]]
 name = "regex"
-version = "1.13.2"
+version = "1.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9807af0e638c12e753aa1b4e601791bf2a8f71274023c8bbeec12fc149950857"
+checksum = "f020237b6c8eed93db2e2cb53c00c60a8e1bc73da7d073199a1180401450218d"
 dependencies = [
  "aho-corasick",
  "memchr",

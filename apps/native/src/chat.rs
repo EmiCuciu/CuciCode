@@ -30,6 +30,7 @@ use crate::autocomplete::{caret_position, command_items, file_items, insert_ment
 use crate::bridge::Bridge;
 use crate::format::{format_cost, format_share, shorten};
 use crate::info::{parse_commands, parse_context, parse_history, parse_models, pick_model, ModelChoice};
+use crate::pipelines::dock::RunDock;
 use crate::question::{self, Question};
 use crate::queue::{MessageQueue, QueuedMessage};
 use crate::rows::render_row;
@@ -135,6 +136,7 @@ pub struct ChatView {
     menu: Option<CompletionMenu>,
     voice: Entity<VoiceControl>,
     had_draft: bool,
+    dock: Option<Entity<RunDock>>,
     pub(crate) expanded: HashSet<usize>,
     pub(crate) chosen: HashMap<String, Vec<Vec<String>>>,
 }
@@ -199,6 +201,7 @@ impl ChatView {
             menu: None,
             voice,
             had_draft: false,
+            dock: None,
             expanded: HashSet::new(),
             chosen: HashMap::new(),
         }
@@ -498,6 +501,22 @@ impl ChatView {
         self.menu = None;
         self.input.update(cx, |input, cx| input.set_value("", window, cx));
         self.scroller.update(cx, |scroller, cx| scroller.scroll_to_end(cx));
+        self.pump(window, cx);
+        cx.notify();
+    }
+
+    /// Shows the pipeline runs, proposals and questions of this chat above the transcript.
+    pub fn set_dock(&mut self, dock: Entity<RunDock>, cx: &mut Context<Self>) {
+        self.dock = Some(dock);
+        cx.notify();
+    }
+
+    /// Sends a message the app wrote, such as a plugin command: at once when Claude is idle, otherwise into the queue.
+    pub fn submit_text(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.queue.push(QueuedMessage { text, attachments: Vec::new() }) {
+            window.push_notification(Notification::error(QUEUE_FULL_MESSAGE), cx);
+            return;
+        }
         self.pump(window, cx);
         cx.notify();
     }
@@ -1013,6 +1032,7 @@ impl Render for ChatView {
             .on_key_up(cx.listener(|view, event: &KeyUpEvent, window, cx| view.voice.update(cx, |voice, cx| voice.key_up(event, window, cx))))
             .on_modifiers_changed(cx.listener(|view, event: &ModifiersChangedEvent, window, cx| view.voice.update(cx, |voice, cx| voice.modifiers_changed(event, window, cx))))
             .child(self.header(cx))
+            .children(self.dock.clone())
             .child(transcript)
             .child(self.composer(cx))
     }

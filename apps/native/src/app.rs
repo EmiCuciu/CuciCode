@@ -19,8 +19,16 @@ use tokio::sync::mpsc::UnboundedReceiver;
 use crate::bridge::{Bridge, ChatEvent};
 use crate::chat::ChatView;
 use crate::format::relative_age;
+use crate::inbox::{self, WaitingChat};
 use crate::info::parse_sessions;
+use crate::pipelines::bar::PluginBar;
+use crate::pipelines::dock::RunDock;
+use crate::pipelines::drawer::drawer;
+use crate::pipelines::hub::{DrawerTab, Hub, HubEvent, Overlay, ProjectRef};
+use crate::pipelines::logic::is_run_chat;
+use crate::pipelines::report::report_overlay;
 use crate::tabs::{Tab, Tabs};
+use crate::tasks::TasksPanel;
 use crate::terminal::{TerminalPanel, ToggleTerminal};
 use crate::timeline::RunState;
 
@@ -44,6 +52,9 @@ pub struct AppView {
     sessions: Vec<SessionSummary>,
     tabs: Tabs<Entity<ChatView>>,
     terminal: Entity<TerminalPanel>,
+    hub: Entity<Hub>,
+    plugin_bar: Entity<PluginBar>,
+    tasks: Entity<TasksPanel>,
     focus: FocusHandle,
 }
 
@@ -71,9 +82,118 @@ impl AppView {
         })
         .detach();
         let terminal = cx.new(|cx| TerminalPanel::new(PathBuf::new(), window, cx));
+        let hub = cx.new(|cx| Hub::new(Rc::clone(&bridge), cx));
+        cx.subscribe_in(&hub, window, |app, _, event: &HubEvent, window, cx| app.on_hub_event(event.clone(), window, cx)).detach();
+        cx.observe(&hub, |_, _, cx| cx.notify()).detach();
+        let plugin_bar = cx.new(|cx| PluginBar::new(hub.clone(), cx));
+        let tasks = cx.new(|cx| TasksPanel::new(hub.clone(), window, cx));
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        Self { bridge, projects: Vec::new(), selected: None, sessions: Vec::new(), tabs: Tabs::default(), terminal, focus }
+        Self { bridge, projects: Vec::new(), selected: None, sessions: Vec::new(), tabs: Tabs::default(), terminal, hub, plugin_bar, tasks, focus }
+    }
+
+    /// The pipelines' controller.
+    pub fn hub(&self) -> &Entity<Hub> {
+        &self.hub
+    }
+
+    /// The plugin bar over the chat.
+    pub fn plugin_bar(&self) -> &Entity<PluginBar> {
+        &self.plugin_bar
+    }
+
+    fn on_hub_event(&mut self, event: HubEvent, window: &mut Window, cx: &mut Context<Self>) {
+        match event {
+            HubEvent::OpenRunChat { project_id, chat_id, title } => self.focus_chat(&project_id, &chat_id, &title, window, cx),
+            HubEvent::SendMessage { project_id, text } => {
+                if let Some(chat) = self.conversation_of(&project_id, window, cx) {
+                    chat.update(cx, |chat, cx| chat.submit_text(text, window, cx));
+                }
+            }
+            HubEvent::Notice { chat_id, event } => self.deliver(vec![ChatEvent { chat_id, event: *event }], window, cx),
+            HubEvent::Failed { doing, error } => self.report(&doing, error, window, cx),
+            HubEvent::DrawerChanged => cx.notify(),
+        }
+    }
+
+    fn focus_chat(&mut self, project_id: &str, chat_id: &str, title: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.tabs.route(chat_id).is_some() {
+            self.activate_tab(chat_id, window, cx);
+            return;
+        }
+        let Some(project) = self.projects.iter().find(|project| project.id == project_id).cloned() else {
+            return;
+        };
+        if !is_run_chat(chat_id) {
+            self.select_project(project_id, window, cx);
+            return;
+        }
+        if self.open_run_tab(&project, chat_id.to_owned(), title, window, cx).is_some() {
+            self.follow_active_tab(window, cx);
+        }
+        cx.notify();
+    }
+
+    fn conversation_of(&mut self, project_id: &str, window: &mut Window, cx: &mut Context<Self>) -> Option<Entity<ChatView>> {
+        let own = |tab: &&Tab<Entity<ChatView>>| tab.project_id == project_id && !is_run_chat(&tab.chat_id);
+        let found = self.tabs.active().filter(own).or_else(|| self.tabs.iter().filter(own).last()).map(|tab| (tab.chat_id.clone(), tab.payload.clone()));
+        if let Some((chat_id, chat)) = found {
+            self.activate_tab(&chat_id, window, cx);
+            return Some(chat);
+        }
+        let project = self.projects.iter().find(|project| project.id == project_id).cloned()?;
+        self.open_tab(&project, None, window, cx)
+    }
+
+    fn open_run_tab(&mut self, project: &Project, chat_id: String, title: &str, window: &mut Window, cx: &mut Context<Self>) -> Option<Entity<ChatView>> {
+        if self.tabs.is_full() {
+            self.report("Opening a chat", TAB_LIMIT_MESSAGE.to_owned(), window, cx);
+            return None;
+        }
+        let bridge = Rc::clone(&self.bridge);
+        let chat = cx.new(|cx| ChatView::new(chat_id.clone(), project.path.clone(), project.name.clone(), bridge, window, cx));
+        self.attach_dock(&chat, &chat_id, &project.id, cx);
+        self.tabs.open(Tab { chat_id, project_id: project.id.clone(), payload: chat.clone() });
+        chat.update(cx, |chat, cx| chat.set_title(Some(title.to_owned()), cx));
+        Some(chat)
+    }
+
+    fn attach_dock(&self, chat: &Entity<ChatView>, chat_id: &str, project_id: &str, cx: &mut Context<Self>) {
+        let (hub, chat_id, project_id) = (self.hub.clone(), chat_id.to_owned(), project_id.to_owned());
+        let dock = cx.new(|cx| RunDock::new(hub, chat_id, project_id, cx));
+        chat.update(cx, |chat, cx| chat.set_dock(dock, cx));
+    }
+
+    fn follow_pipelines(&mut self, cx: &mut Context<Self>) {
+        let project_id = self.selected.clone();
+        if let Some(id) = &project_id {
+            self.hub.update(cx, |hub, cx| hub.load(id, cx));
+        }
+        self.plugin_bar.update(cx, |bar, cx| bar.show_project(project_id.clone(), cx));
+        self.tasks.update(cx, |tasks, cx| tasks.show_project(project_id, cx));
+    }
+
+    fn inbox_items(&self, cx: &Context<Self>) -> Vec<inbox::InboxItem> {
+        let waiting: Vec<WaitingChat> = self
+            .tabs
+            .iter()
+            .filter(|tab| tab.payload.read(cx).transcript().run_state == RunState::WaitingForYou)
+            .map(|tab| WaitingChat { project_id: tab.project_id.clone(), chat_id: tab.chat_id.clone() })
+            .collect();
+        let projects: Vec<ProjectRef> = self.projects.iter().map(|project| ProjectRef { id: project.id.clone(), name: project.name.clone(), path: project.path.clone() }).collect();
+        inbox::collect(self.hub.read(cx).state(), &projects, &waiting)
+    }
+
+    fn overlay(&self, cx: &Context<Self>) -> Option<AnyElement> {
+        match self.hub.read(cx).overlay()? {
+            Overlay::Form(form) => Some(form.clone().into_any_element()),
+            Overlay::Report(view) => Some(report_overlay(view, &self.hub, cx)),
+        }
+    }
+
+    fn side_drawer(&self, cx: &Context<Self>) -> Option<AnyElement> {
+        let tab = self.hub.read(cx).drawer()?;
+        Some(drawer(tab, self.selected.as_deref(), &self.inbox_items(cx), &self.hub, &self.tasks, cx))
     }
 
     /// The chat of a project that was in front most recently, once the project has been selected.
@@ -149,6 +269,8 @@ impl AppView {
             self.selected = None;
             self.sessions.clear();
         }
+        let refs = list.iter().map(|project| ProjectRef { id: project.id.clone(), name: project.name.clone(), path: project.path.clone() }).collect();
+        self.hub.update(cx, |hub, cx| hub.set_projects(refs, cx));
         self.projects = list;
         cx.notify();
     }
@@ -171,6 +293,7 @@ impl AppView {
             }
         }
         self.sync_terminal_folder(cx);
+        self.follow_pipelines(cx);
         self.refresh_sessions(window, cx);
         cx.notify();
     }
@@ -188,6 +311,7 @@ impl AppView {
         let chat_id = self.tabs.next_chat_id(&project.id);
         let bridge = Rc::clone(&self.bridge);
         let chat = cx.new(|cx| ChatView::new(chat_id.clone(), project.path.clone(), project.name.clone(), bridge, window, cx));
+        self.attach_dock(&chat, &chat_id, &project.id, cx);
         self.tabs.open(Tab { chat_id, project_id: project.id.clone(), payload: chat.clone() });
         chat.update(cx, |chat, cx| match session {
             Some((session_id, title)) => {
@@ -211,6 +335,7 @@ impl AppView {
     pub fn close_tab(&mut self, chat_id: &str, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(tab) = self.tabs.close(chat_id) {
             tab.payload.update(cx, |chat, cx| chat.close(cx));
+            self.hub.update(cx, |hub, cx| hub.close_chat(chat_id, cx));
             self.follow_active_tab(window, cx);
         }
         cx.notify();
@@ -224,6 +349,7 @@ impl AppView {
             self.selected = Some(project_id);
             self.sessions.clear();
             self.sync_terminal_folder(cx);
+            self.follow_pipelines(cx);
             self.refresh_sessions(window, cx);
         }
     }
@@ -241,7 +367,7 @@ impl AppView {
                     return;
                 }
                 match answer {
-                    Ok(answer) => app.sessions = parse_sessions(answer),
+                    Ok(answer) => app.sessions = app.without_stage_sessions(parse_sessions(answer)),
                     Err(error) => app.report("Listing the sessions", error, window, cx),
                 }
                 cx.notify();
@@ -249,6 +375,13 @@ impl AppView {
             .ok();
         })
         .detach();
+    }
+
+    fn without_stage_sessions(&self, sessions: Vec<SessionSummary>) -> Vec<SessionSummary> {
+        match self.bridge.pipelines() {
+            Some(host) => sessions.into_iter().filter(|session| !host.is_stage_session(&session.session_id)).collect(),
+            None => sessions,
+        }
     }
 
     fn report(&mut self, doing: &str, error: String, window: &mut Window, cx: &mut Context<Self>) {
@@ -445,6 +578,13 @@ impl AppView {
             .child(Button::new("new-tab").ghost().small().icon(Icon::new(IconName::Plus)).on_click(cx.listener(|app, _, window, cx| app.new_chat(window, cx))))
             .child(div().flex_1())
             .child(
+                Button::new("toggle-inbox")
+                    .ghost()
+                    .small()
+                    .label(inbox::label(self.inbox_items(cx).len()))
+                    .on_click(cx.listener(|app, _, _, cx| app.hub.update(cx, |hub, cx| hub.toggle_drawer(DrawerTab::Inbox, cx)))),
+            )
+            .child(
                 Button::new("toggle-terminal").ghost().small().icon(Icon::new(AssetIcon::SquareTerminal)).label("Terminal").on_click(cx.listener(|app, _, window, cx| app.toggle_terminal(window, cx))),
             )
             .into_any_element()
@@ -457,7 +597,8 @@ impl AppView {
             return div().size_full().flex().items_center().justify_center().text_color(muted).child(hint).into_any_element();
         };
         let terminal = self.terminal.read(cx).is_visible().then(|| self.terminal.clone());
-        v_flex().size_full().child(self.tab_strip(cx)).child(div().flex_1().min_h_0().child(chat)).children(terminal).into_any_element()
+        let body = h_flex().flex_1().min_h_0().child(div().flex_1().min_w_0().h_full().child(chat)).children(self.side_drawer(cx));
+        v_flex().size_full().child(self.tab_strip(cx)).child(self.plugin_bar.clone()).child(body).children(terminal).into_any_element()
     }
 }
 
@@ -470,8 +611,10 @@ impl Render for AppView {
         let theme = cx.theme();
         let (background, foreground) = (theme.background, theme.foreground);
         let panel = self.main_panel(cx);
+        let overlay = self.overlay(cx);
         h_flex()
             .id("app")
+            .relative()
             .track_focus(&self.focus)
             .on_action(cx.listener(|app, _: &ToggleTerminal, window, cx| app.toggle_terminal(window, cx)))
             .size_full()
@@ -479,5 +622,6 @@ impl Render for AppView {
             .text_color(foreground)
             .child(self.sidebar(cx))
             .child(div().flex_1().min_w_0().h_full().child(panel))
+            .children(overlay)
     }
 }
