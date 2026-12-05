@@ -14,6 +14,7 @@ use crate::normalize::{normalize_message, recorded_at, NormalizeContext, Normali
 use crate::permissions::{PermissionAnswer, PermissionBroker};
 use crate::session::Launcher;
 use crate::sessions;
+use crate::tools::{tool_names, ToolProvider};
 
 /// The methods this engine answers; everything else (pipelines, orchestration) stays with the sidecar.
 pub const METHODS: [&str; 17] = [
@@ -55,6 +56,7 @@ pub struct Engine {
     emit: Emit,
     broker: Arc<PermissionBroker>,
     chats: Mutex<HashMap<String, Arc<ChatSession>>>,
+    tools: Option<ToolProvider>,
 }
 
 #[derive(Deserialize)]
@@ -134,7 +136,13 @@ fn io(error: std::io::Error) -> String {
 
 impl Engine {
     pub fn new(config: EngineConfig, emit: Emit) -> Self {
-        Self { config, emit, broker: Arc::default(), chats: Mutex::default() }
+        Self { config, emit, broker: Arc::default(), chats: Mutex::default(), tools: None }
+    }
+
+    /// Offers each chat the in-process tool server `provider` picks for it, such as the pipeline tools.
+    pub fn with_tools(mut self, provider: ToolProvider) -> Self {
+        self.tools = Some(provider);
+        self
     }
 
     /// Whether this engine answers `method`.
@@ -163,10 +171,12 @@ impl Engine {
     pub async fn request(&self, method: &str, params: Value) -> Result<Value, String> {
         match method {
             "ping" => Ok(json!("pong")),
-            "chat.open" => self.open(parse(params)?).await,
+            "chat.open" => self.open(parse(params.clone())?, &params).await,
             "chat.send" => {
                 let message: ChatSend = parse(params)?;
-                self.chat(&message.chat_id)?.send(&message, None).await?;
+                let chat = self.chat(&message.chat_id)?;
+                let context = if message.text.trim_start().starts_with('/') { None } else { chat.take_context() };
+                chat.send(&message, context.as_deref()).await?;
                 Ok(Value::Null)
             }
             "chat.interrupt" => {
@@ -213,18 +223,23 @@ impl Engine {
         }
     }
 
-    async fn open(&self, open: ChatOpen) -> Result<Value, String> {
+    async fn open(&self, mut open: ChatOpen, raw: &Value) -> Result<Value, String> {
         let previous = locked(&self.chats).remove(&open.chat_id);
         if let Some(previous) = previous {
             previous.close().await;
         }
         let context = open.orchestration.as_ref().and_then(|orchestration| orchestration.context.clone()).filter(|_| !open.lean);
+        let server = self.tools.as_ref().and_then(|provider| provider(&open, raw));
+        if let Some(server) = &server {
+            open.allowed_tools.extend(tool_names(server.as_ref()));
+        }
         let initialize = control::initialize(&InitializeOptions {
             append_system_prompt: context,
             skills: open.lean.then(|| LEAN_SKILLS.iter().map(|skill| (*skill).to_owned()).collect()),
             forward_subagent_text: true,
+            sdk_mcp_servers: server.iter().map(|server| server.name()).collect(),
         });
-        let chat = ChatSession::start(&self.config.launcher, &open, self.host_env(), initialize, Arc::clone(&self.emit), Arc::clone(&self.broker))?;
+        let chat = ChatSession::start(&self.config.launcher, &open, self.host_env(), initialize, Arc::clone(&self.emit), Arc::clone(&self.broker), server)?;
         locked(&self.chats).insert(open.chat_id.clone(), Arc::new(chat));
         Ok(Value::Null)
     }

@@ -7,7 +7,7 @@ A desktop UI for Claude Code that makes an agentic workflow visible and controll
 | Path | What |
 |---|---|
 | `crates/core` | Rust core without a window: projects, settings, git, toolkit, stories, checks, usage |
-| `crates/orchestration` | Rust: the team plugin's manifest, settings, keys and chat context |
+| `crates/orchestration` | Rust: the team plugin's manifest, settings, keys and chat context, and the pipeline engine (ADR 50) |
 | `crates/terminal` | Rust: the user's shell in a pseudo-terminal (spawn, write, resize, kill), output through a callback |
 | `crates/voice` | Rust: push-to-talk recording, Whisper model download and storage, local transcription, progress through a callback |
 | `crates/agent` | Rust engine for chats and stored sessions over the `claude` CLI's stream-json protocol; used when Agent engine is Rust (beta) |
