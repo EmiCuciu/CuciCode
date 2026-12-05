@@ -15,7 +15,8 @@ use super::grid::{CursorCell, Snapshot, Span};
 use super::keys::{key_to_text, paste_text, KeyModes, KeyModifiers};
 use super::metrics::{cell_at, grid_size, wheel_lines, CellPosition, GridSize};
 
-const KEY_CONTEXT: &str = "Terminal";
+/// The key context the terminal view sets, which keyboard shortcuts of the window can stand aside for.
+pub const KEY_CONTEXT: &str = "Terminal";
 pub const FONT_SIZE: f32 = 13.0;
 const LINE_HEIGHT_RATIO: f32 = 1.3;
 const MEASURED_CHARACTER: char = 'm';

@@ -3,8 +3,7 @@
 use std::rc::Rc;
 
 use cucicode_native::bridge::Bridge;
-use cucicode_native::{logging, AppView};
-use gpui_kit::component::{Theme, ThemeMode};
+use cucicode_native::{appearance, logging, shortcuts, AppView};
 use gpui_kit::{px, size, AppContext, Bounds, TitlebarOptions, WindowBounds, WindowOptions};
 
 const WINDOW_WIDTH: f32 = 1280.;
@@ -27,7 +26,8 @@ fn main() {
         gpui_kit::init(cx);
         cucicode_native::terminal::init(cx);
         cucicode_native::voice::init(cx);
-        Theme::change(ThemeMode::Dark, None, cx);
+        shortcuts::init(cx);
+        appearance::apply(appearance::stored_choice(), None, cx);
         let closing = Rc::clone(&bridge);
         cx.on_app_quit(move |_| {
             closing.shutdown();
@@ -56,6 +56,12 @@ fn main() {
         match opened {
             Ok((window, view)) => {
                 window.update(cx, |_, window, cx| view.update(cx, |app, cx| app.load_projects(window, cx))).ok();
+                window
+                    .update(cx, |_, window, cx| {
+                        appearance::follow_system(window);
+                        view.update(cx, |app, cx| app.updater().update(cx, |updater, cx| updater.check_at_startup(cx)))
+                    })
+                    .ok();
                 cx.activate(true);
             }
             Err(error) => {

@@ -21,16 +21,19 @@ use crate::chat::ChatView;
 use crate::format::relative_age;
 use crate::inbox::{self, WaitingChat};
 use crate::info::parse_sessions;
+use crate::notify;
 use crate::pipelines::bar::PluginBar;
 use crate::pipelines::dock::RunDock;
 use crate::pipelines::drawer::drawer;
 use crate::pipelines::hub::{DrawerTab, Hub, HubEvent, Overlay, ProjectRef};
 use crate::pipelines::logic::is_run_chat;
 use crate::pipelines::report::report_overlay;
+use crate::shortcuts;
 use crate::tabs::{Tab, Tabs};
 use crate::tasks::TasksPanel;
 use crate::terminal::{TerminalPanel, ToggleTerminal};
 use crate::timeline::RunState;
+use crate::updater::Updater;
 
 const SIDEBAR_WIDTH: f32 = 260.0;
 const SESSION_LIMIT: u32 = 50;
@@ -55,6 +58,8 @@ pub struct AppView {
     hub: Entity<Hub>,
     plugin_bar: Entity<PluginBar>,
     tasks: Entity<TasksPanel>,
+    updater: Entity<Updater>,
+    terminal_was_visible: bool,
     focus: FocusHandle,
 }
 
@@ -87,9 +92,23 @@ impl AppView {
         cx.observe(&hub, |_, _, cx| cx.notify()).detach();
         let plugin_bar = cx.new(|cx| PluginBar::new(hub.clone(), cx));
         let tasks = cx.new(|cx| TasksPanel::new(hub.clone(), window, cx));
+        cx.observe_in(&terminal, window, |app, terminal, window, cx| {
+            let visible = terminal.read(cx).is_visible();
+            if shortcuts::terminal_closed(app.terminal_was_visible, visible) {
+                app.focus_composer(window, cx);
+            }
+            app.terminal_was_visible = visible;
+        })
+        .detach();
+        let updater = cx.new(|_| Updater::new());
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        Self { bridge, projects: Vec::new(), selected: None, sessions: Vec::new(), tabs: Tabs::default(), terminal, hub, plugin_bar, tasks, focus }
+        Self { bridge, projects: Vec::new(), selected: None, sessions: Vec::new(), tabs: Tabs::default(), terminal, hub, plugin_bar, tasks, updater, terminal_was_visible: false, focus }
+    }
+
+    /// The update control.
+    pub fn updater(&self) -> &Entity<Updater> {
+        &self.updater
     }
 
     /// The pipelines' controller.
@@ -425,7 +444,7 @@ impl AppView {
             };
             turn_ended |= ended && self.selected.as_deref() == Some(tab.project_id.as_str());
             let chat = tab.payload.clone();
-            chat.update(cx, |chat, cx| chat.apply_event(event, window, cx));
+            notify::apply_with_notice(&chat, event, window, cx);
         }
         if turn_ended {
             self.refresh_sessions(window, cx);
@@ -534,6 +553,7 @@ impl AppView {
                     )
                     .child(self.session_list(cx))
             })
+            .child(self.updater.clone())
     }
 
     fn tab_strip(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -612,11 +632,8 @@ impl Render for AppView {
         let (background, foreground) = (theme.background, theme.foreground);
         let panel = self.main_panel(cx);
         let overlay = self.overlay(cx);
-        h_flex()
-            .id("app")
-            .relative()
-            .track_focus(&self.focus)
-            .on_action(cx.listener(|app, _: &ToggleTerminal, window, cx| app.toggle_terminal(window, cx)))
+        let root = h_flex().id("app").relative().track_focus(&self.focus).on_action(cx.listener(|app, _: &ToggleTerminal, window, cx| app.toggle_terminal(window, cx)));
+        shortcuts::handle(root, cx)
             .size_full()
             .bg(background)
             .text_color(foreground)
