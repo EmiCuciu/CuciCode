@@ -87,3 +87,53 @@ fn the_stories_folder_must_stay_inside_the_project() {
     assert!(FolderTarget::new(&dir, Some("docs/stories")).is_ok());
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn create_numbers_the_next_story_and_writes_a_file_that_parses_back() {
+    let dir = project("create");
+    fs::write(dir.join("Stories/S-001-login.md"), STORY).unwrap();
+    let target = FolderTarget::new(&dir, None).unwrap();
+    let draft = NewStory {
+        title: "Add \"logout\" button".into(),
+        feature: "auth".into(),
+        acceptance_criteria: vec!["ends the session".into()],
+        owned_files: vec!["src/logout/**".into()],
+        body: "Details.".into(),
+    };
+    let created = target.create(&draft).unwrap();
+    assert_eq!(created.id, "S-002");
+    assert_eq!(created.title, "Add \"logout\" button");
+    assert_eq!(created.status, "todo");
+    assert_eq!(created.acceptance_criteria, vec!["ends the session".to_owned()]);
+    assert_eq!(created.owned_files, vec!["src/logout/**".to_owned()]);
+    assert!(created.path.ends_with("S-002-add-logout-button.md"));
+    assert_eq!(target.list().unwrap().len(), 2);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn create_refuses_an_empty_title_and_creates_the_folder_when_missing() {
+    let dir = project("create-empty");
+    fs::remove_dir_all(dir.join("Stories")).unwrap();
+    let target = FolderTarget::new(&dir, None).unwrap();
+    assert!(target.create(&NewStory { title: "  ".into(), ..NewStory::default() }).is_err());
+    let created = target.create(&NewStory { title: "First".into(), ..NewStory::default() }).unwrap();
+    assert_eq!(created.id, "S-001");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn update_replaces_the_editable_fields_and_keeps_the_rest() {
+    let dir = project("update");
+    fs::write(dir.join("Stories/S-001-login.md"), STORY).unwrap();
+    let target = FolderTarget::new(&dir, None).unwrap();
+    let edit = NewStory { title: "Sign in".into(), feature: "auth".into(), acceptance_criteria: vec!["one".into(), "two".into()], owned_files: Vec::new(), body: "New body.".into() };
+    let updated = target.update("S-001", &edit).unwrap();
+    assert_eq!(updated.title, "Sign in");
+    assert_eq!(updated.acceptance_criteria.len(), 2);
+    assert!(updated.owned_files.is_empty());
+    assert_eq!(updated.status, "todo");
+    assert!(updated.body.contains("New body."));
+    assert!(target.update("S-404", &edit).is_err());
+    fs::remove_dir_all(dir).unwrap();
+}
