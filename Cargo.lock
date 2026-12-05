@@ -989,10 +989,19 @@ dependencies = [
 name = "cucicode-orchestration"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
+ "cucicode-agent",
  "cucicode-core",
+ "dirs",
+ "futures-util",
+ "log",
+ "regex",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "specta",
+ "tokio",
+ "uuid",
  "yaml-rust2",
 ]
 

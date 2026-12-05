@@ -1,7 +1,28 @@
 //! The team plugin's side of a project: its `orchestration.json` manifest, settings, keys, repos and the context a chat or pipeline gets.
 
+pub mod definition;
+pub mod diff_excerpt;
+pub mod engine;
+pub mod executors;
 pub mod manifest;
+pub mod naming;
+pub mod orchestrator;
+pub mod ordered;
+pub mod pipeline_tool;
+pub mod pipeline_tools;
+pub mod protocol;
+pub mod real_executors;
+pub mod repos;
+pub mod reserved_env;
+pub mod review;
+pub mod run_store;
+pub mod scripts;
 pub mod shim;
+pub mod state;
+pub mod step_line;
+pub mod template;
+
+mod stages;
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};

@@ -44,7 +44,7 @@ fn sources(list: &[ContextSource]) -> Vec<(&str, u64)> {
 #[test]
 fn initialize_sends_only_what_was_asked() {
     assert_eq!(initialize(&InitializeOptions::default()), json!({ "subtype": "initialize" }));
-    let options = InitializeOptions { append_system_prompt: Some("Team rules".into()), skills: Some(vec!["rust".into()]), forward_subagent_text: true };
+    let options = InitializeOptions { append_system_prompt: Some("Team rules".into()), skills: Some(vec!["rust".into()]), forward_subagent_text: true, sdk_mcp_servers: Vec::new() };
     assert_eq!(initialize(&options), json!({ "subtype": "initialize", "appendSystemPrompt": "Team rules", "skills": ["rust"], "forwardSubagentText": true }));
     let empty = InitializeOptions { append_system_prompt: Some(String::new()), skills: Some(vec![]), ..InitializeOptions::default() };
     assert_eq!(initialize(&empty), json!({ "subtype": "initialize", "skills": [] }));
