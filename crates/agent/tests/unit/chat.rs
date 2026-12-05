@@ -17,7 +17,7 @@ fn args_match_what_the_sdk_passes() {
     chat.allowed_tools = vec!["Bash(npm test:*)".into(), "Read".into()];
     chat.lean = true;
     chat.orchestration = Some(ChatOrchestration { load_explicitly: true, plugin_path: Some("C:/plugins/team".into()), ..ChatOrchestration::default() });
-    let args = chat_args(&chat);
+    let args = chat_args(&chat, &[]);
     let joined = args.join(" ");
     assert!(joined.starts_with("--output-format stream-json --verbose --input-format stream-json --permission-prompt-tool stdio"));
     for expected in [
@@ -42,7 +42,7 @@ fn args_match_what_the_sdk_passes() {
 fn the_plugin_is_not_passed_when_claude_code_loads_it_itself() {
     let mut chat = open();
     chat.orchestration = Some(ChatOrchestration { load_explicitly: false, plugin_path: Some("C:/plugins/team".into()), ..ChatOrchestration::default() });
-    assert!(!chat_args(&chat).iter().any(|arg| arg == "--plugin-dir"));
+    assert!(!chat_args(&chat, &[]).iter().any(|arg| arg == "--plugin-dir"));
 }
 
 #[test]

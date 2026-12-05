@@ -232,11 +232,17 @@ impl PipelineEngine {
         if self.lock().on_branch.contains(&key) {
             return Ok(());
         }
-        let pickup = self.gate(&format!("pickup\n{key}"));
-        let _held = pickup.lock().await;
-        if self.lock().on_branch.contains(&key) {
-            return Ok(());
+        let pickup = Arc::clone(self.lock().pickups.entry(key.clone()).or_default());
+        let shared = pickup.get_or_init(|| self.switch_once(run_id, repo, &branch, &key)).await.clone();
+        let mut state = self.lock();
+        if state.pickups.get(&key).is_some_and(|current| Arc::ptr_eq(current, &pickup)) {
+            state.pickups.remove(&key);
         }
+        drop(state);
+        shared.map_err(AppError::Invalid)
+    }
+
+    async fn switch_once(&self, run_id: &str, repo: &RepoInfo, branch: &BranchState, key: &str) -> Result<(), String> {
         let flow = repo.branches.as_ref();
         let from = branch.from.clone().filter(|from| !from.is_empty()).or_else(|| {
             if branch.hotfix {
@@ -248,9 +254,9 @@ impl PipelineEngine {
         let switching = self.gate(&format!("switch\n{}", repo.path));
         {
             let _turn = switching.lock().await;
-            self.x().ensure_branch(&repo.path, &branch.name, from.as_deref(), !is_blank(&branch.from)).await?;
+            self.x().ensure_branch(&repo.path, &branch.name, from.as_deref(), !is_blank(&branch.from)).await.map_err(|error| error.to_string())?;
         }
-        self.lock().on_branch.insert(key);
+        self.lock().on_branch.insert(key.to_owned());
         let added = self.edit(run_id, |run| {
             let new = !run.branched.contains(&repo.path);
             if new {
