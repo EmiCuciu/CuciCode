@@ -127,6 +127,24 @@ pub fn remove(id: &str) -> AppResult<()> {
     save_paths(&paths)
 }
 
+/// The paths in the order of `ids`; paths whose id is not listed keep their order after the listed ones.
+pub fn reordered(paths: Vec<PathBuf>, ids: &[String]) -> Vec<PathBuf> {
+    let mut rest = paths;
+    let mut ordered = Vec::with_capacity(rest.len());
+    for id in ids {
+        if let Some(position) = rest.iter().position(|path| &encode_project_path(path) == id) {
+            ordered.push(rest.remove(position));
+        }
+    }
+    ordered.extend(rest);
+    ordered
+}
+
+/// Stores the registered projects in the order of `ids`.
+pub fn reorder(ids: &[String]) -> AppResult<()> {
+    save_paths(&reordered(registered_paths()?, ids))
+}
+
 #[cfg(test)]
 #[path = "../tests/unit/projects.rs"]
 mod tests;
