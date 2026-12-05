@@ -376,7 +376,7 @@ Pipeline stages of a team plugin no longer follow this: they run in `auto` mode 
 - **Engine:** it runs `crates/agent` in its own process on a Tokio runtime owned by `bridge.rs`, and reads the project list through `crates/core`.
 - **Releases:** it lives on the `gpui` branch. Tags `native-v*` build it on Windows (`release-native.yml`) and publish a pre-release, so the Tauri updater, which follows the latest release, never picks it up.
 
-**Consequence.** Two apps share the Rust crates. Changes to `crates/agent` reach the native app when `gpui` takes in `tauri`. Pipelines, settings and add-ons exist only in the Tauri app until pipelines move to Rust. The terminal and voice are in both: CuciCode Native draws the terminal with `alacritty_terminal` over `crates/terminal` and records through `crates/voice` (ADR 51), keeping its model in the Tauri app's folder.
+**Consequence.** Two apps share the Rust crates. Changes to `crates/agent` reach the native app when `gpui` takes in `tauri`. Pipelines now run in CuciCode Native too, on the same Rust engine in `crates/orchestration` with no Node (plugin bar, run cards in the chat, Pipelines, Tasks and Inbox panels); settings and add-ons exist only in the Tauri app. The terminal and voice are in both: CuciCode Native draws the terminal with `alacritty_terminal` over `crates/terminal` and records through `crates/voice` (ADR 51), keeping its model in the Tauri app's folder.
 
 ## 48. Pipeline stages run in auto mode, like the terminal; supersedes ADR 20 for them (2026-12-04)
 
