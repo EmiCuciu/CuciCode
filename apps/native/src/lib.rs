@@ -1,6 +1,8 @@
 //! CuciCode Native: a GPU-drawn desktop client for Claude Code. The chat runs on the Rust engine in this process,
 //! with no Node and no webview; GPUI (through gpui-kit) draws the screens.
 
+pub mod addons;
+pub mod addons_screen;
 pub mod app;
 pub mod attachments;
 pub mod autocomplete;
@@ -8,14 +10,27 @@ pub mod bridge;
 pub mod chat;
 pub mod diff;
 pub mod format;
+pub mod git_badge;
 pub mod info;
 pub mod logging;
+pub mod mcp;
+pub mod nav;
+pub mod pickers;
+pub mod preferences;
 pub mod question;
 pub mod queue;
+pub mod rewind;
 pub mod rows;
+pub mod session_list;
+pub mod session_panel;
+pub mod settings_screen;
+pub mod stories_screen;
+pub mod stories_view;
 pub mod tabs;
 pub mod timeline;
 pub mod transcript;
+pub mod usage_report;
+pub mod usage_screen;
 
 pub use app::AppView;
 pub use chat::ChatView;

@@ -35,6 +35,11 @@ impl Bridge {
 
     /// Starts the engine with a given launcher, for example a fake CLI in tests.
     pub fn with_launcher(launcher: Launcher) -> std::io::Result<(Self, mpsc::UnboundedReceiver<ChatEvent>)> {
+        Self::with_projects_root(launcher, None)
+    }
+
+    /// Starts the engine with a given launcher and a given folder for the stored sessions, for example a temporary one in tests.
+    pub fn with_projects_root(launcher: Launcher, projects_root: Option<std::path::PathBuf>) -> std::io::Result<(Self, mpsc::UnboundedReceiver<ChatEvent>)> {
         let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().thread_name("cucicode-engine").build()?;
         let (sender, receiver) = mpsc::unbounded_channel();
         let emit: Emit = Arc::new(move |message| match message {
@@ -47,7 +52,7 @@ impl Bridge {
                 }
             }
         });
-        let engine = Arc::new(Engine::new(EngineConfig { launcher, host_env: Vec::new(), projects_root: None }, emit));
+        let engine = Arc::new(Engine::new(EngineConfig { launcher, host_env: Vec::new(), projects_root }, emit));
         Ok((Self { runtime: Some(runtime), engine }, receiver))
     }
 

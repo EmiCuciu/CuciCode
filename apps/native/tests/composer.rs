@@ -154,7 +154,7 @@ fn attachments_reach_the_cli_and_the_user_row_counts_them(cx: &mut TestAppContex
         let view = chat.read(cx);
         assert!(view.draft_attachments().is_empty());
         let rows = &view.transcript().rows;
-        assert!(matches!(&rows[0], Row::User { text, attachments: 2 } if text == "look at these"));
+        assert!(matches!(&rows[0], Row::User { text, attachments: 2, .. } if text == "look at these"));
         let Some(Row::Assistant { text }) = rows.iter().find(|row| matches!(row, Row::Assistant { .. })) else {
             panic!("no reply in {rows:?}");
         };

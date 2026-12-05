@@ -94,8 +94,68 @@ pub fn close(cx: &mut TestAppContext, window: WindowHandle<Root>) {
     cx.run_until_parked();
 }
 
+pub fn idle_cli() -> PathBuf {
+    fixture("tests/fixtures/idle-claude.mjs")
+}
+
+pub fn rich_cli() -> PathBuf {
+    fixture("tests/fixtures/rich-claude.mjs")
+}
+
+/// Points Claude Code's configuration folder (and so CuciCode's settings, the project list and the session folders that are
+/// not given explicitly) at a temporary folder for the whole test binary, so no test touches the real one.
+pub fn isolate_config() -> PathBuf {
+    static CONFIG: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    CONFIG
+        .get_or_init(|| {
+            let folder = std::env::temp_dir().join(format!("cucicode-native-config-{}", std::process::id()));
+            std::fs::create_dir_all(&folder).unwrap();
+            std::env::set_var("CLAUDE_CONFIG_DIR", &folder);
+            folder
+        })
+        .clone()
+}
+
+/// A project folder that is a git repository with one commit and one untracked file.
+pub fn git_project(name: &str) -> Project {
+    let project = temp_project(name);
+    let run = |args: &[&str]| {
+        let status = std::process::Command::new("git").arg("-C").arg(&project.path).args(args).output().unwrap().status;
+        assert!(status.success(), "git {args:?} failed");
+    };
+    run(&["init", "-q", "-b", "main"]);
+    run(&["config", "user.email", "test@example.com"]);
+    run(&["config", "user.name", "Test"]);
+    run(&["config", "commit.gpgsign", "false"]);
+    std::fs::write(Path::new(&project.path).join("tracked.txt"), "one\n").unwrap();
+    run(&["add", "."]);
+    run(&["commit", "-q", "-m", "first"]);
+    std::fs::write(Path::new(&project.path).join("untracked.txt"), "new\n").unwrap();
+    project
+}
+
+/// A stored session with one user and one assistant message per `(user uuid, assistant uuid, text)`.
+pub fn write_session(root: &Path, cwd: &Path, session_id: &str, turns: &[(&str, &str, &str)]) {
+    let folder = cucicode_agent::sessions::session_folder(root, cwd);
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut lines = Vec::new();
+    let mut parent: Option<String> = None;
+    for (user, assistant, text) in turns {
+        lines.push(json!({ "type": "user", "uuid": user, "parentUuid": parent, "sessionId": session_id, "timestamp": "2026-01-02T03:04:05.678Z", "message": { "role": "user", "content": text } }));
+        lines.push(json!({ "type": "assistant", "uuid": assistant, "parentUuid": user, "sessionId": session_id, "timestamp": "2026-01-02T03:04:06.000Z", "message": { "id": format!("msg-{assistant}"), "role": "assistant", "content": [{ "type": "text", "text": format!("re: {text}") }] } }));
+        parent = Some((*assistant).to_owned());
+    }
+    let text: String = lines.iter().map(|line| format!("{line}\n")).collect();
+    std::fs::write(folder.join(format!("{session_id}.jsonl")), text).unwrap();
+}
+
 pub fn start_app_in(cx: &mut TestAppContext, script: &Path, project: Project) -> (WindowHandle<Root>, Entity<AppView>, Entity<ChatView>) {
-    let (bridge, events) = bridge_with(node_launcher(script));
+    start_app_with_root(cx, script, project, None)
+}
+
+pub fn start_app_with_root(cx: &mut TestAppContext, script: &Path, project: Project, projects_root: Option<PathBuf>) -> (WindowHandle<Root>, Entity<AppView>, Entity<ChatView>) {
+    let (bridge, events) = Bridge::with_projects_root(node_launcher(script), projects_root).unwrap();
+    let bridge = Rc::new(bridge);
     let id = project.id.clone();
     let (window, app) = open(cx, move |window, cx| cx.new(|cx| AppView::new(bridge, events, window, cx)));
     cx.update_window(window.into(), |_, window, cx| {
