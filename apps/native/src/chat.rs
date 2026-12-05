@@ -14,14 +14,16 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Enter, Escape, IndentInline, InputEvent, MoveDown, MoveUp, Position, Textarea, TextareaState};
 use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
 use gpui_kit::component::notification::Notification;
+use gpui_kit::component::popover::Popover;
 use gpui_kit::component::progress::Progress;
 use gpui_kit::component::select::{Select, SelectEvent, SelectItem, SelectState};
 use gpui_kit::component::spinner::Spinner;
+use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{h_flex, v_flex, ActiveTheme, Icon, IconName, IndexPath, Sizable, StyledExt, WindowExt};
 use gpui_kit::{
-    div, prelude::*, px, AnyElement, ClipboardEntry, ClipboardItem, Context, Entity, ExternalPaths, IntoElement, KeyDownEvent, KeyUpEvent, ModifiersChangedEvent, PathPromptOptions, Render,
-    SharedString, Window,
+    div, prelude::*, px, AnyElement, ClipboardEntry, ClipboardItem, Context, Entity, EventEmitter, ExternalPaths, IntoElement, KeyDownEvent, KeyUpEvent, ModifiersChangedEvent, PathPromptOptions,
+    Render, SharedString, Window,
 };
 use serde_json::{json, Value};
 
@@ -29,12 +31,18 @@ use crate::attachments::{send_params, PendingAttachment, MAX_ATTACHMENTS};
 use crate::autocomplete::{caret_position, command_items, file_items, insert_mention, mention_query, merge_entries, slash_query, step, CommandEntry, MentionQuery, MenuItem};
 use crate::bridge::Bridge;
 use crate::format::{format_cost, format_share, shorten};
+use crate::git_badge::{read_badge, GitBadge, GIT_REFRESH_INTERVAL};
 use crate::info::{parse_commands, parse_context, parse_history, parse_models, pick_model, ModelChoice};
+use crate::mcp::{connected_count, parse_mcp_servers, toggle_params, McpServer};
+use crate::pickers::{current_style, effort_levels, style_choices, DEFAULT_EFFORT_LABEL};
 use crate::pipelines::dock::RunDock;
+use crate::preferences::ChatDefaults;
 use crate::question::{self, Question};
 use crate::queue::{MessageQueue, QueuedMessage};
+use crate::rewind::{fork_params, parse_rewind, rewind_params};
 use crate::rows::render_row;
-use crate::timeline::{Row, RunState, Transcript};
+use crate::session_list::forked_session_id;
+use crate::timeline::{ends_turn, Row, RunState, Transcript};
 use crate::transcript::outgoing;
 use crate::voice::{append_transcript, TranscriptSink, VoiceControl};
 
@@ -44,6 +52,17 @@ const MIN_COMPOSER_ROWS: usize = 1;
 const MAX_COMPOSER_ROWS: usize = 8;
 const HEADER_SELECT_WIDTH: f32 = 150.0;
 const MODE_SELECT_WIDTH: f32 = 170.0;
+const EFFORT_SELECT_WIDTH: f32 = 140.0;
+const STYLE_SELECT_WIDTH: f32 = 190.0;
+const MCP_POPOVER_WIDTH: f32 = 320.0;
+const STYLE_PLACEHOLDER: &str = "Style";
+const BUSY_EFFORT_MESSAGE: &str = "Wait for the turn to end before changing the effort: it restarts the session";
+const NO_SESSION_MESSAGE: &str = "Send a message first: there is no stored session to work on yet";
+const OUTPUT_STYLE_SETTING: &str = "outputStyle";
+const REWIND_TITLE: &str = "Rewind files";
+const REWIND_CONFIRM: &str = "Restore files";
+const MCP_BUTTON_LABEL: &str = "MCP";
+const NO_MCP_LABEL: &str = "No MCP servers in this session.";
 const MENU_WIDTH: f32 = 240.0;
 const METER_WIDTH: f32 = 64.0;
 const METER_HEIGHT: f32 = 4.0;
@@ -109,6 +128,13 @@ pub struct CompletionMenu {
     mention: Option<MentionQuery>,
 }
 
+/// What a chat asks of the app around it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChatRequest {
+    /// Open a stored session, for example a fork, in a new tab.
+    OpenSession { session_id: String, title: String },
+}
+
 /// The chat screen of one project.
 pub struct ChatView {
     chat_id: String,
@@ -121,8 +147,14 @@ pub struct ChatView {
     input: Entity<TextareaState>,
     model_select: Entity<SelectState<Vec<Choice>>>,
     mode_select: Entity<SelectState<Vec<Choice>>>,
+    effort_select: Entity<SelectState<Vec<Choice>>>,
+    style_select: Entity<SelectState<Vec<Choice>>>,
     models: Vec<ModelChoice>,
     requested_model: Option<String>,
+    requested_effort: Option<String>,
+    output_style: Option<String>,
+    mcp_servers: Vec<McpServer>,
+    git: Option<GitBadge>,
     permission_mode: String,
     link: Link,
     open_generation: u64,
@@ -143,6 +175,21 @@ pub struct ChatView {
 
 fn permission_choices() -> Vec<Choice> {
     PERMISSION_MODES.iter().map(|(value, title)| Choice { value: (*value).to_owned(), title: (*title).into() }).collect()
+}
+
+fn effort_choices(models: &[ModelChoice], selected: Option<&str>) -> Vec<Choice> {
+    let default = Choice { value: String::new(), title: DEFAULT_EFFORT_LABEL.into() };
+    std::iter::once(default).chain(effort_levels(models, selected).into_iter().map(|level| Choice { title: level.clone().into(), value: level })).collect()
+}
+
+fn style_items(info: Option<&Value>, current: Option<&str>) -> Vec<Choice> {
+    style_choices(info, current).into_iter().map(|style| Choice { title: style.clone().into(), value: style }).collect()
+}
+
+impl EventEmitter<ChatRequest> for ChatView {}
+
+fn servers_empty(empty: bool, color: gpui_kit::Hsla) -> Option<AnyElement> {
+    empty.then(|| div().text_sm().text_color(color).child(NO_MCP_LABEL).into_any_element())
 }
 
 impl ChatView {
@@ -170,12 +217,33 @@ impl ChatView {
             }
         })
         .detach();
+        let effort_select = cx.new(|cx| SelectState::new(effort_choices(&[], None), Some(IndexPath::new(0)), window, cx));
+        cx.subscribe_in(&effort_select, window, |view: &mut Self, _, event: &SelectEvent<Vec<Choice>>, window, cx| {
+            if let SelectEvent::Confirm(Some(value)) = event {
+                view.change_effort(value.clone(), window, cx);
+            }
+        })
+        .detach();
+        let style_select = cx.new(|cx| SelectState::new(style_items(None, None), None, window, cx));
+        cx.subscribe_in(&style_select, window, |view: &mut Self, _, event: &SelectEvent<Vec<Choice>>, window, cx| {
+            if let SelectEvent::Confirm(Some(value)) = event {
+                view.change_output_style(value.clone(), window, cx);
+            }
+        })
+        .detach();
+        cx.spawn_in(window, async move |this, cx| loop {
+            cx.background_executor().timer(GIT_REFRESH_INTERVAL).await;
+            if this.update_in(cx, |view, window, cx| view.refresh_git(window, cx)).is_err() {
+                break;
+            }
+        })
+        .detach();
         let chat = cx.entity().downgrade();
         let deliver: TranscriptSink = Rc::new(move |text, window, cx| {
             chat.update(cx, |view, cx| view.insert_transcript(&text, window, cx)).ok();
         });
         let voice = cx.new(|cx| VoiceControl::new(deliver, cx));
-        Self {
+        let mut view = Self {
             chat_id,
             cwd,
             name: name.into(),
@@ -186,6 +254,12 @@ impl ChatView {
             input,
             model_select,
             mode_select,
+            effort_select,
+            style_select,
+            requested_effort: None,
+            output_style: None,
+            mcp_servers: Vec::new(),
+            git: None,
             models: Vec::new(),
             requested_model: None,
             permission_mode: DEFAULT_PERMISSION_MODE.to_owned(),
@@ -204,7 +278,61 @@ impl ChatView {
             dock: None,
             expanded: HashSet::new(),
             chosen: HashMap::new(),
+        };
+        view.refresh_git(window, cx);
+        view
+    }
+
+    /// Starts this chat with the user's defaults: model, effort and permission mode. Call before the session opens.
+    pub fn apply_defaults(&mut self, defaults: &ChatDefaults, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(model) = &defaults.model {
+            self.requested_model = Some(model.clone());
         }
+        if let Some(effort) = &defaults.effort {
+            self.requested_effort = Some(effort.clone());
+            self.effort_select.update(cx, |select, cx| select.set_selected_value(effort, window, cx));
+        }
+        if let Some(mode) = defaults.permission_mode.as_ref().filter(|mode| PERMISSION_MODES.iter().any(|(value, _)| value == mode)) {
+            self.permission_mode = mode.clone();
+            self.mode_select.update(cx, |select, cx| select.set_selected_value(mode, window, cx));
+        }
+        cx.notify();
+    }
+
+    /// The branch and uncommitted-changes badge, once git has answered.
+    pub fn git(&self) -> Option<&GitBadge> {
+        self.git.as_ref()
+    }
+
+    /// The MCP servers of the session, as `chat.info` last reported them.
+    pub fn mcp_servers(&self) -> &[McpServer] {
+        &self.mcp_servers
+    }
+
+    /// The effort picked for this chat; `None` leaves it to the model.
+    pub fn requested_effort(&self) -> Option<&str> {
+        self.requested_effort.as_deref()
+    }
+
+    /// The output style in force.
+    pub fn output_style(&self) -> Option<&str> {
+        self.output_style.as_deref()
+    }
+
+    /// Reads the project's branch and uncommitted-changes count off the UI thread.
+    pub fn refresh_git(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let folder = PathBuf::from(&self.cwd);
+        cx.spawn_in(window, async move |this, cx| {
+            let badge = cx.background_spawn(async move { read_badge(&folder) }).await;
+            this.update_in(cx, |view, _, cx| {
+                if view.git != badge {
+                    view.git = badge;
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// The conversation shown.
@@ -434,6 +562,9 @@ impl ChatView {
             if let Some(model) = &self.requested_model {
                 object.insert("model".into(), json!(model));
             }
+            if let Some(effort) = &self.requested_effort {
+                object.insert("effort".into(), json!(effort));
+            }
         }
         cx.notify();
         self.call("chat.open", params, window, cx, move |view, answer, window, cx| {
@@ -566,24 +697,166 @@ impl ChatView {
             self.transcript.set_context(used, max);
         }
         self.reported_commands = parse_commands(info);
+        self.mcp_servers = parse_mcp_servers(info);
         let models = parse_models(info);
         if !models.is_empty() && models != self.models {
             let choices: Vec<Choice> = models.iter().map(|model| Choice { value: model.value.clone(), title: model.name.clone().into() }).collect();
             let picked = pick_model(&models, self.requested_model.as_deref(), self.transcript.model.as_deref()).map(|model| model.value.clone());
+            let efforts = effort_choices(&models, picked.as_deref());
+            let effort = self.requested_effort.clone().unwrap_or_default();
             self.model_select.update(cx, |select, cx| {
                 select.set_items(choices, window, cx);
                 if let Some(value) = &picked {
                     select.set_selected_value(value, window, cx);
                 }
             });
+            self.effort_select.update(cx, |select, cx| {
+                select.set_items(efforts, window, cx);
+                select.set_selected_value(&effort, window, cx);
+            });
             self.models = models;
         }
+        if self.output_style.is_none() {
+            self.output_style = current_style(info);
+        }
+        let styles = style_items(Some(info), self.output_style.as_deref());
+        let style = self.output_style.clone();
+        self.style_select.update(cx, |select, cx| {
+            select.set_items(styles, window, cx);
+            if let Some(style) = &style {
+                select.set_selected_value(style, window, cx);
+            }
+        });
         cx.notify();
+    }
+
+    /// Switches the effort of this chat. The CLI takes it only at start, so an open session restarts and resumes where it was.
+    pub fn change_effort(&mut self, value: String, window: &mut Window, cx: &mut Context<Self>) {
+        let effort = Some(value).filter(|value| !value.is_empty());
+        if self.requested_effort == effort {
+            return;
+        }
+        if self.link == Link::Open && self.is_busy() {
+            let previous = self.requested_effort.clone().unwrap_or_default();
+            self.effort_select.update(cx, |select, cx| select.set_selected_value(&previous, window, cx));
+            window.push_notification(Notification::error(BUSY_EFFORT_MESSAGE), cx);
+            return;
+        }
+        self.requested_effort = effort;
+        if self.link == Link::Open {
+            let session = self.transcript.session_id.clone();
+            self.open(session, window, cx);
+        }
+    }
+
+    /// Switches the output style: in an open session through the engine, otherwise in the project's local settings.
+    pub fn change_output_style(&mut self, style: String, window: &mut Window, cx: &mut Context<Self>) {
+        if self.output_style.as_deref() == Some(style.as_str()) {
+            return;
+        }
+        self.output_style = Some(style.clone());
+        if self.link == Link::Open {
+            self.call("chat.setOutputStyle", json!({ "chatId": self.chat_id, "style": style }), window, cx, |view, answer, window, cx| match answer {
+                Ok(_) => view.refresh_info(window, cx),
+                Err(error) => view.fail("chat.setOutputStyle", error, window, cx),
+            });
+            return;
+        }
+        let project = PathBuf::from(&self.cwd);
+        cx.spawn_in(window, async move |this, cx| {
+            let saved = cx
+                .background_spawn(async move {
+                    let locations = cucicode_core::settings::claude::SettingsLocations::system()?;
+                    cucicode_core::settings::claude::set_value(&locations, cucicode_core::settings::claude::Scope::Local, Some(&project), OUTPUT_STYLE_SETTING, Some(json!(style)))
+                })
+                .await;
+            this.update_in(cx, |view, window, cx| {
+                if let Err(error) = saved {
+                    view.fail("Saving the style", error.to_string(), window, cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Turns one MCP server of this chat on or off, then reads the servers again.
+    pub fn toggle_mcp(&mut self, server: &str, enabled: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let params = toggle_params(&self.chat_id, server, enabled);
+        self.call("chat.toggleMcpServer", params, window, cx, |view, answer, window, cx| match answer {
+            Ok(_) => view.refresh_info(window, cx),
+            Err(error) => view.fail("chat.toggleMcpServer", error, window, cx),
+        });
+    }
+
+    fn user_message_id(&self, index: usize) -> Option<String> {
+        match self.transcript.rows.get(index) {
+            Some(Row::User { message_id, .. }) => Some(message_id.clone()),
+            _ => None,
+        }
+    }
+
+    /// Previews restoring the files Claude edited after the user message at `index`, then asks before doing it.
+    pub fn request_rewind(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(message_id) = self.user_message_id(index) else {
+            return;
+        };
+        let params = rewind_params(&self.chat_id, &message_id, true);
+        self.call("chat.rewind", params, window, cx, move |view, answer, window, cx| match answer {
+            Err(error) => view.fail("chat.rewind", error, window, cx),
+            Ok(answer) => {
+                let preview = parse_rewind(&answer);
+                if !preview.can_rewind {
+                    window.push_notification(Notification::error(preview.refusal()), cx);
+                    return;
+                }
+                let chat = cx.entity();
+                let question = SharedString::from(format!("{} Shell commands and subagent edits are not undone.", preview.question()));
+                window.open_alert_dialog(cx, move |dialog, _, _| {
+                    let (chat, message_id) = (chat.clone(), message_id.clone());
+                    dialog.confirm().title(REWIND_TITLE).description(question.clone()).ok_text(REWIND_CONFIRM).on_ok(move |_, window, cx| {
+                        chat.update(cx, |view, cx| view.apply_rewind(&message_id, window, cx));
+                        true
+                    })
+                });
+            }
+        });
+    }
+
+    /// Restores the files Claude edited after the message `message_id`.
+    pub fn apply_rewind(&mut self, message_id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let params = rewind_params(&self.chat_id, message_id, false);
+        self.call("chat.rewind", params, window, cx, |view, answer, window, cx| match answer {
+            Err(error) => view.fail("chat.rewind", error, window, cx),
+            Ok(answer) => {
+                let result = parse_rewind(&answer);
+                let note = if result.can_rewind { Notification::success(result.restored()) } else { Notification::error(result.refusal()) };
+                window.push_notification(note, cx);
+            }
+        });
+    }
+
+    /// Forks the conversation at the user message at `index` into a new stored session and asks the app to open it in a new tab.
+    pub fn fork_from(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(message_id) = self.user_message_id(index) else {
+            return;
+        };
+        let Some(session_id) = self.transcript.session_id.clone() else {
+            window.push_notification(Notification::error(NO_SESSION_MESSAGE), cx);
+            return;
+        };
+        let title = format!("{} (fork)", self.tab_title());
+        let params = fork_params(&self.cwd, &session_id, &self.chat_id, &message_id);
+        self.call("sessions.fork", params, window, cx, move |view, answer, window, cx| match answer.map(|answer| forked_session_id(&answer)) {
+            Ok(Some(session_id)) => cx.emit(ChatRequest::OpenSession { session_id, title }),
+            Ok(None) => view.fail("sessions.fork", "the engine returned no session id".to_owned(), window, cx),
+            Err(error) => view.fail("sessions.fork", error, window, cx),
+        });
     }
 
     /// Folds an engine event into the transcript and keeps the scroller in step; when a turn ends, the next queued message goes out.
     pub fn apply_event(&mut self, event: TimelineEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let turn_ended = matches!(event, TimelineEvent::Result { .. });
+        let turn_ended = ends_turn(&event);
         self.transcript.apply(event);
         if turn_ended {
             self.in_flight = false;
@@ -591,6 +864,7 @@ impl ChatView {
         self.sync_scroller(cx);
         if turn_ended {
             self.refresh_info(window, cx);
+            self.refresh_git(window, cx);
             self.pump(window, cx);
         }
         cx.notify();
@@ -848,20 +1122,72 @@ impl ChatView {
         meter.into_any_element()
     }
 
-    fn header(&self, cx: &gpui_kit::App) -> impl IntoElement {
+    fn git_label(&self, cx: &gpui_kit::App) -> Option<AnyElement> {
+        let badge = self.git.as_ref()?;
         let theme = cx.theme();
-        h_flex()
-            .gap_3()
-            .px_4()
-            .py_2()
+        let color = if badge.changed > 0 { theme.warning } else { theme.muted_foreground };
+        Some(
+            h_flex()
+                .id("git-badge")
+                .test_support()
+                .gap_1()
+                .items_center()
+                .text_xs()
+                .text_color(color)
+                .child(Icon::new(AssetIcon::GitBranch).xsmall())
+                .child(badge.branch.clone())
+                .child(div().id("git-changes").test_support().child(format!("· {}", badge.changes_label())))
+                .into_any_element(),
+        )
+    }
+
+    fn mcp_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let chat = cx.entity();
+        let connected = connected_count(&self.mcp_servers);
+        let label = if self.mcp_servers.is_empty() { MCP_BUTTON_LABEL.to_owned() } else { format!("{MCP_BUTTON_LABEL} {connected}/{}", self.mcp_servers.len()) };
+        Popover::new("mcp-popover").trigger(Button::new("mcp").ghost().small().label(label)).content(move |_, _, cx| {
+            let (servers, theme) = (chat.read(cx).mcp_servers.clone(), cx.theme().clone());
+            let rows = servers.into_iter().enumerate().map(|(index, server)| {
+                let chat = chat.clone();
+                let name = server.name.clone();
+                let color = if server.status.is_on() { theme.muted_foreground } else { theme.border };
+                v_flex()
+                    .id(("mcp-server", index))
+                    .gap_1()
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .items_center()
+                            .child(div().flex_1().min_w_0().truncate().text_sm().child(server.name.clone()))
+                            .child(div().text_xs().text_color(color).child(server.status.label()))
+                            .child(Switch::new(("mcp-toggle", index)).checked(server.status.is_on()).on_change(move |enabled, window, cx| {
+                                let name = name.clone();
+                                let enabled = *enabled;
+                                chat.update(cx, |view, cx| view.toggle_mcp(&name, enabled, window, cx));
+                            })),
+                    )
+                    .children(server.error.map(|error| div().text_xs().text_color(theme.danger).child(error)))
+            });
+            let empty = servers_empty(chat.read(cx).mcp_servers.is_empty(), theme.muted_foreground);
+            v_flex().w(px(MCP_POPOVER_WIDTH)).gap_2().children(empty).children(rows)
+        })
+    }
+
+    fn header(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        let border = theme.border;
+        let git = self.git_label(cx);
+        let top = h_flex().gap_3().items_center().child(div().font_semibold().child(self.name.clone())).children(git).child(div().flex_1().child(self.run_indicator(cx))).child(self.meter(cx));
+        let pickers = h_flex()
+            .flex_wrap()
+            .gap_2()
             .items_center()
-            .border_b_1()
-            .border_color(theme.border)
-            .child(div().font_semibold().child(self.name.clone()))
-            .child(div().flex_1().child(self.run_indicator(cx)))
-            .child(self.meter(cx))
             .child(Select::new(&self.model_select).id("model").small().placeholder(MODEL_PLACEHOLDER).w(px(HEADER_SELECT_WIDTH)).menu_width(px(MENU_WIDTH)))
+            .child(Select::new(&self.effort_select).id("effort").small().w(px(EFFORT_SELECT_WIDTH)).menu_width(px(MENU_WIDTH)))
+            .child(Select::new(&self.style_select).id("output-style").small().placeholder(STYLE_PLACEHOLDER).w(px(STYLE_SELECT_WIDTH)).menu_width(px(MENU_WIDTH)))
             .child(Select::new(&self.mode_select).id("permission-mode").small().w(px(MODE_SELECT_WIDTH)).menu_width(px(MENU_WIDTH)))
+            .child(self.mcp_button(cx));
+        v_flex().gap_2().px_4().py_2().border_b_1().border_color(border).child(top).child(pickers)
     }
 
     fn completion_menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {

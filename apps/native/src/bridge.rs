@@ -57,11 +57,21 @@ impl Bridge {
 
     /// Starts the engine with a given launcher, for example a fake CLI in tests; it has no pipelines.
     pub fn with_launcher(launcher: Launcher) -> std::io::Result<(Self, mpsc::UnboundedReceiver<ChatEvent>)> {
-        Self::with_pipelines(launcher, None)
+        Self::with_projects_root(launcher, None)
+    }
+
+    /// Starts the engine with a given launcher and a given folder for the stored sessions, for example a temporary one in tests; it has no pipelines.
+    pub fn with_projects_root(launcher: Launcher, projects_root: Option<std::path::PathBuf>) -> std::io::Result<(Self, mpsc::UnboundedReceiver<ChatEvent>)> {
+        Self::with_options(launcher, None, projects_root)
     }
 
     /// Starts the engine with a launcher and, when given, a pipeline host built from `setup`.
     pub fn with_pipelines(launcher: Launcher, setup: Option<PipelineSetup>) -> std::io::Result<(Self, mpsc::UnboundedReceiver<ChatEvent>)> {
+        Self::with_options(launcher, setup, None)
+    }
+
+    /// Starts the engine with a launcher, an optional pipeline host and an optional folder for the stored sessions.
+    pub fn with_options(launcher: Launcher, setup: Option<PipelineSetup>, projects_root: Option<std::path::PathBuf>) -> std::io::Result<(Self, mpsc::UnboundedReceiver<ChatEvent>)> {
         let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().thread_name("cucicode-engine").build()?;
         let (sender, receiver) = mpsc::unbounded_channel();
         let emit: Emit = Arc::new(move |message| match message {
@@ -85,7 +95,7 @@ impl Bridge {
                 }
             }
         });
-        let mut engine = Engine::new(EngineConfig { launcher, host_env: Vec::new(), projects_root: None }, emit);
+        let mut engine = Engine::new(EngineConfig { launcher, host_env: Vec::new(), projects_root }, emit);
         if let Some(host) = &host {
             engine = engine.with_tools(host.tool_provider());
         }

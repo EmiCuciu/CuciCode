@@ -7,6 +7,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use cucicode_agent::events::{SessionSummary, TimelineEvent};
 use cucicode_core::projects::{self, Project};
+use cucicode_core::settings::claude::SettingsLocations;
+use cucicode_core::settings::cucicode::user_settings_path;
 use gpui_kit::assets::IconName as AssetIcon;
 use gpui_kit::base::TestSupportExt;
 use gpui_kit::component::button::{Button, ButtonVariants};
@@ -16,21 +18,28 @@ use gpui_kit::{div, prelude::*, px, AnyElement, Context, Entity, FocusHandle, In
 use serde_json::json;
 use tokio::sync::mpsc::UnboundedReceiver;
 
+use crate::addons_screen::AddonsView;
 use crate::bridge::{Bridge, ChatEvent};
-use crate::chat::ChatView;
-use crate::format::relative_age;
+use crate::chat::{ChatRequest, ChatView};
 use crate::inbox::{self, WaitingChat};
 use crate::info::parse_sessions;
+use crate::nav::Screen;
 use crate::pipelines::bar::PluginBar;
 use crate::pipelines::dock::RunDock;
 use crate::pipelines::drawer::drawer;
 use crate::pipelines::hub::{DrawerTab, Hub, HubEvent, Overlay, ProjectRef};
 use crate::pipelines::logic::is_run_chat;
 use crate::pipelines::report::report_overlay;
+use crate::preferences::{AppPreferences, ChatDefaults};
+use crate::session_list::{delete_params, rename_params, SESSION_REFRESH_INTERVAL};
+use crate::session_panel::{confirm_delete, SessionPanel};
+use crate::settings_screen::{apply_theme, gear_icon, SettingsEvent, SettingsView};
+use crate::stories_screen::StoriesView;
 use crate::tabs::{Tab, Tabs};
 use crate::tasks::TasksPanel;
 use crate::terminal::{TerminalPanel, ToggleTerminal};
-use crate::timeline::RunState;
+use crate::timeline::{ends_turn, RunState};
+use crate::usage_screen::UsageView;
 
 const SIDEBAR_WIDTH: f32 = 260.0;
 const SESSION_LIMIT: u32 = 50;
@@ -51,6 +60,16 @@ pub struct AppView {
     selected: Option<String>,
     sessions: Vec<SessionSummary>,
     tabs: Tabs<Entity<ChatView>>,
+    screen: Screen,
+    panel: SessionPanel,
+    preferences: AppPreferences,
+    defaults: ChatDefaults,
+    settings_path: Option<PathBuf>,
+    projects_after_settings: bool,
+    settings: Option<Entity<SettingsView>>,
+    usage: Option<Entity<UsageView>>,
+    stories: Option<Entity<StoriesView>>,
+    addons: Option<Entity<AddonsView>>,
     terminal: Entity<TerminalPanel>,
     hub: Entity<Hub>,
     plugin_bar: Entity<PluginBar>,
@@ -81,6 +100,14 @@ impl AppView {
             }
         })
         .detach();
+        cx.spawn_in(window, async move |this, cx| loop {
+            cx.background_executor().timer(SESSION_REFRESH_INTERVAL).await;
+            if this.update_in(cx, |app, window, cx| app.refresh_sessions(window, cx)).is_err() {
+                break;
+            }
+        })
+        .detach();
+        let panel = SessionPanel::new(window, cx);
         let terminal = cx.new(|cx| TerminalPanel::new(PathBuf::new(), window, cx));
         let hub = cx.new(|cx| Hub::new(Rc::clone(&bridge), cx));
         cx.subscribe_in(&hub, window, |app, _, event: &HubEvent, window, cx| app.on_hub_event(event.clone(), window, cx)).detach();
@@ -89,7 +116,333 @@ impl AppView {
         let tasks = cx.new(|cx| TasksPanel::new(hub.clone(), window, cx));
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        Self { bridge, projects: Vec::new(), selected: None, sessions: Vec::new(), tabs: Tabs::default(), terminal, hub, plugin_bar, tasks, focus }
+        Self {
+            bridge,
+            projects: Vec::new(),
+            selected: None,
+            sessions: Vec::new(),
+            tabs: Tabs::default(),
+            terminal,
+            hub,
+            plugin_bar,
+            tasks,
+            focus,
+            screen: Screen::default(),
+            panel,
+            preferences: AppPreferences::default(),
+            defaults: ChatDefaults::default(),
+            settings_path: None,
+            projects_after_settings: false,
+            settings: None,
+            usage: None,
+            stories: None,
+            addons: None,
+        }
+    }
+
+    /// Where the user settings file lives, for the settings the Tauri app shares; `None` keeps settings in memory only.
+    pub fn use_settings_file(&mut self, path: Option<PathBuf>) {
+        self.settings_path = path;
+    }
+
+    /// Reads the shared settings (prewarm, theme, defaults) off the UI thread and applies them.
+    pub fn load_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.settings_path.is_none() {
+            self.settings_path = user_settings_path().ok();
+        }
+        let path = self.settings_path.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let loaded = cx
+                .background_spawn(async move {
+                    let preferences = match &path {
+                        Some(path) => crate::preferences::load_preferences(path)?,
+                        None => AppPreferences::default(),
+                    };
+                    Ok::<_, cucicode_core::error::AppError>((preferences, crate::preferences::load_defaults(None)?))
+                })
+                .await;
+            this.update_in(cx, |app, window, cx| {
+                match loaded {
+                    Ok((preferences, defaults)) => {
+                        app.preferences = preferences;
+                        app.defaults = defaults;
+                        apply_theme(preferences.theme, window, cx);
+                        cx.notify();
+                    }
+                    Err(error) => app.report("Reading the settings", error.to_string(), window, cx),
+                }
+                if std::mem::take(&mut app.projects_after_settings) {
+                    app.load_projects(window, cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Reads the shared settings, then the projects, so the first project is opened with prewarm and the defaults in force.
+    pub fn start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.projects_after_settings = true;
+        self.load_settings(window, cx);
+    }
+
+    /// The screen in the main panel.
+    pub fn screen(&self) -> Screen {
+        self.screen
+    }
+
+    /// The settings screen, once it has been opened.
+    pub fn settings(&self) -> Option<&Entity<SettingsView>> {
+        self.settings.as_ref()
+    }
+
+    /// The Usage screen, once it has been opened.
+    pub fn usage(&self) -> Option<&Entity<UsageView>> {
+        self.usage.as_ref()
+    }
+
+    /// The Stories screen, once it has been opened.
+    pub fn stories(&self) -> Option<&Entity<StoriesView>> {
+        self.stories.as_ref()
+    }
+
+    /// The Add-ons screen, once it has been opened.
+    pub fn addons(&self) -> Option<&Entity<AddonsView>> {
+        self.addons.as_ref()
+    }
+
+    /// The shared preferences in force.
+    pub fn preferences(&self) -> AppPreferences {
+        self.preferences
+    }
+
+    /// The defaults new chats start with.
+    pub fn defaults(&self) -> &ChatDefaults {
+        &self.defaults
+    }
+
+    /// The projects of the sidebar.
+    pub fn projects(&self) -> &[Project] {
+        &self.projects
+    }
+
+    /// Shows a screen; the screens over core data read what they show when they first appear.
+    pub fn show_screen(&mut self, screen: Screen, window: &mut Window, cx: &mut Context<Self>) {
+        self.screen = screen;
+        let project_path = self.selected_project().map(|project| PathBuf::from(&project.path));
+        match screen {
+            Screen::Chat => {}
+            Screen::Usage => {
+                let names = self.project_names();
+                let usage = self.usage.get_or_insert_with(|| cx.new(|_| UsageView::new())).clone();
+                usage.update(cx, |usage, cx| {
+                    usage.set_projects(names, cx);
+                    usage.refresh(window, cx);
+                });
+            }
+            Screen::Stories => {
+                let stories = match &self.stories {
+                    Some(stories) => stories.clone(),
+                    None => {
+                        let stories = cx.new(|cx| StoriesView::new(window, cx));
+                        self.stories = Some(stories.clone());
+                        stories
+                    }
+                };
+                stories.update(cx, |stories, cx| stories.set_project(project_path, window, cx));
+            }
+            Screen::Addons => {
+                let addons = match &self.addons {
+                    Some(addons) => addons.clone(),
+                    None => {
+                        let addons = cx.new(|cx| AddonsView::new(window, cx));
+                        self.addons = Some(addons.clone());
+                        addons
+                    }
+                };
+                addons.update(cx, |addons, cx| addons.set_project(project_path, window, cx));
+            }
+            Screen::Settings => {
+                let settings = self.settings_view(window, cx);
+                let list = self.projects.clone();
+                settings.update(cx, |settings, cx| {
+                    settings.set_projects(list, cx);
+                    settings.show(self.preferences, self.defaults.clone(), window, cx);
+                    settings.load(window, cx);
+                });
+            }
+        }
+        cx.notify();
+    }
+
+    fn project_names(&self) -> Vec<(String, String)> {
+        self.projects.iter().map(|project| (project.id.clone(), project.name.clone())).collect()
+    }
+
+    fn settings_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<SettingsView> {
+        if let Some(settings) = &self.settings {
+            return settings.clone();
+        }
+        let path = self.settings_path.clone();
+        let settings = cx.new(|cx| SettingsView::new(path, SettingsLocations::system().ok(), window, cx));
+        cx.subscribe_in(&settings, window, |app, _, event: &SettingsEvent, window, cx| app.on_settings_event(event, window, cx)).detach();
+        self.settings = Some(settings.clone());
+        settings
+    }
+
+    fn on_settings_event(&mut self, event: &SettingsEvent, window: &mut Window, cx: &mut Context<Self>) {
+        match event {
+            SettingsEvent::AddProject => self.add_project(window, cx),
+            SettingsEvent::RemoveProject(id) => self.remove_project(id, window, cx),
+            SettingsEvent::MoveProject { id, delta } => self.move_project(id, *delta, window, cx),
+            SettingsEvent::PreferencesChanged(preferences) => self.preferences = *preferences,
+            SettingsEvent::DefaultsChanged(defaults) => self.defaults = defaults.clone(),
+        }
+    }
+
+    fn sync_settings_projects(&mut self, cx: &mut Context<Self>) {
+        let list = self.projects.clone();
+        if let Some(settings) = &self.settings {
+            settings.update(cx, |settings, cx| settings.set_projects(list, cx));
+        }
+    }
+
+    /// Removes a project from the list; its tabs close and its stored sessions stay on disk.
+    pub fn remove_project(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let id = id.to_owned();
+        let stale: Vec<String> = self.tabs.iter().filter(|tab| tab.project_id == id).map(|tab| tab.chat_id.clone()).collect();
+        for chat_id in stale {
+            self.close_tab(&chat_id, window, cx);
+        }
+        cx.spawn_in(window, async move |this, cx| {
+            let removed = cx.background_spawn(async move { projects::remove(&id).and_then(|()| projects::list()) }).await;
+            this.update_in(cx, |app, window, cx| match removed {
+                Ok(list) => app.set_projects(list, window, cx),
+                Err(error) => app.report("Removing the project", error.to_string(), window, cx),
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Moves a project up (`delta` -1) or down (`delta` 1) in the list and stores the order.
+    pub fn move_project(&mut self, id: &str, delta: i32, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(position) = self.projects.iter().position(|project| project.id == id) else {
+            return;
+        };
+        let target = position as i64 + i64::from(delta);
+        if target < 0 || target >= self.projects.len() as i64 {
+            return;
+        }
+        self.projects.swap(position, target as usize);
+        let ids: Vec<String> = self.projects.iter().map(|project| project.id.clone()).collect();
+        self.sync_settings_projects(cx);
+        cx.notify();
+        cx.spawn_in(window, async move |this, cx| {
+            let stored = cx.background_spawn(async move { projects::reorder(&ids) }).await;
+            this.update_in(cx, |app, window, cx| {
+                if let Err(error) = stored {
+                    app.report("Ordering the projects", error.to_string(), window, cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Starts renaming a session in the sidebar.
+    pub fn begin_rename(&mut self, session_id: &str, title: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.panel.begin_rename(session_id, title, window, cx);
+        cx.notify();
+    }
+
+    /// Stops renaming without saving.
+    pub fn cancel_rename(&mut self, cx: &mut Context<Self>) {
+        self.panel.cancel_rename();
+        cx.notify();
+    }
+
+    /// Saves the title typed in the sidebar; a blank title changes nothing.
+    pub fn commit_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((session_id, title)) = self.panel.finish_rename(cx) {
+            self.rename_session(&session_id, &title, window, cx);
+        }
+        cx.notify();
+    }
+
+    /// Renames a stored session; open tabs of it take the new title.
+    pub fn rename_session(&mut self, session_id: &str, title: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(project) = self.selected_project().cloned() else {
+            return;
+        };
+        let request = self.bridge.request("sessions.rename", rename_params(&project.path, session_id, title));
+        let (session_id, title) = (session_id.to_owned(), title.to_owned());
+        cx.spawn_in(window, async move |this, cx| {
+            let answer = request.await;
+            this.update_in(cx, |app, window, cx| match answer {
+                Ok(_) => {
+                    app.retitle_tabs(&session_id, &title, cx);
+                    app.refresh_sessions(window, cx);
+                }
+                Err(error) => app.report("Renaming the session", error, window, cx),
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn retitle_tabs(&mut self, session_id: &str, title: &str, cx: &mut Context<Self>) {
+        for tab in self.tabs.iter() {
+            let chat = tab.payload.clone();
+            if chat.read(cx).transcript().session_id.as_deref() == Some(session_id) {
+                chat.update(cx, |chat, cx| chat.set_title(Some(title.to_owned()), cx));
+            }
+        }
+    }
+
+    /// Asks before deleting a stored session.
+    pub fn confirm_delete(&mut self, session_id: &str, title: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let app = cx.entity();
+        let session_id = session_id.to_owned();
+        confirm_delete(title, window, cx, move |window, cx| {
+            let session_id = session_id.clone();
+            app.update(cx, |app, cx| app.delete_session(&session_id, window, cx));
+        });
+    }
+
+    /// Deletes a stored session and closes the tabs that show it.
+    pub fn delete_session(&mut self, session_id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(project) = self.selected_project().cloned() else {
+            return;
+        };
+        let request = self.bridge.request("sessions.delete", delete_params(&project.path, session_id));
+        let session_id = session_id.to_owned();
+        cx.spawn_in(window, async move |this, cx| {
+            let answer = request.await;
+            this.update_in(cx, |app, window, cx| match answer {
+                Ok(_) => {
+                    let open: Vec<String> = app.tabs.iter().filter(|tab| tab.payload.read(cx).transcript().session_id.as_deref() == Some(session_id.as_str())).map(|tab| tab.chat_id.clone()).collect();
+                    for chat_id in open {
+                        app.close_tab(&chat_id, window, cx);
+                    }
+                    app.refresh_sessions(window, cx);
+                }
+                Err(error) => app.report("Deleting the session", error, window, cx),
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// The text in the session search box.
+    pub fn session_search(&self, cx: &gpui_kit::App) -> String {
+        self.panel.search_text(cx)
+    }
+
+    /// Fills the session search box.
+    pub fn set_session_search(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.panel.set_search_text(text, window, cx);
+        cx.notify();
     }
 
     /// The pipelines' controller.
@@ -283,6 +636,7 @@ impl AppView {
         };
         let known = self.tabs.latest_of(&project.id).map(|tab| tab.chat_id.clone());
         self.selected = Some(project.id.clone());
+        self.screen = Screen::Chat;
         self.sessions.clear();
         match known {
             Some(chat_id) => {
@@ -311,20 +665,40 @@ impl AppView {
         let chat_id = self.tabs.next_chat_id(&project.id);
         let bridge = Rc::clone(&self.bridge);
         let chat = cx.new(|cx| ChatView::new(chat_id.clone(), project.path.clone(), project.name.clone(), bridge, window, cx));
+        cx.subscribe_in(&chat, window, |app, _, request: &ChatRequest, window, cx| match request {
+            ChatRequest::OpenSession { session_id, title } => app.open_session_titled(session_id, title, window, cx),
+        })
+        .detach();
         self.attach_dock(&chat, &chat_id, &project.id, cx);
         self.tabs.open(Tab { chat_id, project_id: project.id.clone(), payload: chat.clone() });
-        chat.update(cx, |chat, cx| match session {
-            Some((session_id, title)) => {
-                chat.set_title(Some(title.to_owned()), cx);
-                chat.resume(session_id.to_owned(), window, cx);
+        let (defaults, prewarm) = (self.defaults.clone(), self.preferences.prewarm);
+        chat.update(cx, |chat, cx| {
+            chat.apply_defaults(&defaults, window, cx);
+            match session {
+                Some((session_id, title)) => {
+                    chat.set_title(Some(title.to_owned()), cx);
+                    chat.resume(session_id.to_owned(), window, cx);
+                }
+                None if prewarm => chat.prewarm(window, cx),
+                None => {}
             }
-            None => chat.prewarm(window, cx),
         });
         Some(chat)
     }
 
+    fn open_session_titled(&mut self, session_id: &str, title: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(project) = self.selected_project().cloned() else {
+            return;
+        };
+        self.screen = Screen::Chat;
+        self.open_tab(&project, Some((session_id, title)), window, cx);
+        self.refresh_sessions(window, cx);
+        cx.notify();
+    }
+
     /// Brings a tab to the front; the sidebar follows to the tab's project.
     pub fn activate_tab(&mut self, chat_id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.screen = Screen::Chat;
         if self.tabs.activate(chat_id) {
             self.follow_active_tab(window, cx);
         }
@@ -354,7 +728,8 @@ impl AppView {
         }
     }
 
-    fn refresh_sessions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Asks the engine for the selected project's stored sessions; runs on an interval and when a turn ends.
+    pub fn refresh_sessions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(project) = self.selected_project() else {
             return;
         };
@@ -419,7 +794,7 @@ impl AppView {
             if log::log_enabled!(log::Level::Debug) {
                 log::debug!("event for {chat_id}: {}", event_kind(&event));
             }
-            let ended = matches!(event, TimelineEvent::Result { .. });
+            let ended = ends_turn(&event);
             let Some(tab) = self.tabs.route(&chat_id) else {
                 continue;
             };
@@ -436,6 +811,7 @@ impl AppView {
     /// Starts a fresh chat of the selected project in a new tab.
     pub fn new_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(project) = self.selected_project().cloned() {
+            self.screen = Screen::Chat;
             self.open_tab(&project, None, window, cx);
             self.refresh_sessions(window, cx);
             cx.notify();
@@ -447,6 +823,7 @@ impl AppView {
         let Some(project) = self.selected_project().cloned() else {
             return;
         };
+        self.screen = Screen::Chat;
         let open = self.tabs.iter().find(|tab| tab.project_id == project.id && tab.payload.read(cx).transcript().session_id.as_deref() == Some(session_id)).map(|tab| tab.chat_id.clone());
         if let Some(chat_id) = open {
             self.activate_tab(&chat_id, window, cx);
@@ -474,27 +851,35 @@ impl AppView {
     }
 
     fn session_list(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let (hover, active, muted) = (theme.secondary, theme.list_active, theme.muted_foreground);
         let current = self.active_chat().and_then(|chat| chat.read(cx).transcript().session_id.clone());
-        let now = now_ms();
-        let items = self.sessions.iter().enumerate().map(|(index, session)| {
-            let id = session.session_id.clone();
-            let is_current = current.as_deref() == Some(session.session_id.as_str());
-            v_flex()
-                .id(("session", index))
-                .test_support()
-                .px_2()
-                .py_1()
-                .rounded_md()
-                .cursor_pointer()
-                .when(is_current, move |row| row.bg(active))
-                .hover(move |style| style.bg(hover))
-                .on_click(cx.listener(move |app, _, window, cx| app.open_session(&id, window, cx)))
-                .child(div().text_sm().truncate().child(session.title.clone()))
-                .child(div().text_xs().text_color(muted).child(relative_age(now, session.last_modified)))
+        self.panel.render(&self.sessions, current.as_deref(), now_ms(), cx)
+    }
+
+    fn nav_entries(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let entries = Screen::ENTRIES.iter().map(|screen| {
+            let screen = *screen;
+            Button::new(screen.entry_id())
+                .ghost()
+                .small()
+                .w_full()
+                .justify_start()
+                .selected(self.screen == screen)
+                .label(screen.label())
+                .on_click(cx.listener(move |app, _, window, cx| app.show_screen(screen, window, cx)))
         });
-        v_flex().id("sessions").flex_1().min_h_0().gap_1().overflow_y_scroll().children(items)
+        v_flex().gap_1().children(entries)
+    }
+
+    fn settings_entry(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        Button::new(Screen::Settings.entry_id())
+            .ghost()
+            .small()
+            .w_full()
+            .justify_start()
+            .selected(self.screen == Screen::Settings)
+            .icon(gear_icon())
+            .label(Screen::Settings.label())
+            .on_click(cx.listener(|app, _, window, cx| app.show_screen(Screen::Settings, window, cx)))
     }
 
     fn sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -534,6 +919,8 @@ impl AppView {
                     )
                     .child(self.session_list(cx))
             })
+            .child(self.nav_entries(cx))
+            .child(self.settings_entry(cx))
     }
 
     fn tab_strip(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -592,6 +979,16 @@ impl AppView {
 
     fn main_panel(&self, cx: &mut Context<Self>) -> AnyElement {
         let muted = cx.theme().muted_foreground;
+        let screen: Option<AnyElement> = match self.screen {
+            Screen::Chat => None,
+            Screen::Usage => self.usage.clone().map(|view| view.into_any_element()),
+            Screen::Stories => self.stories.clone().map(|view| view.into_any_element()),
+            Screen::Addons => self.addons.clone().map(|view| view.into_any_element()),
+            Screen::Settings => self.settings.clone().map(|view| view.into_any_element()),
+        };
+        if let Some(screen) = screen {
+            return screen;
+        }
         let Some(chat) = self.active_chat().cloned() else {
             let hint = if self.selected.is_some() { NO_TAB_HINT } else { NO_PROJECT_HINT };
             return div().size_full().flex().items_center().justify_center().text_color(muted).child(hint).into_any_element();

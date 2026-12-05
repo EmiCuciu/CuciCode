@@ -23,7 +23,10 @@ fn a_turn_streams_then_settles_into_rows() {
     assert!(transcript.draft.is_empty());
     transcript.apply(event(json!({ "kind": "result", "subtype": "success", "isError": false, "durationMs": 900.0, "numTurns": 1.0, "estimatedCostUsd": 0.01, "modelUsage": {}, "errors": [] })));
     assert_eq!(transcript.run_state, RunState::Idle);
-    assert_eq!(transcript.rows, vec![Row::User { text: "hi".into(), attachments: 0 }, Row::Assistant { text: "Hello".into() }, Row::TurnEnd { cost_usd: 0.01, duration_ms: 900.0, failed: false }]);
+    assert_eq!(
+        transcript.rows,
+        vec![Row::User { message_id: "e".into(), text: "hi".into(), attachments: 0 }, Row::Assistant { text: "Hello".into() }, Row::TurnEnd { cost_usd: 0.01, duration_ms: 900.0, failed: false }]
+    );
     assert!((transcript.total_cost_usd - 0.01).abs() < f64::EPSILON);
 }
 
@@ -92,7 +95,7 @@ fn inputs_are_summarised_on_one_line() {
 fn the_user_row_counts_its_attachments() {
     let mut transcript = Transcript::default();
     transcript.apply(event(json!({ "kind": "user_message", "text": "look", "attachmentCount": 2 })));
-    assert_eq!(transcript.rows, vec![Row::User { text: "look".into(), attachments: 2 }]);
+    assert_eq!(transcript.rows, vec![Row::User { message_id: "e".into(), text: "look".into(), attachments: 2 }]);
 }
 
 #[test]

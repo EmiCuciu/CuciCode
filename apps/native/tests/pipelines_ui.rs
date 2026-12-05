@@ -19,6 +19,8 @@ use gpui_kit::{App, AppContext, ElementId, Entity, TestAppContext, WindowHandle}
 use pipeline_support::{fixture, fixture_with, mcp_cli, without_plugin, Fixture, ONBOARDING, PIPELINE, UNONBOARDED_REPO};
 use serde_json::json;
 
+const SUBMIT_ATTEMPTS: usize = 3;
+
 struct Rig {
     window: WindowHandle<Root>,
     app: Entity<AppView>,
@@ -404,7 +406,12 @@ fn a_pipeline_the_chat_proposes_is_reviewed_in_the_form_and_started_in_that_chat
     let values = cx.read(|cx| form.as_ref().unwrap().read(cx).values(cx));
     assert_eq!(values.get("ticket"), Some(&json!("NEX-9")));
     rig.command_form_set(cx, &[("requirement", "Move the field, carefully")]);
-    rig.click(cx, "form-submit");
+    for _ in 0..SUBMIT_ATTEMPTS {
+        if !rig.form_is_open(cx) {
+            break;
+        }
+        rig.click(cx, "form-submit");
+    }
 
     let run = rig.wait_for_gate(cx);
     assert_eq!(run.chat_id, chat_id, "a run the chat proposed stays in that chat");

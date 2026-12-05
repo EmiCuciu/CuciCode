@@ -10,7 +10,7 @@ use gpui_kit::component::text::TextView;
 use gpui_kit::component::{h_flex, v_flex, ActiveTheme, Disableable, Icon, IconName, Sizable, StyledExt, Theme, WindowExt};
 use gpui_kit::{div, prelude::*, px, AnyElement, App, ClickEvent, ClipboardItem, ElementId, Entity, Hsla, IntoElement, SharedString, Window};
 
-use crate::chat::ChatView;
+use crate::chat::{ChatView, Link};
 use crate::diff::{DiffKind, DiffPreview};
 use crate::format::{clip, format_cost, format_duration, pluralize};
 use crate::question::{self, Question, ASK_USER_QUESTION};
@@ -26,6 +26,10 @@ const DIFF_TINT: f32 = 0.16;
 const FULL_RESULT_WIDTH: f32 = 920.0;
 const FULL_RESULT_HEIGHT: f32 = 560.0;
 const DRAFT_ID: &str = "draft";
+const REWIND_LABEL: &str = "Rewind files to here";
+const REWIND_TOOLTIP: &str = "Restores files Claude edited after this message. Shell commands and subagent edits are not undone.";
+const FORK_LABEL: &str = "Fork from here";
+const FORK_TOOLTIP: &str = "Copies the conversation up to this message into a new session and opens it in a new tab.";
 const ENGINE_CUT_NOTE: &str = "The engine keeps only the start of a very long result.";
 
 fn steps_label(nested: usize) -> String {
@@ -50,7 +54,7 @@ pub fn render_row(chat: &Entity<ChatView>, index: usize, cx: &App) -> AnyElement
     let theme = cx.theme();
     let content = match view.transcript.rows.get(index) {
         None => assistant(DRAFT_ID.into(), view.transcript.draft.clone()),
-        Some(Row::User { text, attachments }) => user(index, text, *attachments, theme),
+        Some(Row::User { text, attachments, .. }) => user(chat, index, text, *attachments, view.link() == Link::Open, theme),
         Some(Row::Assistant { text }) => assistant(("assistant", index).into(), text.clone()),
         Some(Row::Thinking { text }) => thinking(chat, index, text, view.expanded.contains(&index), theme),
         Some(Row::Tool { name, summary, result, failed, truncated, nested, diff, .. }) => {
@@ -69,7 +73,31 @@ pub fn render_row(chat: &Entity<ChatView>, index: usize, cx: &App) -> AnyElement
     div().w_full().flex().justify_center().px_4().child(div().w_full().max_w(px(CONTENT_WIDTH)).child(content)).into_any_element()
 }
 
-fn user(index: usize, text: &str, attachments: usize, theme: &Theme) -> AnyElement {
+fn user(chat: &Entity<ChatView>, index: usize, text: &str, attachments: usize, can_act: bool, theme: &Theme) -> AnyElement {
+    let (rewind_chat, fork_chat) = (chat.clone(), chat.clone());
+    let actions = can_act.then(|| {
+        h_flex()
+            .gap_1()
+            .justify_end()
+            .child(
+                Button::new(("rewind-files", index))
+                    .ghost()
+                    .xsmall()
+                    .icon(Icon::new(AssetIcon::Undo2))
+                    .label(REWIND_LABEL)
+                    .tooltip(REWIND_TOOLTIP)
+                    .on_click(move |_, window, cx| rewind_chat.update(cx, |view, cx| view.request_rewind(index, window, cx))),
+            )
+            .child(
+                Button::new(("fork-from", index))
+                    .ghost()
+                    .xsmall()
+                    .icon(Icon::new(AssetIcon::GitFork))
+                    .label(FORK_LABEL)
+                    .tooltip(FORK_TOOLTIP)
+                    .on_click(move |_, window, cx| fork_chat.update(cx, |view, cx| view.fork_from(index, window, cx))),
+            )
+    });
     let note = (attachments > 0).then(|| {
         h_flex()
             .id(("user-attachments", index))
@@ -89,7 +117,7 @@ fn user(index: usize, text: &str, attachments: usize, theme: &Theme) -> AnyEleme
         .bg(theme.secondary)
         .when(!text.is_empty(), |column| column.child(TextView::markdown(("user", index), text.to_owned())))
         .children(note);
-    div().flex().justify_end().child(bubble).into_any_element()
+    v_flex().items_end().child(bubble).children(actions).into_any_element()
 }
 
 fn assistant(id: ElementId, text: String) -> AnyElement {

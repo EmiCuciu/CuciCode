@@ -11,6 +11,7 @@ pub struct ModelChoice {
     pub value: String,
     pub name: String,
     pub resolved: Option<String>,
+    pub effort_levels: Vec<String>,
 }
 
 /// The models in a `chat.info` answer.
@@ -23,7 +24,8 @@ pub fn parse_models(info: &Value) -> Vec<ModelChoice> {
         .filter_map(|model| {
             let value = model.get("value")?.as_str()?.to_owned();
             let name = model.get("displayName").and_then(Value::as_str).filter(|name| !name.is_empty()).unwrap_or(&value).to_owned();
-            Some(ModelChoice { value, name, resolved: model.get("resolvedModel").and_then(Value::as_str).map(str::to_owned) })
+            let effort_levels = model.get("effortLevels").and_then(Value::as_array).map(|levels| levels.iter().filter_map(Value::as_str).map(str::to_owned).collect()).unwrap_or_default();
+            Some(ModelChoice { value, name, resolved: model.get("resolvedModel").and_then(Value::as_str).map(str::to_owned), effort_levels })
         })
         .collect()
 }

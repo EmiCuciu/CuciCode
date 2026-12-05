@@ -22,7 +22,7 @@ pub enum Outcome {
 /// One row of the transcript.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Row {
-    User { text: String, attachments: usize },
+    User { message_id: String, text: String, attachments: usize },
     Assistant { text: String },
     Thinking { text: String },
     Tool { tool_use_id: String, name: String, summary: String, result: Option<String>, failed: bool, truncated: bool, nested: usize, diff: Option<DiffPreview> },
@@ -70,6 +70,16 @@ pub fn summarize_input(input: &Value) -> String {
         format!("{}…", line.chars().take(SUMMARY_CHARS).collect::<String>())
     } else {
         line.to_owned()
+    }
+}
+
+/// Whether an event ends a turn: its result, or the session going idle. The queue advances on either, so it cannot stall
+/// when one of them does not arrive.
+pub fn ends_turn(event: &TimelineEvent) -> bool {
+    match event {
+        TimelineEvent::Result { .. } => true,
+        TimelineEvent::SessionState { state, .. } => !matches!(state.as_str(), "running" | "requires_action"),
+        _ => false,
     }
 }
 
@@ -143,7 +153,7 @@ impl Transcript {
         match event {
             TimelineEvent::UserMessage { base, text, attachment_count } => {
                 if !self.nest(&base.parent_tool_use_id) {
-                    self.push(Row::User { text, attachments: attachment_count as usize });
+                    self.push(Row::User { message_id: crate::rewind::message_id(&base.id).to_owned(), text, attachments: attachment_count as usize });
                     self.run_state = RunState::Running;
                 }
             }

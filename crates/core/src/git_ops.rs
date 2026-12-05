@@ -42,6 +42,31 @@ pub fn git_optional(dir: &Path, args: &[&str]) -> Option<String> {
     git(dir, args).ok()
 }
 
+/// The branch a working tree is on and how many entries `git status` lists as changed or untracked.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct WorkingTree {
+    pub branch: Option<String>,
+    pub changed: usize,
+}
+
+/// Reads `git status --porcelain=v2 --branch` output.
+pub fn parse_working_tree(porcelain: &str) -> WorkingTree {
+    let mut tree = WorkingTree::default();
+    for line in porcelain.lines() {
+        if let Some(head) = line.strip_prefix("# branch.head ") {
+            tree.branch = Some(head.trim().to_owned());
+        } else if !line.starts_with('#') && !line.trim().is_empty() {
+            tree.changed += 1;
+        }
+    }
+    tree
+}
+
+/// The current branch and the number of uncommitted entries of a repository.
+pub fn working_tree(dir: &Path) -> AppResult<WorkingTree> {
+    git(dir, &["status", "--porcelain=v2", "--branch"]).map(|output| parse_working_tree(&output))
+}
+
 pub fn check_story_id(id: &str) -> AppResult<()> {
     let valid = !id.is_empty() && !id.starts_with('-') && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
     valid.then_some(()).ok_or_else(|| invalid(format!("\"{id}\" is not a valid story id")))
