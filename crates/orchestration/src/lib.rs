@@ -9,6 +9,7 @@ pub mod naming;
 pub mod orchestrator;
 pub mod ordered;
 pub mod pipeline_tool;
+pub mod pipeline_tools;
 pub mod protocol;
 pub mod real_executors;
 pub mod repos;

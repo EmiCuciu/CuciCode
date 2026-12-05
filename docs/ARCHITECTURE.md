@@ -104,6 +104,7 @@ With Settings → CuciCode app → Agent engine set to Rust (beta), `agent_engin
 | `control.rs` | Control requests (model, mode, interrupt, context, MCP, rewind, settings) and `ChatInfo` |
 | `sessions.rs` | List, read, rename, delete and fork the transcripts in `~/.claude/projects`, as the SDK does |
 | `events.rs` | The timeline types, serialised like `packages/protocol` |
+| `tools.rs` | In-process tool servers (`ChatToolServer`): declared to the CLI as SDK MCP servers (`sdkMcpServers` in `initialize`, `--mcp-config` type `sdk`) and answered as JSON-RPC to `mcp_message` control requests, like the Agent SDK's `createSdkMcpServer`; `Engine::with_tools` attaches one per chat |
 
 ### The Rust pipeline engine
 
@@ -117,6 +118,7 @@ With Settings → CuciCode app → Agent engine set to Rust (beta), `agent_engin
 | `scripts.rs`, `repos.rs` | Plugin scripts as processes (Python, Node, Git Bash, process-tree kill) and git for branches and diffs |
 | `run_store.rs`, `state.rs` | Run files compatible with the sidecar's, and the stage sessions list |
 | `orchestrator.rs` | One engine per project, proposals, and `handle(method, params)` for the `pipeline.*` and `orchestration.*` methods |
+| `pipeline_tools.rs` | `PipelineTools`: `run_pipeline`, `pipeline_status` and `resume_pipeline` as a `ChatToolServer` over the orchestrator, and `ChatContexts`, the pipeline outcomes that reach a chat with its next message |
 
 Agent stages run through `crates/agent::stage` (`--permission-mode auto`, `--agent`, `--json-schema`, `--resume`).
 

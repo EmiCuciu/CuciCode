@@ -20,6 +20,8 @@ use crate::normalize::{normalize_message, NormalizeContext, NormalizeSource};
 use crate::permissions::PermissionBroker;
 use crate::protocol::{control_request, parse_line, Incoming};
 use crate::session::Launcher;
+use crate::stop::StopHandle;
+use crate::tools::{answer_message, mcp_config, ChatToolServer};
 
 /// Where the engine's messages go: the Tauri shell forwards them to the UI, a native UI applies them directly.
 pub type Emit = Arc<dyn Fn(EngineMessage) + Send + Sync>;
@@ -125,7 +127,7 @@ pub fn agent_env(host: impl IntoIterator<Item = (String, String)>, open: &ChatOp
 }
 
 /// The CLI arguments for a chat, in the order the SDK writes them.
-pub fn chat_args(open: &ChatOpen) -> Vec<String> {
+pub fn chat_args(open: &ChatOpen, sdk_mcp_servers: &[String]) -> Vec<String> {
     let mut args: Vec<String> = ["--output-format", "stream-json", "--verbose", "--input-format", "stream-json", "--permission-prompt-tool", "stdio"].map(str::to_owned).to_vec();
     let mut pair = |flag: &str, value: Option<String>| {
         if let Some(value) = value.filter(|value| !value.is_empty()) {
@@ -140,6 +142,10 @@ pub fn chat_args(open: &ChatOpen) -> Vec<String> {
     if !open.allowed_tools.is_empty() {
         args.push("--allowedTools".into());
         args.push(open.allowed_tools.join(","));
+    }
+    if !sdk_mcp_servers.is_empty() {
+        args.push("--mcp-config".into());
+        args.push(mcp_config(sdk_mcp_servers).to_string());
     }
     args.push("--setting-sources".into());
     args.push(SETTING_SOURCES.into());
@@ -194,6 +200,9 @@ struct Shared {
     checkpoints: Mutex<HashMap<String, String>>,
     latest_commands: Mutex<Option<Value>>,
     closed: AtomicBool,
+    tools: Option<Arc<dyn ChatToolServer>>,
+    tool_calls: Mutex<HashMap<String, StopHandle>>,
+    first_control_written: tokio::sync::watch::Sender<bool>,
 }
 
 impl Shared {
@@ -213,6 +222,27 @@ impl Shared {
         stdin.flush().await.map_err(|error| format!("cannot write to Claude Code: {error}"))
     }
 
+    fn serve_tool_message(self: &Arc<Self>, request_id: String, request: Value) {
+        let shared = Arc::clone(self);
+        tokio::spawn(async move {
+            let server_name = request.get("server_name").and_then(Value::as_str).unwrap_or_default();
+            let reply = match shared.tools.as_ref().filter(|server| server.name() == server_name) {
+                Some(server) => {
+                    let handle = StopHandle::new();
+                    locked(&shared.tool_calls).insert(request_id.clone(), handle.clone());
+                    let message = request.get("message").cloned().unwrap_or(Value::Null);
+                    let answer = answer_message(server.as_ref(), &message, handle.signal()).await;
+                    locked(&shared.tool_calls).remove(&request_id);
+                    json!({ "type": "control_response", "response": { "subtype": "success", "request_id": request_id, "response": { "mcp_response": answer } } })
+                }
+                None => json!({ "type": "control_response", "response": { "subtype": "error", "request_id": request_id, "error": format!("No SDK MCP server named {server_name}") } }),
+            };
+            if let Err(error) = shared.write(&reply).await {
+                shared.log("warn", error);
+            }
+        });
+    }
+
     fn note_replay(&self, message: &Value) {
         let is_replay = message.get("type").and_then(Value::as_str) == Some("user")
             && message.get("isReplay").and_then(Value::as_bool) == Some(true)
@@ -226,7 +256,7 @@ impl Shared {
         }
     }
 
-    async fn handle(&self, incoming: Incoming) {
+    async fn handle(self: &Arc<Self>, incoming: Incoming) {
         match incoming {
             Incoming::ControlResponse { request_id, response } => {
                 if let Some(reply) = locked(&self.replies).remove(&request_id) {
@@ -238,6 +268,10 @@ impl Shared {
                     self.event(self.broker.request(&self.chat_id, &request_id, &request));
                     return;
                 }
+                if request.get("subtype").and_then(Value::as_str) == Some("mcp_message") {
+                    self.serve_tool_message(request_id, request);
+                    return;
+                }
                 let subtype = request.get("subtype").and_then(Value::as_str).unwrap_or("unknown").to_owned();
                 let refusal = json!({ "type": "control_response", "response": { "subtype": "error", "request_id": request_id, "error": format!("CuciCode does not handle {subtype}") } });
                 if let Err(error) = self.write(&refusal).await {
@@ -246,6 +280,9 @@ impl Shared {
             }
             Incoming::Message(message) => match message.get("type").and_then(Value::as_str) {
                 Some("control_cancel_request") => {
+                    if let Some(handle) = message.get("request_id").and_then(Value::as_str).and_then(|id| locked(&self.tool_calls).remove(id)) {
+                        handle.stop();
+                    }
                     if let Some(event) = message.get("request_id").and_then(Value::as_str).and_then(|id| self.broker.cancel_cli_request(&self.chat_id, id)) {
                         self.event(event);
                     }
@@ -278,11 +315,20 @@ pub struct ChatSession {
 
 impl ChatSession {
     /// Starts `claude` for `open`, sends `initialize` and begins forwarding its output.
-    pub fn start(launcher: &Launcher, open: &ChatOpen, host_env: impl IntoIterator<Item = (String, String)>, initialize: Value, emit: Emit, broker: Arc<PermissionBroker>) -> Result<Self, String> {
+    pub fn start(
+        launcher: &Launcher,
+        open: &ChatOpen,
+        host_env: impl IntoIterator<Item = (String, String)>,
+        initialize: Value,
+        emit: Emit,
+        broker: Arc<PermissionBroker>,
+        tools: Option<Arc<dyn ChatToolServer>>,
+    ) -> Result<Self, String> {
+        let tool_servers: Vec<String> = tools.iter().map(|server| server.name()).collect();
         let mut command = Command::new(&launcher.program);
         command
             .args(&launcher.args)
-            .args(chat_args(open))
+            .args(chat_args(open, &tool_servers))
             .current_dir(&open.cwd)
             .env_clear()
             .envs(agent_env(host_env, open))
@@ -309,6 +355,9 @@ impl ChatSession {
             checkpoints: Mutex::default(),
             latest_commands: Mutex::default(),
             closed: AtomicBool::new(false),
+            tools,
+            tool_calls: Mutex::default(),
+            first_control_written: tokio::sync::watch::channel(false).0,
         });
         let tail: Arc<Mutex<VecDeque<String>>> = Arc::default();
         let stderr_shared = Arc::clone(&shared);
@@ -356,7 +405,9 @@ impl ChatSession {
         let shared = Arc::clone(&self.shared);
         let line = control_request(&request_id, request);
         tokio::spawn(async move {
-            if let Err(error) = shared.write(&line).await {
+            let written = shared.write(&line).await;
+            shared.first_control_written.send_replace(true);
+            if let Err(error) = written {
                 if let Some(reply) = locked(&shared.replies).remove(&request_id) {
                     let _ = reply.send(Err(error));
                 }
@@ -392,6 +443,7 @@ impl ChatSession {
 
     /// Sends a user message; `context` reaches Claude with it but is not shown as part of the message.
     pub async fn send(&self, message: &ChatSend, context: Option<&str>) -> Result<(), String> {
+        let _ = self.shared.first_control_written.subscribe().wait_for(|written| *written).await;
         let text = match context {
             Some(context) => format!("{context}\n\n{}", message.text),
             None => message.text.clone(),
@@ -423,6 +475,11 @@ impl ChatSession {
         self.shared.write(&Value::Object(line)).await
     }
 
+    /// Text the chat's tool server wants the model to read with the user's next message; taken once.
+    pub fn take_context(&self) -> Option<String> {
+        self.shared.tools.as_ref().and_then(|server| server.take_context())
+    }
+
     /// Writes a line the CLI waits for, such as the answer to a permission prompt.
     pub async fn reply(&self, line: &Value) -> Result<(), String> {
         self.shared.write(line).await
@@ -442,6 +499,9 @@ impl ChatSession {
     pub async fn close(&self) {
         if self.shared.closed.swap(true, Ordering::SeqCst) {
             return;
+        }
+        for (_, handle) in locked(&self.shared.tool_calls).drain() {
+            handle.stop();
         }
         for event in self.shared.broker.cancel_chat(&self.shared.chat_id) {
             self.shared.event(event);

@@ -12,6 +12,7 @@ pub mod session;
 pub mod sessions;
 pub mod stage;
 pub mod stop;
+pub mod tools;
 
 pub use protocol::{Incoming, SessionOptions};
 pub use session::{AgentSession, Launcher};
