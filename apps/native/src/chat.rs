@@ -19,7 +19,10 @@ use gpui_kit::component::select::{Select, SelectEvent, SelectItem, SelectState};
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{h_flex, v_flex, ActiveTheme, Icon, IconName, IndexPath, Sizable, StyledExt, WindowExt};
-use gpui_kit::{div, prelude::*, px, AnyElement, ClipboardEntry, ClipboardItem, Context, Entity, ExternalPaths, IntoElement, PathPromptOptions, Render, SharedString, Window};
+use gpui_kit::{
+    div, prelude::*, px, AnyElement, ClipboardEntry, ClipboardItem, Context, Entity, ExternalPaths, IntoElement, KeyDownEvent, KeyUpEvent, ModifiersChangedEvent, PathPromptOptions, Render,
+    SharedString, Window,
+};
 use serde_json::{json, Value};
 
 use crate::attachments::{send_params, PendingAttachment, MAX_ATTACHMENTS};
@@ -32,6 +35,7 @@ use crate::queue::{MessageQueue, QueuedMessage};
 use crate::rows::render_row;
 use crate::timeline::{Row, RunState, Transcript};
 use crate::transcript::outgoing;
+use crate::voice::{append_transcript, TranscriptSink, VoiceControl};
 
 const MESSAGE_PLACEHOLDER: &str = "Message Claude";
 const MODEL_PLACEHOLDER: &str = "Model";
@@ -129,6 +133,7 @@ pub struct ChatView {
     project_files: Option<Vec<String>>,
     files_loading: bool,
     menu: Option<CompletionMenu>,
+    voice: Entity<VoiceControl>,
     had_draft: bool,
     pub(crate) expanded: HashSet<usize>,
     pub(crate) chosen: HashMap<String, Vec<Vec<String>>>,
@@ -163,6 +168,11 @@ impl ChatView {
             }
         })
         .detach();
+        let chat = cx.entity().downgrade();
+        let deliver: TranscriptSink = Rc::new(move |text, window, cx| {
+            chat.update(cx, |view, cx| view.insert_transcript(&text, window, cx)).ok();
+        });
+        let voice = cx.new(|cx| VoiceControl::new(deliver, cx));
         Self {
             chat_id,
             cwd,
@@ -187,6 +197,7 @@ impl ChatView {
             project_files: None,
             files_loading: false,
             menu: None,
+            voice,
             had_draft: false,
             expanded: HashSet::new(),
             chosen: HashMap::new(),
@@ -771,6 +782,19 @@ impl ChatView {
         cx.notify();
     }
 
+    /// Adds a transcript from the microphone to the end of the message being typed.
+    pub fn insert_transcript(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let current = self.input.read(cx).value().to_string();
+        let combined = append_transcript(&current, text);
+        let (line, column) = caret_position(&combined, combined.len());
+        self.input.update(cx, |input, cx| {
+            input.set_value(combined, window, cx);
+            input.set_cursor_position(Position::new(line, column), window, cx);
+            input.focus(window, cx);
+        });
+        cx.notify();
+    }
+
     /// Completes the highlighted row.
     pub fn choose_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(active) = self.menu.as_ref().filter(|menu| !menu.items.is_empty()).map(|menu| menu.active) {
@@ -943,6 +967,7 @@ impl ChatView {
         let buttons = h_flex()
             .gap_2()
             .items_end()
+            .child(self.voice.clone())
             .child(Button::new("attach").ghost().icon(Icon::new(AssetIcon::Paperclip)).on_click(cx.listener(|view, _, window, cx| view.pick_files(window, cx))))
             .when(running, |row| row.child(Button::new("stop").danger().icon(Icon::new(IconName::Square)).label("Stop").on_click(cx.listener(|view, _, window, cx| view.stop(window, cx)))))
             .child(Button::new("send").primary().icon(Icon::new(IconName::ArrowUp)).label(send_label).on_click(cx.listener(|view, _, window, cx| view.send(window, cx))));
@@ -980,6 +1005,13 @@ impl Render for ChatView {
             .text_color(foreground)
             .drag_over::<ExternalPaths>(move |style, _, _, _| style.bg(drop_background))
             .on_drop(cx.listener(|view, paths: &ExternalPaths, window, cx| view.attach_paths(paths.paths().to_vec(), window, cx)))
+            .on_key_down(cx.listener(|view, event: &KeyDownEvent, _, cx| {
+                if view.voice.update(cx, |voice, cx| voice.key_down(event, cx)) {
+                    cx.stop_propagation();
+                }
+            }))
+            .on_key_up(cx.listener(|view, event: &KeyUpEvent, window, cx| view.voice.update(cx, |voice, cx| voice.key_up(event, window, cx))))
+            .on_modifiers_changed(cx.listener(|view, event: &ModifiersChangedEvent, window, cx| view.voice.update(cx, |voice, cx| voice.modifiers_changed(event, window, cx))))
             .child(self.header(cx))
             .child(transcript)
             .child(self.composer(cx))

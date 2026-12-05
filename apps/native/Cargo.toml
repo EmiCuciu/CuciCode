@@ -12,6 +12,10 @@ gpui-kit = { version = "=0.12.0", features = ["syntect"] }
 base64 = "=0.23.1"
 cucicode-agent = { path = "../../crates/agent" }
 cucicode-core = { path = "../../crates/core" }
+cucicode-terminal = { path = "../../crates/terminal" }
+cucicode-voice = { path = "../../crates/voice" }
+alacritty_terminal = "=0.26.0"
+dirs = "=7.0.0"
 serde_json = { version = "=1.0.154", features = ["preserve_order"] }
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "sync", "time"] }
 log = "=0.4.35"

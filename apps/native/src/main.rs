@@ -25,6 +25,8 @@ fn main() {
     let bridge = Rc::new(bridge);
     gpui_kit::application().with_assets(gpui_kit::assets::Assets).run(move |cx| {
         gpui_kit::init(cx);
+        cucicode_native::terminal::init(cx);
+        cucicode_native::voice::init(cx);
         Theme::change(ThemeMode::Dark, None, cx);
         let closing = Rc::clone(&bridge);
         cx.on_app_quit(move |_| {

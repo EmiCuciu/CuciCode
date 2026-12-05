@@ -1,16 +1,18 @@
 //! The root view: the projects and sessions sidebar beside the chat of the selected project, and the pump that
 //! carries engine events to the chat they belong to.
 
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use cucicode_agent::events::{SessionSummary, TimelineEvent};
 use cucicode_core::projects::{self, Project};
+use gpui_kit::assets::IconName as AssetIcon;
 use gpui_kit::base::TestSupportExt;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{h_flex, v_flex, ActiveTheme, Icon, IconName, Selectable, Sizable, StyledExt, WindowExt};
-use gpui_kit::{div, prelude::*, px, AnyElement, Context, Entity, IntoElement, PathPromptOptions, Render, Window};
+use gpui_kit::{div, prelude::*, px, AnyElement, Context, Entity, FocusHandle, IntoElement, PathPromptOptions, Render, Window};
 use serde_json::json;
 use tokio::sync::mpsc::UnboundedReceiver;
 
@@ -19,6 +21,7 @@ use crate::chat::ChatView;
 use crate::format::relative_age;
 use crate::info::parse_sessions;
 use crate::tabs::{Tab, Tabs};
+use crate::terminal::{TerminalPanel, ToggleTerminal};
 use crate::timeline::RunState;
 
 const SIDEBAR_WIDTH: f32 = 260.0;
@@ -31,6 +34,7 @@ const NO_TAB_HINT: &str = "No chat is open: start a new one or pick a session";
 const TAB_MAX_WIDTH: f32 = 200.0;
 const TAB_DOT_SIZE: f32 = 8.0;
 const TAB_LIMIT_MESSAGE: &str = "Too many chats are open; close a tab first";
+const NO_TERMINAL_PROJECT: &str = "Select a project to open a terminal in its folder";
 
 /// The window's content.
 pub struct AppView {
@@ -39,6 +43,8 @@ pub struct AppView {
     selected: Option<String>,
     sessions: Vec<SessionSummary>,
     tabs: Tabs<Entity<ChatView>>,
+    terminal: Entity<TerminalPanel>,
+    focus: FocusHandle,
 }
 
 fn now_ms() -> f64 {
@@ -64,7 +70,10 @@ impl AppView {
             }
         })
         .detach();
-        Self { bridge, projects: Vec::new(), selected: None, sessions: Vec::new(), tabs: Tabs::default() }
+        let terminal = cx.new(|cx| TerminalPanel::new(PathBuf::new(), window, cx));
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
+        Self { bridge, projects: Vec::new(), selected: None, sessions: Vec::new(), tabs: Tabs::default(), terminal, focus }
     }
 
     /// The chat of a project that was in front most recently, once the project has been selected.
@@ -80,6 +89,29 @@ impl AppView {
     /// The chat in front.
     pub fn active_chat(&self) -> Option<&Entity<ChatView>> {
         self.tabs.active().map(|tab| &tab.payload)
+    }
+
+    /// The bottom terminal panel.
+    pub fn terminal(&self) -> &Entity<TerminalPanel> {
+        &self.terminal
+    }
+
+    /// Shows or hides the terminal panel in the folder of the selected project.
+    pub fn toggle_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.sync_terminal_folder(cx);
+        if !self.terminal.read(cx).is_visible() && self.selected_project().is_none() {
+            self.report("Opening the terminal", NO_TERMINAL_PROJECT.to_owned(), window, cx);
+            return;
+        }
+        self.terminal.update(cx, |panel, cx| panel.toggle(window, cx));
+        cx.notify();
+    }
+
+    fn sync_terminal_folder(&self, cx: &mut Context<Self>) {
+        if let Some(project) = self.selected_project() {
+            let folder = PathBuf::from(&project.path);
+            self.terminal.update(cx, |panel, _| panel.set_cwd(folder));
+        }
     }
 
     /// The id of the selected project.
@@ -138,6 +170,7 @@ impl AppView {
                 self.open_tab(&project, None, window, cx);
             }
         }
+        self.sync_terminal_folder(cx);
         self.refresh_sessions(window, cx);
         cx.notify();
     }
@@ -190,6 +223,7 @@ impl AppView {
         if self.selected.as_deref() != Some(project_id.as_str()) {
             self.selected = Some(project_id);
             self.sessions.clear();
+            self.sync_terminal_folder(cx);
             self.refresh_sessions(window, cx);
         }
     }
@@ -409,6 +443,10 @@ impl AppView {
             .bg(hover)
             .children(tabs)
             .child(Button::new("new-tab").ghost().small().icon(Icon::new(IconName::Plus)).on_click(cx.listener(|app, _, window, cx| app.new_chat(window, cx))))
+            .child(div().flex_1())
+            .child(
+                Button::new("toggle-terminal").ghost().small().icon(Icon::new(AssetIcon::SquareTerminal)).label("Terminal").on_click(cx.listener(|app, _, window, cx| app.toggle_terminal(window, cx))),
+            )
             .into_any_element()
     }
 
@@ -418,7 +456,8 @@ impl AppView {
             let hint = if self.selected.is_some() { NO_TAB_HINT } else { NO_PROJECT_HINT };
             return div().size_full().flex().items_center().justify_center().text_color(muted).child(hint).into_any_element();
         };
-        v_flex().size_full().child(self.tab_strip(cx)).child(div().flex_1().min_h_0().child(chat)).into_any_element()
+        let terminal = self.terminal.read(cx).is_visible().then(|| self.terminal.clone());
+        v_flex().size_full().child(self.tab_strip(cx)).child(div().flex_1().min_h_0().child(chat)).children(terminal).into_any_element()
     }
 }
 
@@ -431,6 +470,14 @@ impl Render for AppView {
         let theme = cx.theme();
         let (background, foreground) = (theme.background, theme.foreground);
         let panel = self.main_panel(cx);
-        h_flex().size_full().bg(background).text_color(foreground).child(self.sidebar(cx)).child(div().flex_1().min_w_0().h_full().child(panel))
+        h_flex()
+            .id("app")
+            .track_focus(&self.focus)
+            .on_action(cx.listener(|app, _: &ToggleTerminal, window, cx| app.toggle_terminal(window, cx)))
+            .size_full()
+            .bg(background)
+            .text_color(foreground)
+            .child(self.sidebar(cx))
+            .child(div().flex_1().min_w_0().h_full().child(panel))
     }
 }

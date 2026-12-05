@@ -24,7 +24,28 @@ Set `CUCICODE_NATIVE_LOG=<file>` to write the engine's and the screens' diagnost
   - `/` opens a filterable menu when the message is just a command word: the commands of `chat.info` and the slash commands, skills and agents of the session's `system_init`. Up and Down move, Enter or Tab complete, Escape closes. Commands and skills insert `/name `, agents insert `@agent-name `.
   - `@` after a space completes project file paths, best match first (file name prefix, then name, then path, then letters in order). The file list is the one the Tauri app uses (`cucicode_core::project_files`: what git tracks or would track, or a plain walk that skips build folders) and is read once per chat when `@` is first typed.
 
+## Terminal
+
+A panel at the bottom of the window, shown and hidden with Ctrl+` or the Terminal button in the tab strip. Each tab is the user's shell (PowerShell on Windows, `$SHELL` elsewhere) started in the selected project's folder by `crates/terminal`; up to 8 tabs, with `+` for another and `x` to close one. Closing the last tab hides the panel, and hiding it keeps the shells running.
+
+- Rendering: `alacritty_terminal` (pinned to 0.26.0) parses the shell's output into a grid with 5,000 lines of scrollback. `terminal/grid.rs` turns the visible grid into rows of styled spans (16 ANSI colors, the 256-color cube and ramp, true color, bold, italic, underline, strikeout, inverse, dim, wide characters), and `terminal/view.rs` paints them on a GPUI canvas with a block cursor (a hollow one when the tab is not focused).
+- Size: the panel's pixel size over the font's cell size gives columns and rows (`terminal/metrics.rs`); the emulator is resized and `Terminals::resize` tells the shell.
+- Keyboard: `terminal/keys.rs` turns keys into what a shell expects (Enter, Tab, Shift+Tab, Escape, Backspace, arrows in normal and application mode, Home, End, Insert, Delete, Page keys, F1 to F12, Ctrl letters, Alt prefixes). Typing returns the view to the prompt.
+- Mouse: drag selects (Alt for a block), the wheel scrolls the history (or sends arrow keys on the alternate screen, as `less` and editors use it), right click copies the selection or pastes when there is none.
+- Clipboard: Ctrl+Shift+C or Ctrl+C with a selection copies, Ctrl+Shift+V or Shift+Insert pastes (bracketed when the shell asked for it); Cmd+C and Cmd+V on macOS.
+- Not done: IME and dead-key composition (keys go in as typed characters), links, mouse reporting to programs that ask for it, drag-resizing the panel (its height is fixed).
+
+## Voice
+
+A mic button in the composer and a hold-to-talk shortcut (Ctrl+Space), as in the Tauri app, over `crates/voice` (local Whisper, nothing leaves the machine).
+
+- First use: the button reads "Enable voice (148 MB)" and downloads the Whisper base model with a progress bar. The model is kept at `<data dir>/ro.cucicode.desktop/models/ggml-base.bin`, the folder the Tauri app uses, so a model downloaded by either app works in the other.
+- Hold the button or Ctrl+Space to record ("Listening…"), release to transcribe ("Transcribing…"); the text is added to the end of the message for editing. A failure shows beside the button.
+- There is no level meter (the crate reports none) and no setting to delete the model: the Tauri app has none either, so delete `ggml-base.bin` by hand.
+
 ## Layout of the code
+
+`terminal/` holds the terminal: `keys`, `metrics`, `palette`, `grid` and `emulator` have no GPUI and are tested headless; `view` draws one tab and `panel` holds the tabs. `voice` has the shared recorder (`VoiceModel`) and the composer's control (`VoiceControl`).
 
 Pure logic lives in plain modules with tests beside the screens: `attachments` (reading files, the `chat.send` shape), `queue`, `autocomplete` (slash and file menus), `diff` (line diffs of tool inputs), `tabs` (open chats and event routing), `timeline` (events folded into rows), `format`, `info`. `chat` is one chat's screen, `rows` draws the transcript rows, `app` is the root with the sidebar and the tab strip.
 
