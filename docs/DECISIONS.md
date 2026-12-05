@@ -376,7 +376,7 @@ Pipeline stages of a team plugin no longer follow this: they run in `auto` mode 
 - **Engine:** it runs `crates/agent` in its own process on a Tokio runtime owned by `bridge.rs`, and reads the project list through `crates/core`.
 - **Releases:** it lives on the `gpui` branch. Tags `native-v*` build it on Windows (`release-native.yml`) and publish a pre-release, so the Tauri updater, which follows the latest release, never picks it up.
 
-**Consequence.** Two apps share the Rust crates. Changes to `crates/agent` reach the native app when `gpui` takes in `tauri`. Pipelines, settings, add-ons, the terminal and voice exist only in the Tauri app until pipelines move to Rust.
+**Consequence.** Two apps share the Rust crates. Changes to `crates/agent` reach the native app when `gpui` takes in `tauri`. Pipelines now run in CuciCode Native too, on the same Rust engine in `crates/orchestration` with no Node (plugin bar, run cards in the chat, Pipelines, Tasks and Inbox panels); settings and add-ons exist only in the Tauri app. The terminal and voice are in both: CuciCode Native draws the terminal with `alacritty_terminal` over `crates/terminal` and records through `crates/voice` (ADR 51), keeping its model in the Tauri app's folder.
 
 ## 48. Pipeline stages run in auto mode, like the terminal; supersedes ADR 20 for them (2026-12-04)
 
@@ -397,6 +397,14 @@ Pipeline stages of a team plugin no longer follow this: they run in `auto` mode 
 - The plan approval card has Expand, which shows the whole report in a large view, and Export (.md), which saves it as `<ticket or pipeline>-<stage>.md`. The core opens the save dialog and writes the file (`orchestration_export_report`), so the UI cannot write anywhere by itself.
 
 **Consequence.** Live activity costs a view update per second per busy run. A stuck switch on a repo holds back the next one until git returns.
+
+## 50. The pipeline engine is ported to Rust beside the Node one; Native uses it first (2026-12-05)
+
+**Context.** ADR 45 left pipelines on the Node sidecar, so every client needed Node and the Agent SDK for them. CuciCode Native (ADR 47) has no sidecar.
+
+**Decision.** `crates/orchestration` holds a port of the sidecar's pipeline engine with the same pipeline YAML, the same `pipeline.*` and `orchestration.*` methods with the same parameters and results, the same `RunView` and `StageView` JSON and the same run store files, so a run started by one engine can be listed and resumed by the other. Agent stages run through `crates/agent::stage`, a one-shot `claude` session in `auto` permission mode with an output JSON schema. The Tauri app keeps using the Node engine in this change; switching it is a separate step. The tools a chat uses to propose and resume pipelines (`run_pipeline`, `pipeline_status`, `resume_pipeline`) are served in-process: `crates/agent` defines `ChatToolServer` and answers the CLI's `mcp_message` requests as the Agent SDK does for SDK MCP servers, and `crates/orchestration` implements it as `PipelineTools` over the orchestrator, with the same descriptions and schemas as `pipelineTool.ts`. A host attaches it with `Engine::with_tools(PipelineTools::provider(..))`; Tauri does not yet, so its Rust-engine chats still have no pipeline tools.
+
+**Consequence.** Two engines have to stay in step until Tauri switches; the tests in `crates/orchestration/tests` port the sidecar's engine, parity and orchestrator tests and run on fake executors. The real `claude` stage path is checked against fakes only.
 
 ## 51. Terminal and voice backends are shared crates; the shell only wraps them (2026-12-04)
 

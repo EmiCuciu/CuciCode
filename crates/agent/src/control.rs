@@ -17,6 +17,8 @@ pub struct InitializeOptions {
     pub skills: Option<Vec<String>>,
     /// Subagent text reaches the host as messages.
     pub forward_subagent_text: bool,
+    /// Names of the in-process MCP servers the host answers for (`mcp_message` requests).
+    pub sdk_mcp_servers: Vec<String>,
 }
 
 /// The `initialize` request. With the `claude_code` preset the SDK sends no `systemPrompt` and only `appendSystemPrompt`.
@@ -28,6 +30,9 @@ pub fn initialize(options: &InitializeOptions) -> Value {
     }
     if let Some(skills) = &options.skills {
         request.insert("skills".into(), json!(skills));
+    }
+    if !options.sdk_mcp_servers.is_empty() {
+        request.insert("sdkMcpServers".into(), json!(options.sdk_mcp_servers));
     }
     if options.forward_subagent_text {
         request.insert("forwardSubagentText".into(), json!(true));

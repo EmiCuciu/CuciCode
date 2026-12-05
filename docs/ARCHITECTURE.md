@@ -39,7 +39,7 @@ Why three processes: the Agent SDK is a Node library, so it needs a Node host (t
 | `crates/core` | Rust library without a window: projects, settings, git, the toolkit scan, stories, checks, usage, memory, keys |
 | `crates/orchestration` | Rust library for the team plugin: `orchestration.json`, its settings, keys, repos and the context a chat or pipeline gets |
 | `crates/agent` | Phase 5 trial, not used by the app yet: runs Claude Code sessions from Rust over the `claude` CLI's stream-json protocol (messages, control requests, permission prompts over stdio), the protocol the Node Agent SDK speaks (ADR 41) |
-| `apps/native` | CuciCode Native, a separate app on the `gpui` branch: GPUI through gpui-kit draws projects, sessions and the chat, and `crates/agent` runs the chats in the same process (`bridge.rs` owns the engine's Tokio runtime; `timeline.rs` folds its events into rows). Its own Cargo workspace, outside the root one, so the Tauri app's builds do not compile GPUI (ADR 42, ADR 47) |
+| `apps/native` | CuciCode Native, a separate app on the `gpui` branch: GPUI through gpui-kit draws projects, sessions and the chat, and `crates/agent` runs the chats in the same process (`bridge.rs` owns the engine's Tokio runtime; `timeline.rs` folds its events into rows; `terminal/` draws shells from `crates/terminal` with `alacritty_terminal`, `voice.rs` is the push-to-talk control over `crates/voice`; `pipelines/` runs the team plugin's pipelines on `crates/orchestration` with the plugin bar, run cards in the chat, Pipelines, Tasks and Inbox panels, and gives the chats the pipeline tools). Its own Cargo workspace, outside the root one, so the Tauri app's builds do not compile GPUI (ADR 42, ADR 47) |
 | `apps/desktop/src-tauri` | The desktop shell: Tauri commands and events over the crates, plus what needs the window (sidecar supervisor, file watching, and the event wrappers for the terminal and voice crates) |
 | `plugin/cucicode-extras` | What CuciCode adds beside any team plugin: the guard hooks behind its settings, the Rust agents and rules, the ADHD Caveman output style (ADR 44) |
 | `plugin/cucicode` | CuciCode's own workflow (roles, stage skills, delegation rule) for projects without a team plugin (Phase 3) |
@@ -104,6 +104,25 @@ With Settings → CuciCode app → Agent engine set to Rust (beta), `agent_engin
 | `control.rs` | Control requests (model, mode, interrupt, context, MCP, rewind, settings) and `ChatInfo` |
 | `sessions.rs` | List, read, rename, delete and fork the transcripts in `~/.claude/projects`, as the SDK does |
 | `events.rs` | The timeline types, serialised like `packages/protocol` |
+| `tools.rs` | In-process tool servers (`ChatToolServer`): declared to the CLI as SDK MCP servers (`sdkMcpServers` in `initialize`, `--mcp-config` type `sdk`) and answered as JSON-RPC to `mcp_message` control requests, like the Agent SDK's `createSdkMcpServer`; `Engine::with_tools` attaches one per chat |
+
+### The Rust pipeline engine
+
+`crates/orchestration` also ports the sidecar's pipeline engine (ADR 50). The Tauri app still runs pipelines in Node; CuciCode Native uses this one.
+
+| Module | Responsibility |
+|---|---|
+| `definition.rs`, `template.rs`, `naming.rs` | Pipeline YAML parsing and validation, `{{path}}` templates, branch and chat names, results from script output or agent text |
+| `engine.rs`, `stages.rs` | The run state machine: stages, items per component, gates, confirms, forms, retry, skip, stop, resume, fix rounds, per-repo branch queue, throttled activity |
+| `executors.rs`, `real_executors.rs` | The `Executors` trait (scripts, agents, git) with the real implementation and a fake in the tests |
+| `scripts.rs`, `repos.rs` | Plugin scripts as processes (Python, Node, Git Bash, process-tree kill) and git for branches and diffs |
+| `run_store.rs`, `state.rs` | Run files compatible with the sidecar's, and the stage sessions list |
+| `orchestrator.rs` | One engine per project, proposals, and `handle(method, params)` for the `pipeline.*` and `orchestration.*` methods |
+| `pipeline_tools.rs` | `PipelineTools`: `run_pipeline`, `pipeline_status` and `resume_pipeline` as a `ChatToolServer` over the orchestrator, and `ChatContexts`, the pipeline outcomes that reach a chat with its next message |
+
+Agent stages run through `crates/agent::stage` (`--permission-mode auto`, `--agent`, `--json-schema`, `--resume`).
+
+`crates/orchestration/tests/fixtures/parity` holds a scenario and the run views the Node engine produced for it (`snapshot.json`); the `parity_snapshot` test runs the same scenario in Rust and compares the JSON. After changing the Node engine's views, regenerate the snapshot with `node --experimental-transform-types crates/orchestration/tests/fixtures/parity/generate.mjs`.
 
 ### How a chat turn flows
 

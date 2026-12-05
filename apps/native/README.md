@@ -27,9 +27,42 @@ Set `CUCICODE_NATIVE_LOG=<file>` to write the engine's and the screens' diagnost
 - Header controls: model, effort (a change reopens the session with the new effort and resumes it), permission mode, output style (sent to the session as a setting), an MCP servers popover (status of each server, a switch to turn one on or off for this chat), and the git branch with the number of uncommitted changes (refreshed when a turn ends and every 20 seconds).
 - User rows: Rewind files to here (previews what would change, asks, then restores the files Claude edited after that message) and Fork from here (copies the conversation up to that message into a new session and opens it in a new tab).
 - Sessions in the sidebar: search, rename, delete with a confirmation. The list refreshes every 30 seconds and when a turn ends.
-- Screens, reached from the sidebar: Usage (limits, burn rate and totals by model, project and agent), Stories (list, details, create, edit, status, archive; Run is disabled until a Rust pipeline engine exists), Add-ons (install and remove plugins and marketplaces through the `claude plugin` CLI; installing third-party code asks first) and Settings (projects: add, remove, reorder; prewarm; default model, effort and permission mode; theme light, dark or system). Settings are the shared core settings store, so the Tauri app sees them too.
+- Screens, reached from the sidebar: Usage (limits, burn rate and totals by model, project and agent), Stories (list, details, create, edit, status, archive; Run is disabled until CuciCode's own story pipeline has a definition for the Rust pipeline engine), Add-ons (install and remove plugins and marketplaces through the `claude plugin` CLI; installing third-party code asks first) and Settings (projects: add, remove, reorder; prewarm; default model, effort and permission mode; theme light, dark or system). Settings are the shared core settings store, so the Tauri app sees them too.
+
+## Terminal
+
+A panel at the bottom of the window, shown and hidden with Ctrl+` or the Terminal button in the tab strip. Each tab is the user's shell (PowerShell on Windows, `$SHELL` elsewhere) started in the selected project's folder by `crates/terminal`; up to 8 tabs, with `+` for another and `x` to close one. Closing the last tab hides the panel, and hiding it keeps the shells running.
+
+- Rendering: `alacritty_terminal` (pinned to 0.26.0) parses the shell's output into a grid with 5,000 lines of scrollback. `terminal/grid.rs` turns the visible grid into rows of styled spans (16 ANSI colors, the 256-color cube and ramp, true color, bold, italic, underline, strikeout, inverse, dim, wide characters), and `terminal/view.rs` paints them on a GPUI canvas with a block cursor (a hollow one when the tab is not focused).
+- Size: the panel's pixel size over the font's cell size gives columns and rows (`terminal/metrics.rs`); the emulator is resized and `Terminals::resize` tells the shell.
+- Keyboard: `terminal/keys.rs` turns keys into what a shell expects (Enter, Tab, Shift+Tab, Escape, Backspace, arrows in normal and application mode, Home, End, Insert, Delete, Page keys, F1 to F12, Ctrl letters, Alt prefixes). Typing returns the view to the prompt.
+- Mouse: drag selects (Alt for a block), the wheel scrolls the history (or sends arrow keys on the alternate screen, as `less` and editors use it), right click copies the selection or pastes when there is none.
+- Clipboard: Ctrl+Shift+C or Ctrl+C with a selection copies, Ctrl+Shift+V or Shift+Insert pastes (bracketed when the shell asked for it); Cmd+C and Cmd+V on macOS.
+- Not done: IME and dead-key composition (keys go in as typed characters), links, mouse reporting to programs that ask for it, drag-resizing the panel (its height is fixed).
+
+## Voice
+
+A mic button in the composer and a hold-to-talk shortcut (Ctrl+Space), as in the Tauri app, over `crates/voice` (local Whisper, nothing leaves the machine).
+
+- First use: the button reads "Enable voice (148 MB)" and downloads the Whisper base model with a progress bar. The model is kept at `<data dir>/ro.cucicode.desktop/models/ggml-base.bin`, the folder the Tauri app uses, so a model downloaded by either app works in the other.
+- Hold the button or Ctrl+Space to record ("Listening…"), release to transcribe ("Transcribing…"); the text is added to the end of the message for editing. A failure shows beside the button.
+- There is no level meter (the crate reports none) and no setting to delete the model: the Tauri app has none either, so delete `ggml-base.bin` by hand.
+
+## Pipelines
+
+The team plugin's pipelines run on the Rust engine of `crates/orchestration`, with no Node. `bridge.rs` builds one orchestrator for every project (with the plugin read the way the Tauri app reads it, through `cucicode_orchestration::view` and `sidecar_context`), hands the chat engine the pipeline tools (`run_pipeline`, `pipeline_status`, `resume_pipeline`) and adds the project's plugin context to `chat.open`, so a chat's next message carries what its pipelines did. The Tauri app is the reference for behavior. A project without a team plugin shows none of this.
+
+- Plugin bar above the chat: the plugin's name, version and mode, and its commands from the manifest (pipelines first). A `pipeline` command opens a start form (line, text, toggle, component and pick fields; pick options come from plugin scripts, with groups, search and the fill of other fields); a `skill` or `agent` command sends a message to the chat; a `script` command runs the script and shows its output in a card. `confirm`, `args` and a repo choice for several repos are respected. Repo chips show the branch, a dot for uncommitted changes, the open pull request when the manifest declares `prs`, and a dot while a run uses the repo. A repo without `.claude/repo.json` offers Onboard, which runs the plugin's onboarding pipeline on that repo.
+- A run started from a button, the Tasks panel or Onboard opens its own chat tab named after the run. A run a chat proposed (the chat's `run_pipeline` tool) shows a proposal card in that chat: Review and start opens the form with the proposed inputs, Decline closes it, and the run stays in that chat.
+- Run card in the chat: stages with status, items per component, notes, the report, live activity with a step count, and time, turns and cost. What a run waits for is answered in the card: approve or stop at a gate (Expand opens the report whole, Export (.md) saves it), Yes or No at a confirmation, a form, comments to tick, edit and send (with their diff), Retry, Skip or Stop at a failed stage. A run can be stopped and a stopped or failed one resumed with instructions. Stage permission requests and questions from `resume_pipeline` show as Allow or Deny and Yes or No cards.
+- Side panels (buttons in the plugin bar and the tab strip): Pipelines (run history with Open chat, Stop, Resume and the running count), Tasks (the open tasks of the manifest's `tasks` script with Mine and All and a search; Run opens the form filled from the ticket, bugfix for bugs and ship-ticket otherwise, switchable; each task shows its run's state) and Inbox (waiting runs, pending proposals and chats that ask for permission across projects, with jump-to).
+- Not done: Stories (CuciCode's own story pipeline), editing the plugin's settings and keys, refreshing the pull requests when the window gains focus (they refresh when a run ends and when the project is selected again after a few minutes).
 
 ## Layout of the code
+
+`pipelines/` holds the pipeline screens: `logic` and `model` have no GPUI (ports of the Tauri app's `orchestrationLogic.ts`, the run state and the event parsing), `host` is the orchestrator with its permission and question callbacks, `hub` is the screens' shared state and actions, and `bar`, `form`, `dock` (the run card and the proposal and permission cards of one chat), `panel`, `drawer` and `report` draw them; `tasks` and `inbox` are the Tasks and Inbox panels.
+
+`terminal/` holds the terminal: `keys`, `metrics`, `palette`, `grid` and `emulator` have no GPUI and are tested headless; `view` draws one tab and `panel` holds the tabs. `voice` has the shared recorder (`VoiceModel`) and the composer's control (`VoiceControl`).
 
 Per-screen modules: `usage_screen` and `usage_report`, `stories_screen` and `stories_view`, `addons_screen` and `addons`, `settings_screen` and `preferences`, `session_panel` and `session_list`, `nav` (which screen is shown), `pickers` (effort and style), `mcp`, `git_badge`, `rewind`.
 
@@ -37,4 +70,4 @@ Pure logic lives in plain modules with tests beside the screens: `attachments` (
 
 ## Checks
 
-`cargo fmt`, `cargo clippy --all-targets -- -D warnings`, `cargo test`. The tests are headless and run the fake CLIs in `crates/agent/tests/fixtures` and `tests/fixtures` (the echo CLI reports the content blocks it received, which is how attachments are checked). `cargo test --test app real -- --ignored` runs the screens against the real `claude` CLI on Haiku and spends usage.
+`cargo fmt`, `cargo clippy --all-targets -- -D warnings`, `cargo test`. The tests are headless and run the fake CLIs in `crates/agent/tests/fixtures` and `tests/fixtures` (the echo CLI reports the content blocks it received, which is how attachments are checked). The pipeline tests (`pipelines_ui`) run a fixture pipeline end to end with fake stage executors, the fixture plugin in `tests/fixtures/plugin` for the tasks, pull request and command scripts, and the MCP fake CLI for a chat that proposes a pipeline. `cargo test --test app real -- --ignored` runs the screens against the real `claude` CLI on Haiku and spends usage.

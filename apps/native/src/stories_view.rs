@@ -5,7 +5,7 @@ use cucicode_core::stories::{NewStory, Story};
 /// The statuses a story moves through, in board order.
 pub const STATUSES: [&str; 4] = ["todo", "in_progress", "review", "done"];
 /// Shown beside the disabled Run button: CuciCode's own story pipeline has no Rust engine yet.
-pub const RUN_UNAVAILABLE: &str = "Running a story needs the pipeline engine, which still runs in the Tauri app. It comes to Native when the Rust pipeline engine exists.";
+pub const RUN_UNAVAILABLE: &str = "Running a story needs CuciCode's own story pipeline, which has no definition for the Rust pipeline engine yet. Stories run in the Tauri app for now.";
 
 /// A status as the person reads it.
 pub fn status_label(status: &str) -> String {
