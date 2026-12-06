@@ -84,3 +84,9 @@ fn open_parameters_read_the_ui_request() {
     assert_eq!(parsed.max_turns, Some(3));
     assert_eq!(parsed.orchestration.and_then(|orchestration| orchestration.context), Some("ctx".into()));
 }
+
+#[test]
+fn the_handed_over_conversation_is_left_out_of_the_message() {
+    assert_eq!(without_handoff("This conversation started with OpenCode…\n<previous-conversation>\nUser: hi\n</previous-conversation>\n\nWhat next?"), "What next?");
+    assert_eq!(without_handoff("plain prompt"), "plain prompt");
+}

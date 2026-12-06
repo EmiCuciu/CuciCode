@@ -15,7 +15,7 @@ cucicode-terminal = { path = "crates/terminal" }
 cucicode-voice = { path = "crates/voice" }
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = { version = "=1.0.154", features = ["preserve_order"] }
-tokio = { version = "=1.54.1", features = ["process", "io-util", "sync", "time", "macros", "rt", "rt-multi-thread"] }
+tokio = { version = "=1.54.1", features = ["process", "io-util", "sync", "time", "macros", "rt", "rt-multi-thread", "net"] }
 thiserror = "=2.0.21"
 dirs = "=7.0.0"
 ureq = "=3.5.2"

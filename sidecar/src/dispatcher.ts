@@ -57,6 +57,9 @@ export class Dispatcher {
           : null;
         const session = new ChatSession(params, chatEmit, this.broker, log, tools);
         this.chats.set(params.chatId, session);
+        if (params.handoff) {
+          this.pendingContext.set(params.chatId, [params.handoff, ...(this.pendingContext.get(params.chatId) ?? [])]);
+        }
       },
       'chat.send': (params) => {
         const context = params.text.trimStart().startsWith('/') ? undefined : this.pendingContext.get(params.chatId);

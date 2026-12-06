@@ -113,6 +113,37 @@ pub fn set_user_setting(path: &Path, key: &str, value: Value) -> AppResult<()> {
     save_document(path, document)
 }
 
+const CHAT_PROVIDER_SECTION: &str = "chatProvider";
+const PROVIDER_KEY: &str = "provider";
+const MODEL_KEY: &str = "model";
+
+/// Who runs a project's new chats (`claude` or `opencode`) and the OpenCode model picked last; `None` is not chosen yet.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ChatProviderChoice {
+    pub provider: Option<String>,
+    pub model: Option<String>,
+}
+
+/// The chat provider chosen for a project, from the personal settings file, which is never committed.
+pub fn read_chat_provider(project_path: &Path) -> AppResult<ChatProviderChoice> {
+    let document = load_document(&project_local_settings_path(project_path))?;
+    let section = document.get(CHAT_PROVIDER_SECTION);
+    let text = |key: &str| section.and_then(|section| section.get(key)).and_then(Value::as_str).filter(|value| !value.is_empty()).map(str::to_owned);
+    Ok(ChatProviderChoice { provider: text(PROVIDER_KEY), model: text(MODEL_KEY) })
+}
+
+/// Stores the chat provider chosen for a project in its personal settings file.
+pub fn write_chat_provider(project_path: &Path, choice: &ChatProviderChoice) -> AppResult<()> {
+    let mut section = Map::new();
+    if let Some(provider) = &choice.provider {
+        section.insert(PROVIDER_KEY.to_owned(), json!(provider));
+    }
+    if let Some(model) = &choice.model {
+        section.insert(MODEL_KEY.to_owned(), json!(model));
+    }
+    set_project_setting(project_path, true, CHAT_PROVIDER_SECTION, Some(Value::Object(section)))
+}
+
 pub fn read_pipeline_state(project_path: &Path) -> AppResult<Value> {
     Ok(Value::Object(load_document(&pipeline_state_path(project_path))?))
 }

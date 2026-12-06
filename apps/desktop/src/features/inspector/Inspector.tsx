@@ -10,6 +10,7 @@ import { runLabel } from '../orchestration/orchestrationLogic.ts';
 import { useWorkflow, viewChatId, type CenterView } from '../workflow/workflowStore.ts';
 import { subagentsOf, subagentTotals } from './subagents.ts';
 import { ContextCost } from './ContextCost.tsx';
+import { sessionProvider } from '../../state/providerLogic.ts';
 
 const MAIN: CenterView = { kind: 'main' };
 const NO_RUNS: Record<string, RunView> = {};
@@ -144,6 +145,7 @@ function SessionItem({ projectId, session, active }: { projectId: string; sessio
   const [editing, setEditing] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [title, setTitle] = useState(session.title);
+  const opencode = sessionProvider(session.sessionId) === 'opencode';
 
   if (editing) {
     return (
@@ -169,6 +171,7 @@ function SessionItem({ projectId, session, active }: { projectId: string; sessio
       <div className="flex gap-2 font-mono text-[11px] text-muted">
         <span>{new Date(session.lastModified).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}</span>
         {session.gitBranch && <span>{session.gitBranch}</span>}
+        {opencode && <span>OpenCode</span>}
         <span className="flex-1" />
         {confirming ? (
           <>
@@ -181,9 +184,11 @@ function SessionItem({ projectId, session, active }: { projectId: string; sessio
           </>
         ) : (
           <span className="hidden gap-2 group-hover:flex">
-            <button type="button" className="hover:text-fg" onClick={() => setEditing(true)}>
-              rename
-            </button>
+            {!opencode && (
+              <button type="button" className="hover:text-fg" onClick={() => setEditing(true)}>
+                rename
+              </button>
+            )}
             <button type="button" className="hover:text-bad" onClick={() => setConfirming(true)}>
               delete
             </button>

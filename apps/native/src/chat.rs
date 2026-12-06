@@ -9,6 +9,7 @@ use std::rc::Rc;
 
 use cucicode_agent::events::TimelineEvent;
 use cucicode_core::project_files;
+use cucicode_core::settings::cucicode::{read_chat_provider, write_chat_provider, ChatProviderChoice};
 use gpui_kit::assets::IconName as AssetIcon;
 use gpui_kit::base::TestSupportExt;
 use gpui_kit::component::button::{Button, ButtonVariants};
@@ -33,11 +34,13 @@ use crate::autocomplete::{caret_position, command_items, file_items, insert_ment
 use crate::bridge::Bridge;
 use crate::format::{format_cost, format_share, shorten};
 use crate::git_badge::{read_badge, GitBadge, GIT_REFRESH_INTERVAL};
+use crate::handoff::{handoff, switch_notice};
 use crate::info::{parse_commands, parse_context, parse_history, parse_models, pick_model, ModelChoice};
 use crate::mcp::{connected_count, parse_mcp_servers, toggle_params, McpServer};
 use crate::pickers::{current_style, effort_levels, style_choices, DEFAULT_EFFORT_LABEL};
 use crate::pipelines::dock::RunDock;
 use crate::preferences::ChatDefaults;
+use crate::provider::{agent_name, assistant_name, is_opencode, message_placeholder, provider_or_default, session_provider, CLAUDE, PROVIDERS};
 use crate::question::{self, Question};
 use crate::queue::{MessageQueue, QueuedMessage};
 use crate::rewind::{fork_params, parse_rewind, rewind_params};
@@ -52,6 +55,7 @@ const MODEL_PLACEHOLDER: &str = "Model";
 const MIN_COMPOSER_ROWS: usize = 1;
 const MAX_COMPOSER_ROWS: usize = 8;
 const HEADER_SELECT_WIDTH: f32 = 150.0;
+const PROVIDER_SELECT_WIDTH: f32 = 150.0;
 const MODE_SELECT_WIDTH: f32 = 170.0;
 const EFFORT_SELECT_WIDTH: f32 = 140.0;
 const STYLE_SELECT_WIDTH: f32 = 190.0;
@@ -75,12 +79,12 @@ const TAB_TITLE_CHARS: usize = 28;
 const NEW_CHAT_TITLE: &str = "New chat";
 const DEFAULT_PERMISSION_MODE: &str = "default";
 const WORKING_LABEL: &str = "Working…";
-const STARTING_LABEL: &str = "Starting Claude Code…";
 const WAITING_LABEL: &str = "Waiting for you";
 const LISTING_FILES_LABEL: &str = "Listing the project files…";
 const NO_FILE_LABEL: &str = "No file matches.";
 const QUEUE_FULL_MESSAGE: &str = "Too many messages are waiting; remove one first";
 const ATTACHMENT_LIMIT_MESSAGE: &str = "A message takes at most 10 files";
+const BUSY_PROVIDER_MESSAGE: &str = "Wait for the turn to end before switching between Claude and OpenCode: it starts a new chat";
 
 /// The permission modes the picker offers, as the engine names them and as the person reads them.
 pub const PERMISSION_MODES: [(&str, &str); 4] = [("default", "Ask before acting"), ("acceptEdits", "Accept edits"), ("plan", "Plan only"), ("bypassPermissions", "Bypass permissions")];
@@ -147,11 +151,19 @@ pub struct ChatView {
     scroller: Entity<MessageScrollerState>,
     input: Entity<TextareaState>,
     model_select: Entity<SelectState<Vec<Choice>>>,
+    provider_select: Entity<SelectState<Vec<Choice>>>,
     mode_select: Entity<SelectState<Vec<Choice>>>,
     effort_select: Entity<SelectState<Vec<Choice>>>,
     style_select: Entity<SelectState<Vec<Choice>>>,
     models: Vec<ModelChoice>,
     requested_model: Option<String>,
+    provider: String,
+    provider_loaded: bool,
+    provider_pinned: bool,
+    pending_open: Option<Option<String>>,
+    pending_handoff: Option<String>,
+    claude_model: Option<String>,
+    opencode_model: Option<String>,
     requested_effort: Option<String>,
     output_style: Option<String>,
     output_styles: Vec<String>,
@@ -173,6 +185,10 @@ pub struct ChatView {
     dock: Option<Entity<RunDock>>,
     pub(crate) expanded: HashSet<usize>,
     pub(crate) chosen: HashMap<String, Vec<Vec<String>>>,
+}
+
+fn provider_choices() -> Vec<Choice> {
+    PROVIDERS.iter().map(|(value, title)| Choice { value: (*value).to_owned(), title: (*title).into() }).collect()
 }
 
 fn permission_choices() -> Vec<Choice> {
@@ -210,6 +226,19 @@ impl ChatView {
             if let SelectEvent::Confirm(Some(value)) = event {
                 view.change_model(value.clone(), window, cx);
             }
+        })
+        .detach();
+        let provider_select = cx.new(|cx| SelectState::new(provider_choices(), Some(IndexPath::new(0)), window, cx));
+        cx.subscribe_in(&provider_select, window, |view: &mut Self, _, event: &SelectEvent<Vec<Choice>>, window, cx| {
+            if let SelectEvent::Confirm(Some(value)) = event {
+                view.change_provider(value.clone(), window, cx);
+            }
+        })
+        .detach();
+        let project = PathBuf::from(&cwd);
+        cx.spawn_in(window, async move |this, cx| {
+            let choice = cx.background_spawn(async move { read_chat_provider(&project) }).await;
+            this.update_in(cx, |view, window, cx| view.apply_provider_choice(choice, window, cx)).ok();
         })
         .detach();
         let mode_select = cx.new(|cx| SelectState::new(permission_choices(), Some(IndexPath::new(0)), window, cx));
@@ -255,6 +284,7 @@ impl ChatView {
             scroller,
             input,
             model_select,
+            provider_select,
             mode_select,
             effort_select,
             style_select,
@@ -265,6 +295,13 @@ impl ChatView {
             git: None,
             models: Vec::new(),
             requested_model: None,
+            provider: CLAUDE.to_owned(),
+            provider_loaded: false,
+            provider_pinned: false,
+            pending_open: None,
+            pending_handoff: None,
+            claude_model: None,
+            opencode_model: None,
             permission_mode: DEFAULT_PERMISSION_MODE.to_owned(),
             link: Link::Closed,
             open_generation: 0,
@@ -289,7 +326,11 @@ impl ChatView {
     /// Starts this chat with the user's defaults: model, effort and permission mode. Call before the session opens.
     pub fn apply_defaults(&mut self, defaults: &ChatDefaults, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(model) = &defaults.model {
-            self.requested_model = Some(model.clone());
+            if is_opencode(&self.provider) {
+                self.claude_model = Some(model.clone());
+            } else {
+                self.requested_model = Some(model.clone());
+            }
         }
         if let Some(effort) = &defaults.effort {
             self.requested_effort = Some(effort.clone());
@@ -325,6 +366,96 @@ impl ChatView {
     /// The output style in force.
     pub fn output_style(&self) -> Option<&str> {
         self.output_style.as_deref()
+    }
+
+    /// Who runs this chat: `claude` or `opencode`.
+    pub fn provider(&self) -> &str {
+        &self.provider
+    }
+
+    fn apply_provider_choice(&mut self, choice: cucicode_core::error::AppResult<ChatProviderChoice>, window: &mut Window, cx: &mut Context<Self>) {
+        self.provider_loaded = true;
+        match choice {
+            Ok(choice) => {
+                if self.opencode_model.is_none() {
+                    self.opencode_model = choice.model;
+                }
+                let provider = provider_or_default(choice.provider.as_deref());
+                if !self.provider_pinned && provider != self.provider {
+                    self.use_provider(provider.to_owned(), window, cx);
+                }
+            }
+            Err(error) => log::warn!("cannot read the chat provider of {}: {error}", self.cwd),
+        }
+        if let Some(resume) = self.pending_open.take() {
+            self.open(resume, window, cx);
+        }
+        cx.notify();
+    }
+
+    fn use_provider(&mut self, provider: String, window: &mut Window, cx: &mut Context<Self>) {
+        if is_opencode(&provider) {
+            self.claude_model = self.requested_model.take();
+            self.requested_model = self.opencode_model.clone();
+        } else {
+            if let Some(model) = self.requested_model.take() {
+                self.opencode_model = Some(model);
+            }
+            self.requested_model = self.claude_model.take();
+        }
+        self.provider = provider;
+        let placeholder = message_placeholder(&self.provider);
+        self.input.update(cx, |input, cx| input.set_placeholder(placeholder, window, cx));
+        self.models = Vec::new();
+        self.mcp_servers = Vec::new();
+        self.output_styles = Vec::new();
+        let provider = self.provider.clone();
+        self.provider_select.update(cx, |select, cx| select.set_selected_value(&provider, window, cx));
+        self.model_select.update(cx, |select, cx| select.set_items(Vec::new(), window, cx));
+    }
+
+    fn save_provider(&self, cx: &mut Context<Self>) {
+        let project = PathBuf::from(&self.cwd);
+        let model = if is_opencode(&self.provider) { self.requested_model.clone() } else { self.opencode_model.clone() };
+        let choice = ChatProviderChoice { provider: Some(self.provider.clone()), model };
+        cx.background_spawn(async move {
+            if let Err(error) = write_chat_provider(&project, &choice) {
+                log::warn!("cannot store the chat provider of {}: {error}", project.display());
+            }
+        })
+        .detach();
+    }
+
+    /// Switches between Claude and OpenCode: the project remembers the choice, and the conversation so far goes along to
+    /// the new provider with the next message.
+    pub fn change_provider(&mut self, value: String, window: &mut Window, cx: &mut Context<Self>) {
+        if self.provider == value {
+            return;
+        }
+        if self.is_busy() {
+            let previous = self.provider.clone();
+            self.provider_select.update(cx, |select, cx| select.set_selected_value(&previous, window, cx));
+            window.push_notification(Notification::error(BUSY_PROVIDER_MESSAGE), cx);
+            return;
+        }
+        self.provider_pinned = true;
+        let conversation = handoff(&self.transcript.rows, agent_name(&self.provider));
+        self.use_provider(provider_or_default(Some(&value)).to_owned(), window, cx);
+        self.save_provider(cx);
+        match conversation {
+            Some(conversation) => {
+                self.forget_unsent();
+                self.pending_handoff = Some(conversation);
+                let mut transcript = std::mem::take(&mut self.transcript);
+                transcript.session_id = None;
+                transcript.rows.push(Row::Notice { error: false, text: switch_notice(agent_name(&self.provider)) });
+                self.reset_transcript(transcript, cx);
+                self.open(None, window, cx);
+            }
+            None if self.link != Link::Closed => self.new_chat(window, cx),
+            None => {}
+        }
+        cx.notify();
     }
 
     /// Reads the project's branch and uncommitted-changes count off the UI thread.
@@ -530,6 +661,7 @@ impl ChatView {
     }
 
     fn forget_unsent(&mut self) {
+        self.pending_handoff = None;
         self.queue.clear();
         self.in_flight = false;
         self.open_generation += 1;
@@ -538,6 +670,11 @@ impl ChatView {
     /// Shows a stored session and continues it.
     pub fn resume(&mut self, session_id: String, window: &mut Window, cx: &mut Context<Self>) {
         self.forget_unsent();
+        self.provider_pinned = true;
+        let provider = session_provider(&session_id);
+        if provider != self.provider {
+            self.use_provider(provider.to_owned(), window, cx);
+        }
         let generation = self.open_generation;
         self.link = Link::Opening;
         cx.notify();
@@ -567,7 +704,12 @@ impl ChatView {
         self.open_generation += 1;
         let generation = self.open_generation;
         self.link = Link::Opening;
-        let mut params = json!({ "chatId": self.chat_id, "cwd": self.cwd, "permissionMode": self.permission_mode });
+        if !self.provider_loaded {
+            self.pending_open = Some(resume);
+            cx.notify();
+            return;
+        }
+        let mut params = json!({ "chatId": self.chat_id, "cwd": self.cwd, "permissionMode": self.permission_mode, "provider": self.provider });
         if let Some(object) = params.as_object_mut() {
             if let Some(session_id) = resume {
                 object.insert("resume".into(), json!(session_id));
@@ -577,6 +719,9 @@ impl ChatView {
             }
             if let Some(effort) = &self.requested_effort {
                 object.insert("effort".into(), json!(effort));
+            }
+            if let Some(conversation) = self.pending_handoff.take() {
+                object.insert("handoff".into(), json!(conversation));
             }
         }
         cx.notify();
@@ -682,6 +827,9 @@ impl ChatView {
             return;
         }
         self.requested_model = Some(value.clone());
+        if is_opencode(&self.provider) {
+            self.save_provider(cx);
+        }
         if self.link == Link::Open {
             self.call_reporting("chat.setModel", json!({ "chatId": self.chat_id, "model": value }), window, cx);
         }
@@ -1117,7 +1265,7 @@ impl ChatView {
         match (self.link, self.transcript.run_state) {
             (_, RunState::WaitingForYou) => Tag::warning().small().child(WAITING_LABEL).into_any_element(),
             (_, RunState::Running) => working(self.transcript.status.clone().unwrap_or_else(|| WORKING_LABEL.to_owned()).into()),
-            (Link::Opening, RunState::Idle) => working(STARTING_LABEL.into()),
+            (Link::Opening, RunState::Idle) => working(format!("Starting {}…", agent_name(&self.provider)).into()),
             _ => div().into_any_element(),
         }
     }
@@ -1196,14 +1344,16 @@ impl ChatView {
     }
 
     fn pickers(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let claude = !is_opencode(&self.provider);
         h_flex()
             .gap_2()
             .items_center()
+            .child(Select::new(&self.provider_select).id("provider").small().w(px(PROVIDER_SELECT_WIDTH)).menu_width(px(MENU_WIDTH)))
             .child(Select::new(&self.model_select).id("model").small().placeholder(MODEL_PLACEHOLDER).w(px(HEADER_SELECT_WIDTH)).menu_width(px(MENU_WIDTH)))
-            .child(Select::new(&self.effort_select).id("effort").small().w(px(EFFORT_SELECT_WIDTH)).menu_width(px(MENU_WIDTH)))
+            .when(claude, |row| row.child(Select::new(&self.effort_select).id("effort").small().w(px(EFFORT_SELECT_WIDTH)).menu_width(px(MENU_WIDTH))))
             .child(Select::new(&self.style_select).id("output-style").small().placeholder(STYLE_PLACEHOLDER).w(px(STYLE_SELECT_WIDTH)).menu_width(px(MENU_WIDTH)))
             .child(Select::new(&self.mode_select).id("permission-mode").small().w(px(MODE_SELECT_WIDTH)).menu_width(px(MENU_WIDTH)))
-            .child(self.mcp_button(cx))
+            .when(claude, |row| row.child(self.mcp_button(cx)))
     }
 
     fn completion_menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -1348,7 +1498,14 @@ impl ChatView {
     fn transcript_view(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme();
         if self.visible_rows() == 0 {
-            return div().flex_1().flex().items_center().justify_center().text_color(theme.muted_foreground).child(format!("Ask Claude about {}", self.name)).into_any_element();
+            return div()
+                .flex_1()
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_color(theme.muted_foreground)
+                .child(format!("Ask {} about {}", assistant_name(&self.provider), self.name))
+                .into_any_element();
         }
         let chat = cx.entity();
         MessageScroller::new("transcript", self.scroller.clone(), move |index, _, cx| render_row(&chat, index, cx)).flex_1().into_any_element()

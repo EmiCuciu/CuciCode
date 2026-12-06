@@ -3,7 +3,16 @@ use cucicode_native::session_list::{clean_title, delete_params, filter_sessions,
 use serde_json::json;
 
 fn session(id: &str, title: &str, first_prompt: Option<&str>) -> SessionSummary {
-    SessionSummary { session_id: id.into(), title: title.into(), first_prompt: first_prompt.map(str::to_owned), last_modified: 0.0, created_at: None, git_branch: None, file_size: None }
+    SessionSummary {
+        session_id: id.into(),
+        title: title.into(),
+        first_prompt: first_prompt.map(str::to_owned),
+        last_modified: 0.0,
+        created_at: None,
+        git_branch: None,
+        file_size: None,
+        provider: None,
+    }
 }
 
 #[test]

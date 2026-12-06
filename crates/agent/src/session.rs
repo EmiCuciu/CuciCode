@@ -22,6 +22,25 @@ impl Launcher {
     pub fn claude() -> Self {
         Self { program: std::env::var_os("CUCICODE_CLAUDE").unwrap_or_else(|| "claude".into()), args: Vec::new() }
     }
+
+    /// `CUCICODE_OPENCODE` when set, otherwise `opencode` from the PATH; on Windows the npm `.cmd` shim is found too.
+    pub fn opencode() -> Self {
+        let program = std::env::var_os(OPENCODE_VARIABLE).or_else(|| find_on_path(OPENCODE_PROGRAM)).unwrap_or_else(|| OPENCODE_PROGRAM.into());
+        Self { program, args: Vec::new() }
+    }
+}
+
+const OPENCODE_VARIABLE: &str = "CUCICODE_OPENCODE";
+const OPENCODE_PROGRAM: &str = "opencode";
+const WINDOWS_EXTENSIONS: [&str; 3] = ["exe", "cmd", "bat"];
+
+/// The first file named `program` in the PATH, trying Windows' executable extensions there.
+pub fn find_on_path(program: &str) -> Option<OsString> {
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path).find_map(|dir| {
+        let candidates: Vec<std::path::PathBuf> = if cfg!(windows) { WINDOWS_EXTENSIONS.iter().map(|extension| dir.join(format!("{program}.{extension}"))).collect() } else { vec![dir.join(program)] };
+        candidates.into_iter().find(|candidate| candidate.is_file()).map(std::path::PathBuf::into_os_string)
+    })
 }
 
 /// One Claude Code session driven over the CLI's stream-json protocol: send messages and control requests,

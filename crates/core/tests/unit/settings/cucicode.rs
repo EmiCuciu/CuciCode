@@ -135,3 +135,14 @@ fn rejects_a_file_from_a_newer_version() {
     assert!(read_project_ui(&project).is_err());
     fs::remove_dir_all(&project).unwrap();
 }
+
+#[test]
+fn chat_provider_round_trips_in_the_personal_file() {
+    let project = temp_project("chat-provider");
+    assert_eq!(read_chat_provider(&project).unwrap(), ChatProviderChoice::default());
+    let choice = ChatProviderChoice { provider: Some("opencode".into()), model: Some("opencode/big-pickle".into()) };
+    write_chat_provider(&project, &choice).unwrap();
+    assert_eq!(read_chat_provider(&project).unwrap(), choice);
+    assert!(read_project_settings(&project).unwrap().shared.get("chatProvider").is_none());
+    fs::remove_dir_all(&project).unwrap();
+}
