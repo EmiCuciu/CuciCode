@@ -1,6 +1,6 @@
 [package]
 name = "cucicode-native"
-version = "0.2.1"
+version = "0.2.2"
 edition = "2021"
 publish = false
 repository = "https://github.com/EmiCuciu/CuciCode"
@@ -38,7 +38,7 @@ identifier = "ro.cucicode.native"
 description = "A GPU-drawn desktop client for Claude Code on the Rust engine, without Node or a webview"
 formats = ["nsis"]
 out-dir = "dist"
-icons = ["../desktop/src-tauri/icons/icon.ico"]
+icons = ["resources/icon.ico"]
 
 [package.metadata.packager.nsis]
 installer-mode = "currentUser"
