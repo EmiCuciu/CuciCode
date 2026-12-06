@@ -403,8 +403,9 @@ impl Render for AddonsView {
         let cards: Vec<AnyElement> = self.catalog.addons.iter().enumerate().map(|(index, addon)| self.addon_card(index, addon, cx)).collect();
         let message = self.message.clone().map(|(good, text)| div().id("addons-message").text_sm().text_color(if good { ok } else { bad }).child(text));
         let installed = self.installed_section(cx);
-        div().id("addons").size_full().bg(background).overflow_y_scroll().flex().justify_center().child(
+        div().id("addons").size_full().bg(background).overflow_y_scroll().flex().flex_col().items_center().child(
             v_flex()
+                .flex_shrink_0()
                 .w_full()
                 .max_w(px(CONTENT_WIDTH))
                 .gap_4()

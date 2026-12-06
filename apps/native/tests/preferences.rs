@@ -70,7 +70,7 @@ fn a_missing_settings_file_gives_the_defaults() {
 #[test]
 fn chat_defaults_come_from_the_resolved_claude_settings() {
     let settings = vec![resolved("model", json!("opus")), resolved("effortLevel", json!("high")), resolved("permissions.defaultMode", json!("plan")), resolved("outputStyle", json!("Concise"))];
-    assert_eq!(defaults_from(&settings), ChatDefaults { model: Some("opus".into()), effort: Some("high".into()), permission_mode: Some("plan".into()) });
+    assert_eq!(defaults_from(&settings), ChatDefaults { model: Some("opus".into()), effort: Some("high".into()), permission_mode: Some("plan".into()), output_style: None });
     assert_eq!(defaults_from(&[resolved("model", json!(""))]), ChatDefaults::default());
     assert_eq!(defaults_from(&[]), ChatDefaults::default());
 }

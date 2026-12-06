@@ -24,12 +24,12 @@ const REPORT_MAX_HEIGHT: f32 = 320.0;
 const FAILURE_MAX_HEIGHT: f32 = 240.0;
 const EXCERPT_CONTEXT: usize = 3;
 const ID_SPAN: usize = 1_000;
-const PENDING_MARK: &str = "○";
-const RUNNING_MARK: &str = "◐";
-const DONE_MARK: &str = "●";
-const SKIPPED_MARK: &str = "–";
-const FAILED_MARK: &str = "✕";
-const WAITING_MARK: &str = "◆";
+const PENDING_MARK: &str = "â—‹";
+const RUNNING_MARK: &str = "â—";
+const DONE_MARK: &str = "â—";
+const SKIPPED_MARK: &str = "â€“";
+const FAILED_MARK: &str = "âœ•";
+const WAITING_MARK: &str = "â—†";
 const RESUME_PLACEHOLDER: &str = "Optional: what the next agent should do differently";
 
 struct WaitingUi {
@@ -178,7 +178,7 @@ impl RunDock {
     }
 
     fn report_view(&self, id: (&'static str, usize), text: &str, max: f32, theme: &Theme) -> AnyElement {
-        div().id(id).max_h(px(max)).overflow_y_scroll().p_2().rounded_md().border_1().border_color(theme.border).bg(theme.background).child(TextView::markdown(id, text.to_owned())).into_any_element()
+        div().id(id).w_full().max_h(px(max)).overflow_y_scroll().on_scroll(|_, _, cx| cx.stop_propagation()).p_2().rounded_md().border_1().border_color(theme.border).bg(theme.background).child(TextView::markdown(id, text.to_owned())).into_any_element()
     }
 
     fn waiting_block(&mut self, index: usize, run: &RunView, waiting: &RunWaiting, cx: &mut Context<Self>) -> AnyElement {
@@ -278,6 +278,7 @@ impl RunDock {
                             .id(("failure", index))
                             .max_h(px(FAILURE_MAX_HEIGHT))
                             .overflow_y_scroll()
+                            .on_scroll(|_, _, cx| cx.stop_propagation())
                             .font_family(theme.mono_font_family.clone())
                             .text_xs()
                             .text_color(theme.danger)
@@ -423,7 +424,7 @@ impl RunDock {
                     }))
                     .child(div().text_color(tone).child(stage_mark(stage.status)))
                     .child(div().when(stage.status == StageStatus::Skipped, |name| name.text_color(theme.muted_foreground)).child(stage.id.clone()))
-                    .when(!items.is_empty(), |row| row.child(div().text_xs().text_color(theme.muted_foreground).child(items)))
+                    .when(!items.is_empty(), |row| row.child(div().min_w_0().truncate().text_xs().text_color(theme.muted_foreground).child(items)))
                     .when_some(note, |row, note| row.child(div().min_w_0().truncate().text_xs().text_color(theme.muted_foreground).child(note)))
                     .when(!meta.is_empty(), |row| row.child(div().flex_shrink_0().text_xs().text_color(theme.muted_foreground).child(meta)))
                     .when(!steps.is_empty(), |row| row.child(div().flex_shrink_0().text_xs().text_color(theme.primary).child(steps)))
@@ -462,11 +463,12 @@ impl RunDock {
             };
             let url = entry.result.as_ref().and_then(|result| result.url.clone());
             h_flex()
+                .w_full()
                 .gap_2()
                 .items_baseline()
                 .text_xs()
-                .child(div().text_color(tone).child(label))
-                .child(div().font_family(theme.mono_font_family.clone()).child(comment_place(&entry.draft)))
+                .child(div().flex_shrink_0().text_color(tone).child(label))
+                .child(div().flex_1().min_w_0().truncate().font_family(theme.mono_font_family.clone()).child(comment_place(&entry.draft)))
                 .when_some(url, |row, url| row.child(Button::new(("open-posted", index * ID_SPAN + position)).ghost().xsmall().label("open").on_click(move |_, _, cx| cx.open_url(&url))))
                 .when_some(entry.result.as_ref().and_then(|result| result.error.clone()), |row, error| row.child(div().text_color(theme.danger).child(error)))
         });
@@ -501,6 +503,8 @@ impl RunDock {
             .id(("run", index))
             .test_support()
             .w_full()
+            .min_w_0()
+            .overflow_x_hidden()
             .p_3()
             .gap_1()
             .rounded_md()
@@ -700,10 +704,11 @@ impl Render for RunDock {
             .border_b_1()
             .border_color(border)
             .flex()
-            .justify_center()
+            .flex_col()
+            .items_center()
             .px_4()
             .py_2()
-            .child(v_flex().w_full().max_w(px(CARD_MAX_WIDTH)).gap_2().children(cards))
+            .child(v_flex().flex_shrink_0().w_full().max_w(px(CARD_MAX_WIDTH)).gap_2().children(cards))
             .into_any_element()
     }
 }

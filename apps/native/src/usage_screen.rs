@@ -232,7 +232,8 @@ impl Render for UsageView {
             .bg(background)
             .overflow_y_scroll()
             .flex()
-            .justify_center()
-            .child(v_flex().w_full().max_w(px(CONTENT_WIDTH)).gap_4().p_6().child(toolbar).child(body))
+            .flex_col()
+            .items_center()
+            .child(v_flex().flex_shrink_0().w_full().max_w(px(CONTENT_WIDTH)).gap_4().p_6().child(toolbar).child(body))
     }
 }

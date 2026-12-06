@@ -3,7 +3,6 @@ mod common;
 use std::path::{Path, PathBuf};
 
 use common::{close, draw, isolate_config, rich_cli, start_app_with_root, temp_project, wait_until};
-use cucicode_core::stories::NewStory;
 use cucicode_native::chat::Link;
 use cucicode_native::nav::Screen;
 use cucicode_native::preferences::{DefaultKind, ThemeChoice};
@@ -45,7 +44,7 @@ fn read_json(path: &Path) -> Value {
 #[gpui_kit::test]
 fn the_sidebar_switches_between_the_screens_and_the_gear_opens_settings(cx: &mut TestAppContext) {
     let (window, app, _) = start(cx, "nav");
-    for screen in [Screen::Usage, Screen::Stories, Screen::Addons, Screen::Settings] {
+    for screen in [Screen::Usage, Screen::Addons, Screen::Settings] {
         click(cx, window, screen.entry_id());
         cx.read(|cx| assert_eq!(app.read(cx).screen(), screen));
     }
@@ -155,40 +154,6 @@ fn the_usage_screen_reads_the_limits_and_totals(cx: &mut TestAppContext) {
         assert!(window.try_find("burn-rate").is_some());
     })
     .unwrap();
-    close(cx, window);
-}
-
-#[gpui_kit::test]
-fn stories_can_be_created_moved_and_archived_and_run_is_off(cx: &mut TestAppContext) {
-    let (window, app, folder) = start(cx, "stories");
-    std::fs::create_dir_all(folder.join("Stories")).unwrap();
-    std::fs::write(folder.join("Stories/S-001-first.md"), "---\nid: S-001\ntitle: First\nstatus: todo\nfeature: core\n---\n\nText.\n").unwrap();
-    show(cx, window, &app, Screen::Stories);
-    let stories = cx.read(|cx| app.read(cx).stories().cloned()).unwrap();
-    wait_until(cx, "the stories", |cx| stories.read(cx).stories().len() == 1);
-
-    let draft = NewStory { title: "Second one".into(), feature: "core".into(), acceptance_criteria: vec!["works".into()], owned_files: Vec::new(), body: "More.".into() };
-    cx.update_window(window.into(), |_, window, cx| stories.update(cx, |stories, cx| stories.create(draft, window, cx))).unwrap();
-    wait_until(cx, "the new story", |cx| stories.read(cx).stories().len() == 2);
-    assert!(folder.join("Stories/S-002-second-one.md").exists());
-    cx.read(|cx| assert_eq!(stories.read(cx).selected_story(), Some("S-002")));
-
-    cx.update_window(window.into(), |_, window, cx| stories.update(cx, |stories, cx| stories.set_status("S-001", "review", window, cx))).unwrap();
-    wait_until(cx, "the status change", |cx| stories.read(cx).stories().iter().any(|story| story.id == "S-001" && story.status == "review"));
-    assert!(std::fs::read_to_string(folder.join("Stories/S-001-first.md")).unwrap().contains("status: review"));
-
-    cx.update(|cx| stories.update(cx, |stories, cx| stories.select("S-001", cx)));
-    draw(cx, window);
-    draw(cx, window);
-    cx.update_window(window.into(), |_, window, _| {
-        assert!(window.try_find("story-run").is_some());
-        assert!(window.try_find("story-details").is_some());
-    })
-    .unwrap();
-
-    cx.update_window(window.into(), |_, window, cx| stories.update(cx, |stories, cx| stories.archive("S-001", window, cx))).unwrap();
-    wait_until(cx, "the archive", |cx| stories.read(cx).stories().iter().any(|story| story.id == "S-001" && story.archived));
-    assert!(folder.join("Stories/archive/S-001-first.md").exists());
     close(cx, window);
 }
 

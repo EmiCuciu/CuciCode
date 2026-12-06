@@ -15,6 +15,10 @@ use super::metrics::GridSize;
 use super::view::TerminalView;
 
 pub const PANEL_HEIGHT: f32 = 300.0;
+/// The lowest the panel can be dragged.
+pub const PANEL_MIN_HEIGHT: f32 = 120.0;
+/// The tallest the panel can be dragged.
+pub const PANEL_MAX_HEIGHT: f32 = 900.0;
 pub const MAX_TERMINALS: usize = 8;
 const EVENT_BATCH: usize = 256;
 const TAB_MAX_WIDTH: f32 = 160.0;
@@ -211,6 +215,6 @@ impl Render for TerminalPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let border = cx.theme().border;
         let body = self.active_view().cloned();
-        v_flex().id("terminal-panel").w_full().h(px(PANEL_HEIGHT)).flex_shrink_0().border_t_1().border_color(border).child(self.tab_strip(cx)).child(div().flex_1().min_h_0().children(body))
+        v_flex().id("terminal-panel").size_full().border_t_1().border_color(border).child(self.tab_strip(cx)).child(div().flex_1().min_h_0().children(body))
     }
 }
