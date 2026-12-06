@@ -9,6 +9,7 @@ use async_trait::async_trait;
 use cucicode_agent::session::Launcher;
 use cucicode_agent::stage::{run_stage, PermissionHandler, SessionHandler, StageHooks, StageRequest};
 use cucicode_core::error::AppResult;
+use cucicode_core::settings::cucicode::{read_chat_provider, ChatProviderChoice};
 
 use crate::executors::{AgentOutcome, AgentRequest, Executors, ScriptOutcome, ScriptRequest};
 use crate::protocol::OrchestrationContext;
@@ -91,6 +92,17 @@ impl RealExecutors {
     }
 }
 
+/// The chat provider of the project a stage works in: the first stored choice found in the stage's folder, its
+/// parents, then the project's repositories.
+pub fn stage_provider(cwd: &str, repos: &[String]) -> ChatProviderChoice {
+    Path::new(cwd)
+        .ancestors()
+        .map(Path::to_path_buf)
+        .chain(repos.iter().map(PathBuf::from))
+        .find_map(|folder| read_chat_provider(&folder).ok().filter(|choice| choice.provider.is_some()))
+        .unwrap_or_default()
+}
+
 #[async_trait]
 impl Executors for RealExecutors {
     fn plugin_name(&self) -> String {
@@ -120,17 +132,20 @@ impl Executors for RealExecutors {
         repos.extend(request.additional.iter().map(String::as_str));
         let extra = BTreeMap::from([(ORCH_REPOS.to_owned(), serde_json::to_string(&repos).unwrap_or_else(|_| "[]".to_owned()))]);
         let prompt = if context.context.is_empty() { request.prompt.clone() } else { format!("{}\n\n{}", context.context, request.prompt) };
+        let choice = stage_provider(&request.cwd, &context.repos);
+        let opencode = cucicode_agent::opencode::wants_opencode(choice.provider.as_deref());
         let stage = StageRequest {
             cwd: PathBuf::from(&request.cwd),
             additional_dirs: request.additional.iter().map(PathBuf::from).collect(),
             prompt,
             agent: request.agent.clone(),
-            model: request.model.clone(),
+            model: if opencode { choice.model.clone() } else { request.model.clone() },
             resume: request.resume.clone(),
             json_schema: request.schema.clone(),
             read_only: request.read_only,
             plugin_dir: Some(PathBuf::from(&context.plugin_path)),
             env: plugin_environment(&context, &extra),
+            provider: choice.provider.clone(),
         };
         let activity = request.activity.clone();
         let cwd = request.cwd.clone();

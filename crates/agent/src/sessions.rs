@@ -240,16 +240,16 @@ fn summarize(path: &Path, id: &str) -> Option<SessionSummary> {
         .into_iter()
         .filter_map(|(text, kind)| last_typed_string(text, kind))
         .find(|title| !title.is_empty());
-    let first_prompt = first_prompt(&head).filter(|prompt| !prompt.is_empty());
+    let first_prompt = first_prompt(&head).map(|prompt| crate::chat::without_handoff(&prompt).to_owned()).filter(|prompt| !prompt.is_empty());
     let summary = custom_title
         .clone()
-        .or_else(|| last_string(&tail, "lastPrompt", None).filter(|text| !text.is_empty()))
+        .or_else(|| last_string(&tail, "lastPrompt", None).map(|text| crate::chat::without_handoff(&text).to_owned()).filter(|text| !text.is_empty()))
         .or_else(|| last_string(&tail, "summary", None).filter(|text| !text.is_empty()))
         .or_else(|| first_prompt.clone())
         .or_else(|| attachment_prompt(&head).map(str::to_string))?;
     let created_at = first_raw_string(&head, "timestamp").and_then(|stamp| parse_iso_millis(&stamp)).map(|millis| millis as f64);
     let git_branch = last_raw_string(&tail, "gitBranch").or_else(|| first_raw_string(&head, "gitBranch")).filter(|branch| !branch.is_empty());
-    Some(SessionSummary { session_id: id.to_string(), title: summary, first_prompt, last_modified: modified as f64, created_at, git_branch, file_size: Some(size as f64) })
+    Some(SessionSummary { session_id: id.to_string(), title: summary, first_prompt, last_modified: modified as f64, created_at, git_branch, file_size: Some(size as f64), provider: None })
 }
 
 fn read_edges(path: &Path) -> Option<(String, String, u64, i64)> {

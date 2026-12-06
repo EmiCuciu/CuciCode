@@ -10,6 +10,7 @@ use gpui_kit::{div, prelude::*, Context, Entity, IntoElement, SharedString, Wind
 
 use crate::app::AppView;
 use crate::format::relative_age;
+use crate::provider::{is_opencode, session_caption, session_provider};
 use crate::session_list::{clean_title, filter_sessions};
 
 const SEARCH_PLACEHOLDER: &str = "Search sessions";
@@ -107,6 +108,8 @@ impl SessionPanel {
         let (hover, active, muted) = (theme.secondary, theme.list_active, theme.muted_foreground);
         let (open_id, rename_id, delete_id) = (session.session_id.clone(), session.session_id.clone(), session.session_id.clone());
         let (rename_title, delete_title) = (session.title.clone(), session.title.clone());
+        let renamable = !is_opencode(session_provider(&session.session_id));
+        let caption = session_caption(&session.session_id, &relative_age(now_ms, session.last_modified));
         h_flex()
             .id(("session", index))
             .test_support()
@@ -119,16 +122,16 @@ impl SessionPanel {
             .when(is_current, move |row| row.bg(active))
             .hover(move |style| style.bg(hover))
             .on_click(cx.listener(move |app, _, window, cx| app.open_session(&open_id, window, cx)))
-            .child(
-                v_flex().flex_1().min_w_0().child(div().text_sm().truncate().child(session.title.clone())).child(div().text_xs().text_color(muted).child(relative_age(now_ms, session.last_modified))),
-            )
-            .child(
-                Button::new(("session-rename-start", index))
-                    .ghost()
-                    .xsmall()
-                    .icon(Icon::new(AssetIcon::Pencil))
-                    .on_click(cx.listener(move |app, _, window, cx| app.begin_rename(&rename_id, &rename_title, window, cx))),
-            )
+            .child(v_flex().flex_1().min_w_0().child(div().text_sm().truncate().child(session.title.clone())).child(div().text_xs().text_color(muted).child(caption)))
+            .when(renamable, |row| {
+                row.child(
+                    Button::new(("session-rename-start", index))
+                        .ghost()
+                        .xsmall()
+                        .icon(Icon::new(AssetIcon::Pencil))
+                        .on_click(cx.listener(move |app, _, window, cx| app.begin_rename(&rename_id, &rename_title, window, cx))),
+                )
+            })
             .child(
                 Button::new(("session-delete", index))
                     .ghost()

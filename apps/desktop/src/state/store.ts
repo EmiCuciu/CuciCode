@@ -8,9 +8,11 @@ import type {
   SessionSummary,
   TimelineEvent,
 } from '@cucicode/protocol';
-import { projectsApi, settingsApi, sidecar } from '../bridge/tauri.ts';
+import { projectsApi, settingsApi, sidecar, workflowApi } from '../bridge/tauri.ts';
 import type { Project } from '../bridge/types.ts';
 import { applyEvent, emptyTimeline, fromHistory, type TimelineState } from './timeline.ts';
+import { CHAT_PROVIDER_SECTION, assistantName, providerChoiceValue, readProviderChoice, sessionProvider, swapModels, type ChatProvider } from './providerLogic.ts';
+import { handoffText, switchNotice } from './handoffLogic.ts';
 
 export type ChatMode = 'chat' | 'brainstorm' | 'plan';
 
@@ -34,6 +36,11 @@ export interface ChatState {
   model: string | undefined;
   effort: Effort | undefined;
   permissionMode: PermissionMode;
+  /** Who runs the chat; a project's main chat starts with the provider the project remembers. */
+  provider: ChatProvider;
+  /** The model kept for the other provider while this one is in use. */
+  asideModel: string | undefined;
+  handoff: string | null;
 }
 
 const newChat = (): ChatState => ({
@@ -49,6 +56,9 @@ const newChat = (): ChatState => ({
   model: undefined,
   effort: undefined,
   permissionMode: 'default',
+  provider: 'claude',
+  asideModel: undefined,
+  handoff: null,
 });
 
 interface AppState {
@@ -73,6 +83,8 @@ interface AppState {
   respondPermission: (requestId: string, behavior: 'allow' | 'deny', remember: boolean, answers?: Record<string, string>) => Promise<void>;
   setModel: (projectId: string, model: string | undefined) => Promise<void>;
   setEffort: (projectId: string, effort: Effort | undefined) => Promise<void>;
+  /** Switches a project's chat between Claude and OpenCode; the project remembers it and the chat starts again. */
+  setProvider: (projectId: string, provider: ChatProvider) => Promise<void>;
   closeChat: (chatId: string) => Promise<void>;
   configureChat: (chatId: string, patch: Partial<Pick<ChatState, 'cwd' | 'model' | 'effort' | 'permissionMode' | 'allowedTools' | 'maxTurns' | 'lean'>>) => void;
   applyMode: (chatId: string, mode: ChatMode, route: { model: string | undefined; effort: Effort | undefined; permissionMode: PermissionMode }) => Promise<void>;
@@ -125,6 +137,45 @@ export const useApp = create<AppState>((set, get) => {
     await sidecar('chat.close', { chatId: id });
     patchChat(id, { open: false, info: null, resumeSessionId: current.timeline.init?.sessionId ?? current.resumeSessionId });
   };
+  const providerLoads = new Map<string, Promise<void>>();
+  const pinnedProviders = new Set<string>();
+  const usesProvider = (id: string, provider: ChatProvider): void => {
+    const current = chat(id);
+    if (current.provider !== provider) {
+      patchChat(id, { provider, ...swapModels({ model: current.model, asideModel: current.asideModel }), info: null });
+    }
+  };
+  const loadProvider = (id: string): Promise<void> => {
+    if (!get().projects.some((item) => item.id === id)) {
+      return Promise.resolve();
+    }
+    const pending =
+      providerLoads.get(id) ??
+      workflowApi
+        .settings(project(id).path)
+        .then((stored) => {
+          const choice = readProviderChoice(stored.local);
+          if (pinnedProviders.has(id)) {
+            return;
+          }
+          if (choice.provider === 'opencode') {
+            usesProvider(id, 'opencode');
+            if (choice.model !== undefined) {
+              patchChat(id, { model: choice.model });
+            }
+          } else if (choice.model !== undefined) {
+            patchChat(id, { asideModel: choice.model });
+          }
+        })
+        .catch(() => undefined);
+    providerLoads.set(id, pending);
+    return pending;
+  };
+  const saveProvider = async (id: string): Promise<void> => {
+    const current = chat(id);
+    const model = current.provider === 'opencode' ? current.model : current.asideModel;
+    await workflowApi.setSetting(project(id).path, true, CHAT_PROVIDER_SECTION, providerChoiceValue({ provider: current.provider, model }));
+  };
   const opening = new Map<string, Promise<void>>();
   const prewarmed = new Set<string>();
   const prewarmFailed = new Set<string>();
@@ -137,6 +188,7 @@ export const useApp = create<AppState>((set, get) => {
     return pending;
   };
   const openNow = async (id: string): Promise<void> => {
+    await loadProvider(id);
     const current = chat(id);
     await sidecar('chat.open', {
       chatId: id,
@@ -148,8 +200,10 @@ export const useApp = create<AppState>((set, get) => {
       allowedTools: current.allowedTools.length > 0 ? current.allowedTools : undefined,
       maxTurns: current.maxTurns,
       lean: current.lean,
+      provider: current.provider,
+      handoff: current.handoff ?? undefined,
     });
-    patchChat(id, { open: true });
+    patchChat(id, { open: true, handoff: null });
   };
 
   return {
@@ -210,14 +264,17 @@ export const useApp = create<AppState>((set, get) => {
     viewSession: (projectId, sessionId) =>
       guard(async () => {
         await closeChat(projectId);
+        await loadProvider(projectId);
+        pinnedProviders.add(projectId);
+        usesProvider(projectId, sessionProvider(sessionId));
         const events = await sidecar('sessions.messages', { cwd: project(projectId).path, sessionId });
-        patchChat(projectId, { timeline: fromHistory(events), open: false, resumeSessionId: sessionId, info: null });
+        patchChat(projectId, { timeline: fromHistory(events), open: false, resumeSessionId: sessionId, info: null, handoff: null });
       }),
 
     newSession: (projectId) =>
       guard(async () => {
         await closeChat(projectId);
-        patchChat(projectId, { timeline: emptyTimeline, open: false, resumeSessionId: null, info: null });
+        patchChat(projectId, { timeline: emptyTimeline, open: false, resumeSessionId: null, info: null, handoff: null });
       }),
 
     renameSession: (projectId, sessionId, title) =>
@@ -256,9 +313,33 @@ export const useApp = create<AppState>((set, get) => {
     setModel: (projectId, model) =>
       guard(async () => {
         patchChat(projectId, { model });
+        if (chat(projectId).provider === 'opencode') {
+          await saveProvider(projectId);
+        }
         if (chat(projectId).open) {
           await sidecar('chat.setModel', { chatId: projectId, model });
         }
+      }),
+
+    setProvider: (projectId, provider) =>
+      guard(async () => {
+        await loadProvider(projectId);
+        const current = chat(projectId);
+        if (current.provider === provider) {
+          return;
+        }
+        if (current.timeline.runState !== 'idle') {
+          throw new Error('Wait for the turn to end before switching between Claude and OpenCode');
+        }
+        pinnedProviders.add(projectId);
+        const handoff = handoffText(current.timeline, assistantName(current.provider));
+        await closeChat(projectId);
+        usesProvider(projectId, provider);
+        const timeline = handoff ? applyEvent(current.timeline, switchNotice(assistantName(provider), crypto.randomUUID(), Date.now())) : emptyTimeline;
+        patchChat(projectId, { timeline, open: false, resumeSessionId: null, info: null, mode: 'chat', handoff });
+        prewarmed.delete(projectId);
+        prewarmFailed.delete(projectId);
+        await saveProvider(projectId);
       }),
 
     setEffort: (projectId, effort) =>

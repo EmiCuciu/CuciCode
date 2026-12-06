@@ -1694,7 +1694,10 @@ name = "cucicode-agent"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
+ "cucicode-core",
  "dirs 7.0.0",
+ "futures-util",
+ "regex",
  "serde",
  "serde_json",
  "time",
@@ -1721,7 +1724,7 @@ dependencies = [
 
 [[package]]
 name = "cucicode-native"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "alacritty_terminal",
  "async-trait",

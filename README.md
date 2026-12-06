@@ -14,6 +14,7 @@ CuciCode runs Claude Code through the official Claude Agent SDK and shows every 
 | Toolkit | Agents, skills, commands, MCP servers, plugins, marketplaces and memory, with secrets kept in the operating system keychain |
 | Usage and cost | Token and cost figures per session and project, plan limits, and tips grounded in the recorded usage |
 | Daily work | Integrated terminal, local voice input, Rust Mode, a command palette, notifications and signed automatic updates |
+| Free models | Switch a chat from Claude to OpenCode and work with its free models (Big Pickle and others) without spending the Claude subscription. CLAUDE.md, rules, the output style, hooks and the plugins' agents, commands, skills and MCP servers still apply, OpenCode sessions show in the sidebar, the conversation carries over when you switch, and the project remembers the choice |
 
 ## Plugins
 
@@ -59,6 +60,8 @@ The Tauri app still has screens Native does not: the Workflow settings (code rul
 ## Install
 
 Download the Windows installer from [Releases](https://github.com/EmiCuciu/CuciCode/releases). The app updates itself from signed releases. Sign in once with `claude` in a terminal; CuciCode uses that login and never handles credentials.
+
+For OpenCode chats, install OpenCode with `npm install -g opencode-ai`. No login is needed for the free models. See [ADR 52 and 53](docs/DECISIONS.md) for what OpenCode chats do and do not support.
 
 ## Develop
 

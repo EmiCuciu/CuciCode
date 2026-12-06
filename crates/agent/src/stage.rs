@@ -43,6 +43,8 @@ pub struct StageRequest {
     pub read_only: bool,
     pub plugin_dir: Option<PathBuf>,
     pub env: HashMap<String, String>,
+    /// `opencode` runs the stage in OpenCode; anything else runs it in Claude Code.
+    pub provider: Option<String>,
 }
 
 /// How a stage session ended.
@@ -187,8 +189,11 @@ async fn answer_permission(request: &Value, request_id: &str, hooks: &StageHooks
     }
 }
 
-/// Runs one stage session to its result. Never fails: a session that could not start or ended without a result is a failed outcome with the reason as its report.
+/// Runs one stage session to its result, in OpenCode when the request asks for it. Never fails: a session that could not start or ended without a result is a failed outcome with the reason as its report.
 pub async fn run_stage(launcher: &Launcher, request: &StageRequest, hooks: &StageHooks, stop: &StopSignal) -> StageOutcome {
+    if crate::opencode_stage::wants_opencode(request) {
+        return crate::opencode_stage::run_opencode_stage(&Launcher::opencode(), request, hooks, stop).await;
+    }
     let mut command = Command::new(&launcher.program);
     command
         .args(&launcher.args)

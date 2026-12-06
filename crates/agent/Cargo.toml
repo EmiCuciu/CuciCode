@@ -13,6 +13,9 @@ dirs.workspace = true
 uuid.workspace = true
 base64.workspace = true
 time.workspace = true
+regex.workspace = true
+cucicode-core.workspace = true
+futures-util.workspace = true
 
 [lints]
 workspace = true

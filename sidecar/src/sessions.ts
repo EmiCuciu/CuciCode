@@ -6,6 +6,7 @@ import {
   renameSession,
 } from '@anthropic-ai/claude-agent-sdk';
 import type { MethodParams, SessionSummary, TimelineEvent } from '@cucicode/protocol';
+import { withoutHandoff } from './handoff.ts';
 import { normalizeMessage, recordedAt } from './normalize.ts';
 
 export async function listProjectSessions(params: MethodParams<'sessions.list'>): Promise<SessionSummary[]> {
@@ -13,8 +14,8 @@ export async function listProjectSessions(params: MethodParams<'sessions.list'>)
   return sessions
     .map((session) => ({
       sessionId: session.sessionId,
-      title: session.customTitle ?? session.summary,
-      firstPrompt: session.firstPrompt ?? null,
+      title: session.customTitle ?? withoutHandoff(session.summary),
+      firstPrompt: session.firstPrompt ? withoutHandoff(session.firstPrompt) : null,
       lastModified: session.lastModified,
       createdAt: session.createdAt ?? null,
       gitBranch: session.gitBranch ?? null,
@@ -25,9 +26,9 @@ export async function listProjectSessions(params: MethodParams<'sessions.list'>)
 
 export async function loadSessionEvents(params: MethodParams<'sessions.messages'>): Promise<TimelineEvent[]> {
   const messages = await getSessionMessages(params.sessionId, { dir: params.cwd });
-  return messages.flatMap((message) =>
-    normalizeMessage(message, { source: 'history', now: () => recordedAt(message) }),
-  );
+  return messages
+    .flatMap((message) => normalizeMessage(message, { source: 'history', now: () => recordedAt(message) }))
+    .map((event) => (event.kind === 'user_message' ? { ...event, text: withoutHandoff(event.text) } : event));
 }
 
 export async function renameProjectSession(params: MethodParams<'sessions.rename'>): Promise<void> {

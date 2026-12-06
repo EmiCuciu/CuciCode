@@ -960,7 +960,10 @@ name = "cucicode-agent"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
+ "cucicode-core",
  "dirs",
+ "futures-util",
+ "regex",
  "serde",
  "serde_json",
  "time",
