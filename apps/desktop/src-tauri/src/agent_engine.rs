@@ -5,6 +5,8 @@ use std::sync::{Arc, Mutex};
 use cucicode_agent::chat::Emit;
 use cucicode_agent::engine::{Engine, EngineConfig};
 use cucicode_agent::events::EngineMessage;
+use cucicode_agent::opencode::wants_opencode;
+use cucicode_agent::opencode_sessions::is_opencode_session;
 use cucicode_agent::session::Launcher;
 use cucicode_core::settings;
 use serde_json::Value;
@@ -16,6 +18,7 @@ use crate::sidecar::SIDECAR_EVENT;
 const ENGINE_SECTION: &str = "agent";
 const ENGINE_KEY: &str = "engine";
 const RUST_ENGINE: &str = "rust";
+const SESSIONS_LIST: &str = "sessions.list";
 const VERBATIM_PREFIX: &str = r"\\?\";
 const BUNDLED_CLAUDE: &str = if cfg!(windows) { "claude.exe" } else { "claude" };
 const BUNDLED_SDK_SCOPE: &str = "sidecar/node_modules/@anthropic-ai";
@@ -29,7 +32,8 @@ enum Owner {
 }
 
 /// Runs chats and stored sessions in Rust when Settings → CuciCode app → Agent engine is Rust, so the Node
-/// sidecar starts only for pipelines. A chat stays with the engine it was opened in until it closes.
+/// sidecar starts only for pipelines. OpenCode chats always run here, whatever the engine setting. A chat stays with
+/// the engine it was opened in until it closes.
 pub struct AgentEngine {
     app: AppHandle,
     engine: Mutex<Option<Arc<Engine>>>,
@@ -124,7 +128,8 @@ impl AgentEngine {
         }
         let owner = match method {
             "chat.open" => {
-                let owner = if Self::rust_chosen().await { Owner::Rust } else { Owner::Node };
+                let opencode = wants_opencode(params.get("provider").and_then(Value::as_str));
+                let owner = if opencode || Self::rust_chosen().await { Owner::Rust } else { Owner::Node };
                 if let Some(id) = chat_id(params) {
                     let previous = locked(&self.owners).insert(id.to_owned(), owner);
                     if previous == Some(Owner::Rust) && owner == Owner::Node {
@@ -143,6 +148,7 @@ impl AgentEngine {
                 }
             }
             _ if method.starts_with("chat.") => chat_id(params).and_then(|id| locked(&self.owners).get(id).copied()).unwrap_or(Owner::Node),
+            _ if params.get("sessionId").and_then(Value::as_str).is_some_and(is_opencode_session) => Owner::Rust,
             _ => {
                 if Self::rust_chosen().await {
                     Owner::Rust
@@ -160,5 +166,13 @@ impl AgentEngine {
             }
         }
         Some(self.engine().request(method, params.clone()).await.map_err(AppError::Sidecar))
+    }
+
+    /// Adds the project's OpenCode sessions to the sessions list the Node sidecar answered.
+    pub async fn with_opencode_sessions(&self, method: &str, params: &Value, answer: Value) -> Value {
+        if method != SESSIONS_LIST {
+            return answer;
+        }
+        self.engine().with_opencode_sessions(answer, params).await
     }
 }

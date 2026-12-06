@@ -14,6 +14,9 @@ export const permissionModeSchema = z.enum([
 export type PermissionMode = z.infer<typeof permissionModeSchema>;
 
 export const effortSchema = z.enum(['low', 'medium', 'high', 'xhigh', 'max']);
+
+/** Who runs a chat: Claude Code, or OpenCode with its free models (always in the Rust engine). */
+export const providerSchema = z.enum(['claude', 'opencode']);
 export type Effort = z.infer<typeof effortSchema>;
 
 export const attachmentSchema = z.object({
@@ -39,6 +42,8 @@ export const methodSchemas = {
     maxTurns: z.number().int().positive().optional(),
     lean: z.boolean().optional(),
     orchestration: orchestrationContextSchema.optional(),
+    provider: providerSchema.optional(),
+    handoff: z.string().optional(),
   }),
   'chat.send': chatRef.extend({
     text: z.string(),

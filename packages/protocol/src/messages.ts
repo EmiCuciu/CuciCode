@@ -8,6 +8,7 @@ export interface SessionSummary {
   createdAt: number | null;
   gitBranch: string | null;
   fileSize: number | null;
+  provider?: 'opencode';
 }
 
 export interface ModelOption {

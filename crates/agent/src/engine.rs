@@ -10,11 +10,15 @@ use serde_json::{json, Map, Value};
 
 use crate::chat::{ChatOpen, ChatSend, ChatSession, Emit};
 use crate::control::{self, InitializeOptions};
+use crate::events::SessionSummary;
+use crate::mcp_http::McpHttpBridge;
 use crate::normalize::{normalize_message, recorded_at, NormalizeContext, NormalizeSource};
+use crate::opencode::{wants_opencode, OpenCodeChat};
+use crate::opencode_sessions::{self, is_opencode_session, OpenCodeSessions};
 use crate::permissions::{PermissionAnswer, PermissionBroker};
 use crate::session::Launcher;
 use crate::sessions;
-use crate::tools::{tool_names, ToolProvider};
+use crate::tools::{tool_names, ChatToolServer, ToolProvider};
 
 /// The methods this engine answers; everything else (pipelines, orchestration) stays with the sidecar.
 pub const METHODS: [&str; 17] = [
@@ -37,6 +41,11 @@ pub const METHODS: [&str; 17] = [
     "ping",
 ];
 
+const OPENCODE_NO_MCP_TOGGLE: &str = "OpenCode chats cannot turn MCP servers on or off from CuciCode";
+const OPENCODE_NO_REWIND: &str = "OpenCode chats cannot rewind files from CuciCode";
+const OPENCODE_NO_RENAME: &str = "OpenCode sessions keep the title OpenCode gives them";
+const OPENCODE_NO_FORK: &str = "OpenCode sessions cannot be forked from CuciCode";
+
 /// The only skills a lean pipeline worker loads, as in the sidecar.
 const LEAN_SKILLS: [&str; 3] = ["cucicode:build", "cucicode:fix", "cucicode:review"];
 
@@ -56,7 +65,18 @@ pub struct Engine {
     emit: Emit,
     broker: Arc<PermissionBroker>,
     chats: Mutex<HashMap<String, Arc<ChatSession>>>,
+    handoffs: Mutex<HashMap<String, String>>,
+    opencode_chats: Mutex<HashMap<String, Arc<OpenCodeChat>>>,
+    opencode_tools: Mutex<HashMap<String, OpenCodeTools>>,
+    opencode: Launcher,
+    opencode_sessions: Arc<OpenCodeSessions>,
     tools: Option<ToolProvider>,
+}
+
+/// The tool server of an OpenCode chat and the HTTP endpoint OpenCode reaches it through.
+struct OpenCodeTools {
+    server: Arc<dyn ChatToolServer>,
+    bridge: Arc<McpHttpBridge>,
 }
 
 #[derive(Deserialize)]
@@ -138,7 +158,25 @@ fn io(error: std::io::Error) -> String {
 
 impl Engine {
     pub fn new(config: EngineConfig, emit: Emit) -> Self {
-        Self { config, emit, broker: Arc::default(), chats: Mutex::default(), tools: None }
+        Self {
+            config,
+            emit,
+            broker: Arc::default(),
+            chats: Mutex::default(),
+            handoffs: Mutex::default(),
+            opencode_chats: Mutex::default(),
+            opencode_tools: Mutex::default(),
+            opencode: Launcher::opencode(),
+            opencode_sessions: Arc::new(OpenCodeSessions::new(Launcher::opencode())),
+            tools: None,
+        }
+    }
+
+    /// Runs OpenCode chats with `launcher` instead of `opencode` from the PATH, for example a fake agent in tests.
+    pub fn with_opencode(mut self, launcher: Launcher) -> Self {
+        self.opencode_sessions = Arc::new(OpenCodeSessions::new(launcher.clone()));
+        self.opencode = launcher;
+        self
     }
 
     /// Offers each chat the in-process tool server `provider` picks for it, such as the pipeline tools.
@@ -154,7 +192,124 @@ impl Engine {
 
     /// Whether `request_id` is a permission prompt of one of this engine's chats.
     pub fn has_permission(&self, request_id: &str) -> bool {
-        self.broker.is_pending(request_id)
+        self.broker.is_pending(request_id) || self.opencode_prompt_owner(request_id).is_some()
+    }
+
+    fn opencode_prompt_owner(&self, request_id: &str) -> Option<Arc<OpenCodeChat>> {
+        locked(&self.opencode_chats).values().find(|chat| chat.has_permission(request_id)).cloned()
+    }
+
+    fn opencode_chat(&self, chat_id: &str) -> Option<Arc<OpenCodeChat>> {
+        locked(&self.opencode_chats).get(chat_id).cloned()
+    }
+
+    /// Answers the request when it belongs to an OpenCode chat; `None` leaves it to the Claude Code chats.
+    async fn opencode_request(&self, method: &str, params: &Value) -> Option<Result<Value, String>> {
+        if method == "chat.open" {
+            let open: ChatOpen = match parse(params.clone()) {
+                Ok(open) => open,
+                Err(error) => return Some(Err(error)),
+            };
+            let previous = locked(&self.opencode_chats).remove(&open.chat_id);
+            if let Some(previous) = previous {
+                previous.close().await;
+            }
+            locked(&self.opencode_tools).remove(&open.chat_id);
+            if !wants_opencode(open.provider.as_deref()) {
+                return None;
+            }
+            let claude = locked(&self.chats).remove(&open.chat_id);
+            if let Some(claude) = claude {
+                claude.close().await;
+            }
+            locked(&self.handoffs).remove(&open.chat_id);
+            return Some(self.open_opencode(open, Some(params)).await);
+        }
+        if method == "permission.respond" {
+            let request_id = params.get("requestId").and_then(Value::as_str)?;
+            let chat = self.opencode_prompt_owner(request_id)?;
+            return Some(match parse::<RespondParams>(params.clone()) {
+                Ok(answer) => chat.respond(&answer.request_id, answer.behavior == "allow", answer.remember).await.map(|()| Value::Null),
+                Err(error) => Err(error),
+            });
+        }
+        if !method.starts_with("chat.") {
+            return None;
+        }
+        let chat_id = params.get("chatId").and_then(Value::as_str)?;
+        let chat = self.opencode_chat(chat_id)?;
+        let answer = match method {
+            "chat.send" => match parse::<ChatSend>(params.clone()) {
+                Ok(message) => {
+                    let context = locked(&self.opencode_tools).get(chat_id).and_then(|tools| tools.server.take_context());
+                    if let Some(context) = context.filter(|_| !message.text.trim_start().starts_with('/')) {
+                        chat.add_context(context);
+                    }
+                    chat.send(&message).await.map(|()| Value::Null)
+                }
+                Err(error) => Err(error),
+            },
+            "chat.interrupt" => chat.interrupt().await.map(|()| Value::Null),
+            "chat.setModel" => match parse::<ModelParams>(params.clone()) {
+                Ok(ModelParams { model: Some(model), .. }) => chat.set_model(&model).await.map(|()| Value::Null),
+                Ok(_) => Ok(Value::Null),
+                Err(error) => Err(error),
+            },
+            "chat.setPermissionMode" => match parse::<ModeParams>(params.clone()) {
+                Ok(target) => chat.set_permission_mode(&target.mode).await.map(|()| Value::Null),
+                Err(error) => Err(error),
+            },
+            "chat.info" => serde_json::to_value(chat.info()).map_err(|error| error.to_string()),
+            "chat.close" => {
+                let removed = locked(&self.opencode_chats).remove(chat_id);
+                if let Some(removed) = removed {
+                    removed.close().await;
+                }
+                locked(&self.opencode_tools).remove(chat_id);
+                Ok(Value::Null)
+            }
+            "chat.setOutputStyle" => match parse::<StyleParams>(params.clone()) {
+                Ok(target) => self.restyle_opencode(&chat, &target.style).await,
+                Err(error) => Err(error),
+            },
+            "chat.toggleMcpServer" => Err(OPENCODE_NO_MCP_TOGGLE.to_owned()),
+            "chat.rewind" => Err(OPENCODE_NO_REWIND.to_owned()),
+            other => Err(format!("unknown method {other}")),
+        };
+        Some(answer)
+    }
+
+    async fn restyle_opencode(&self, chat: &Arc<OpenCodeChat>, style: &str) -> Result<Value, String> {
+        chat.save_style(style).await?;
+        let open = chat.reopen_params()?;
+        let removed = locked(&self.opencode_chats).remove(&open.chat_id);
+        if let Some(removed) = removed {
+            removed.close().await;
+        }
+        self.open_opencode(open, None).await
+    }
+
+    async fn opencode_tool_servers(&self, open: &ChatOpen, raw: Option<&Value>) -> Result<Vec<Value>, String> {
+        let existing = locked(&self.opencode_tools).get(&open.chat_id).map(|tools| (Arc::clone(&tools.server), Arc::clone(&tools.bridge)));
+        let (server, bridge) = match (existing, raw) {
+            (Some(existing), None) => existing,
+            (_, raw) => {
+                let Some(server) = raw.and_then(|raw| self.tools.as_ref().and_then(|provider| provider(open, raw))) else {
+                    return Ok(Vec::new());
+                };
+                let bridge = Arc::new(McpHttpBridge::serve(Arc::clone(&server)).await.map_err(|error| format!("cannot offer the pipeline tools to OpenCode: {error}"))?);
+                locked(&self.opencode_tools).insert(open.chat_id.clone(), OpenCodeTools { server: Arc::clone(&server), bridge: Arc::clone(&bridge) });
+                (server, bridge)
+            }
+        };
+        Ok(vec![bridge.acp_entry(&server.name())])
+    }
+
+    async fn open_opencode(&self, open: ChatOpen, raw: Option<&Value>) -> Result<Value, String> {
+        let tool_servers = self.opencode_tool_servers(&open, raw).await?;
+        let chat = OpenCodeChat::start(&self.opencode, &open, self.host_env(), Arc::clone(&self.emit), tool_servers).await?;
+        locked(&self.opencode_chats).insert(open.chat_id.clone(), Arc::new(chat));
+        Ok(Value::Null)
     }
 
     fn chat(&self, chat_id: &str) -> Result<Arc<ChatSession>, String> {
@@ -171,13 +326,16 @@ impl Engine {
 
     /// Answers one request; the result is what the sidecar would return for it.
     pub async fn request(&self, method: &str, params: Value) -> Result<Value, String> {
+        if let Some(answer) = self.opencode_request(method, &params).await {
+            return answer;
+        }
         match method {
             "ping" => Ok(json!("pong")),
             "chat.open" => self.open(parse(params.clone())?, &params).await,
             "chat.send" => {
                 let message: ChatSend = parse(params)?;
                 let chat = self.chat(&message.chat_id)?;
-                let context = if message.text.trim_start().starts_with('/') { None } else { chat.take_context() };
+                let context = if message.text.trim_start().starts_with('/') { None } else { self.first_context(&message.chat_id, chat.take_context()) };
                 chat.send(&message, context.as_deref()).await?;
                 Ok(Value::Null)
             }
@@ -225,11 +383,21 @@ impl Engine {
         }
     }
 
+    fn first_context(&self, chat_id: &str, context: Option<String>) -> Option<String> {
+        let handoff = locked(&self.handoffs).remove(chat_id);
+        let parts: Vec<String> = handoff.into_iter().chain(context).collect();
+        (!parts.is_empty()).then(|| parts.join("\n\n"))
+    }
+
     async fn open(&self, mut open: ChatOpen, raw: &Value) -> Result<Value, String> {
         let previous = locked(&self.chats).remove(&open.chat_id);
         if let Some(previous) = previous {
             previous.close().await;
         }
+        match open.handoff.take().filter(|handoff| !handoff.trim().is_empty()) {
+            Some(handoff) => locked(&self.handoffs).insert(open.chat_id.clone(), handoff),
+            None => locked(&self.handoffs).remove(&open.chat_id),
+        };
         let context = open.orchestration.as_ref().and_then(|orchestration| orchestration.context.clone()).filter(|_| !open.lean);
         let server = self.tools.as_ref().and_then(|provider| provider(&open, raw));
         if let Some(server) = &server {
@@ -264,7 +432,49 @@ impl Engine {
         Ok(Value::Null)
     }
 
+    async fn opencode_sessions(&self, method: &str, params: &SessionsParams, session_id: &str) -> Result<Value, String> {
+        match method {
+            "sessions.messages" => serde_json::to_value(self.opencode_sessions.messages(&params.cwd, session_id).await?).map_err(|error| error.to_string()),
+            "sessions.delete" => self.opencode_sessions.delete(&params.cwd, session_id).await.map(|()| Value::Null),
+            "sessions.rename" => Err(OPENCODE_NO_RENAME.to_owned()),
+            _ => Err(OPENCODE_NO_FORK.to_owned()),
+        }
+    }
+
+    async fn opencode_list(&self, params: &SessionsParams) -> Vec<SessionSummary> {
+        match self.opencode_sessions.list(&params.cwd, params.limit).await {
+            Ok(list) => list,
+            Err(error) => {
+                (self.emit)(crate::events::EngineMessage::Log { level: "debug".into(), message: error });
+                Vec::new()
+            }
+        }
+    }
+
+    /// Adds the project's OpenCode sessions to a `sessions.list` answer another engine gave, such as the Node sidecar's.
+    pub async fn with_opencode_sessions(&self, claude: Value, params: &Value) -> Value {
+        let Ok(params) = parse::<SessionsParams>(params.clone()) else {
+            return claude;
+        };
+        let Ok(list) = serde_json::from_value::<Vec<SessionSummary>>(claude.clone()) else {
+            return claude;
+        };
+        let merged = opencode_sessions::merge(list, self.opencode_list(&params).await, params.limit);
+        serde_json::to_value(merged).unwrap_or(claude)
+    }
+
     async fn sessions(&self, method: &str, params: SessionsParams) -> Result<Value, String> {
+        if let Some(session_id) = params.session_id.clone().filter(|id| is_opencode_session(id)) {
+            return self.opencode_sessions(method, &params, &session_id).await;
+        }
+        if method == "sessions.list" {
+            let root = self.root()?;
+            let (cwd, limit) = (params.cwd.clone(), params.limit);
+            let claude = tokio::task::spawn_blocking(move || sessions::list_sessions(&root, &cwd, limit));
+            let (claude, opencode) = tokio::join!(claude, self.opencode_list(&params));
+            let claude = claude.map_err(|error| format!("session task failed: {error}"))?.map_err(io)?;
+            return serde_json::to_value(opencode_sessions::merge(claude, opencode, params.limit)).map_err(|error| error.to_string());
+        }
         let root = self.root()?;
         let method = method.to_owned();
         let up_to_message_id = match (&params.up_to_message_id, &params.chat_id) {
@@ -278,7 +488,16 @@ impl Engine {
                 "sessions.list" => serde_json::to_value(sessions::list_sessions(&root, &params.cwd, params.limit).map_err(io)?).map_err(|error| error.to_string()),
                 "sessions.messages" => {
                     let messages = sessions::session_messages(&root, &params.cwd, &session_id()?).map_err(io)?;
-                    let events: Vec<_> = messages.iter().flat_map(|message| normalize_message(message, &NormalizeContext { source: NormalizeSource::History, now: recorded_at(message) })).collect();
+                    let events: Vec<_> = messages
+                        .iter()
+                        .flat_map(|message| normalize_message(message, &NormalizeContext { source: NormalizeSource::History, now: recorded_at(message) }))
+                        .map(|event| match event {
+                            crate::events::TimelineEvent::UserMessage { base, text, attachment_count } => {
+                                crate::events::TimelineEvent::UserMessage { base, text: crate::chat::without_handoff(&text).to_owned(), attachment_count }
+                            }
+                            other => other,
+                        })
+                        .collect();
                     serde_json::to_value(events).map_err(|error| error.to_string())
                 }
                 "sessions.rename" => {
@@ -299,5 +518,10 @@ impl Engine {
         for chat in chats {
             chat.close().await;
         }
+        let opencode_chats: Vec<_> = locked(&self.opencode_chats).drain().map(|(_, chat)| chat).collect();
+        for chat in opencode_chats {
+            chat.close().await;
+        }
+        locked(&self.opencode_tools).clear();
     }
 }
