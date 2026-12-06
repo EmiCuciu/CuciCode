@@ -33,11 +33,28 @@ Both are installed from Settings → Workflow (CuciCode). See [ADR 44](docs/DECI
 | Agent runtime | Node.js sidecar on the Claude Agent SDK |
 | Contracts | zod schemas shared by the interface and the sidecar; Rust types exported to TypeScript |
 | Terminal and voice | xterm.js over a native pseudo-terminal; on-device Whisper transcription |
-| CuciCode Native | GPUI through gpui-kit, on the Rust engine (`apps/native`); a separate, experimental app |
+| CuciCode Native | GPUI through gpui-kit, on the Rust engine (`apps/native`); a separate app that works on its own |
 
-## CuciCode Native (experimental)
+## CuciCode Native
 
-A second, smaller app drawn with GPUI: projects, sessions, the chat with tool rows, permission and question cards, model and permission mode, context and cost. It runs Claude Code through the Rust engine in the same process, with no Node and no webview, and installs beside the main app. Install it with the setup file from the newest `native-v*` pre-release; it updates itself from later native releases and needs the `claude` CLI on the PATH. See [apps/native/README.md](apps/native/README.md).
+A second app with the same purpose, built for speed: GPUI draws the window straight on the GPU and the Rust engine runs Claude Code in the same process, with no Node and no webview. Each app works on its own, so you can install only the one you prefer; both read the same Claude Code settings, projects and keychain keys, so you can also switch between them. Install it with the setup file from the newest `native-v*` pre-release; it updates itself from later native releases and needs the `claude` CLI on the PATH. See [apps/native/README.md](apps/native/README.md).
+
+### Why Native is lighter and faster
+
+| | CuciCode (Tauri) | CuciCode Native (GPUI) |
+|---|---|---|
+| Drawing the window | A webview (WebView2 on Windows) renders HTML and CSS built by React | GPUI renders every frame on the GPU (DirectX on Windows), the way the Zed editor does |
+| Interface code | React, TypeScript, Tailwind, Zustand, bundled by Vite | Rust only, with gpui-kit components |
+| Running Claude Code | A Node.js sidecar on the Claude Agent SDK, which starts the `claude` CLI | The Rust engine (`crates/agent`) talks to the `claude` CLI's stream-json protocol in the app's own process |
+| Processes | The app, the webview's browser processes and the Node sidecar | The app and the `claude` CLI |
+| Messages between parts | Tauri commands and events, serialized to JSON, plus the sidecar's stdio protocol | Direct Rust calls, no serialization inside the app |
+| Long chats | Webview layout and DOM nodes grow with the transcript | A virtualized transcript: only the visible rows are laid out and drawn |
+| Pipelines | The Node pipeline engine in the sidecar | The Rust pipeline engine (`crates/orchestration`) |
+| Installer | About 154 MB (v0.3.0) | About 12 MB (v0.2.1) |
+| Updates | The `v*` releases | The `native-v*` pre-releases |
+| What it shares | Rust crates `core`, `orchestration`, `terminal` and `voice`, the plugins, and the settings files | The same |
+
+The Tauri app still has screens Native does not: the Workflow settings (code rules, roles and model routing, checkpoints), CuciCode's own story pipeline, the toolkit editor and the learning panels. Native is a pre-release and gets those features in later versions.
 
 ## Install
 
