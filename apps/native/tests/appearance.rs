@@ -1,4 +1,4 @@
-use cucicode_native::appearance::{choice_from, ThemeChoice};
+use cucicode_native::appearance::{choice_from, rust_palettes, ThemeChoice};
 use serde_json::{json, Map, Value};
 
 fn document(value: Value) -> Map<String, Value> {
@@ -19,4 +19,13 @@ fn without_a_usable_setting_the_system_decides() {
     assert_eq!(choice_from(&document(json!({ "native": { "theme": 3 } }))), ThemeChoice::System);
     assert_eq!(choice_from(&document(json!({ "native": { "theme": "purple" } }))), ThemeChoice::System);
     assert_eq!(choice_from(&document(json!({ "chat": { "theme": "dark" } }))), ThemeChoice::System);
+}
+
+#[test]
+fn the_bundled_rust_theme_has_a_light_and_a_dark_palette() {
+    let Some((light, dark)) = rust_palettes() else { panic!("the bundled theme should hold a light and a dark palette") };
+    assert!(!light.mode.is_dark());
+    assert!(dark.mode.is_dark());
+    assert!(light.colors.primary.is_some());
+    assert!(dark.colors.background.is_some());
 }

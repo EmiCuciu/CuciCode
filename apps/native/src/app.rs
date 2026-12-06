@@ -10,23 +10,26 @@ use cucicode_core::projects::{self, Project};
 use cucicode_core::settings::claude::SettingsLocations;
 use cucicode_core::settings::cucicode::user_settings_path;
 use gpui_kit::assets::IconName as AssetIcon;
-use gpui_kit::base::TestSupportExt;
+use gpui_kit::base::{HandleEdge, TestSupportExt};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{h_flex, v_flex, ActiveTheme, Icon, IconName, Selectable, Sizable, StyledExt, WindowExt};
-use gpui_kit::{div, prelude::*, px, AnyElement, Context, Entity, FocusHandle, IntoElement, PathPromptOptions, Render, Window};
+use gpui_kit::component::{h_flex, resize_handle, v_flex, ActiveTheme, Icon, IconName, Selectable, Sizable, StyledExt, WindowExt};
+use gpui_kit::{div, prelude::*, px, AnyElement, Axis, Context, DragMoveEvent, Entity, FocusHandle, IntoElement, PathPromptOptions, Render, Window};
 use serde_json::json;
 use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::addons_screen::AddonsView;
+use crate::team_plugin_screen::{TeamPluginEvent, TeamPluginView};
 use crate::bridge::{Bridge, ChatEvent};
 use crate::chat::{ChatRequest, ChatView};
 use crate::inbox::{self, WaitingChat};
 use crate::info::parse_sessions;
 use crate::nav::Screen;
 use crate::notify;
+use crate::panel_edge::PanelEdge;
 use crate::pipelines::bar::PluginBar;
 use crate::pipelines::dock::RunDock;
+use crate::pipelines::drawer::{DRAWER_MAX_WIDTH, DRAWER_MIN_WIDTH, DRAWER_WIDTH};
 use crate::pipelines::drawer::drawer;
 use crate::pipelines::hub::{DrawerTab, Hub, HubEvent, Overlay, ProjectRef};
 use crate::pipelines::logic::is_run_chat;
@@ -36,15 +39,16 @@ use crate::session_list::{delete_params, rename_params, SESSION_REFRESH_INTERVAL
 use crate::session_panel::{confirm_delete, SessionPanel};
 use crate::settings_screen::{apply_theme, gear_icon, SettingsEvent, SettingsView};
 use crate::shortcuts;
-use crate::stories_screen::StoriesView;
 use crate::tabs::{Tab, Tabs};
 use crate::tasks::TasksPanel;
-use crate::terminal::{TerminalPanel, ToggleTerminal};
+use crate::terminal::{TerminalPanel, ToggleTerminal, PANEL_HEIGHT, PANEL_MAX_HEIGHT, PANEL_MIN_HEIGHT};
 use crate::timeline::{ends_turn, RunState};
 use crate::updater::Updater;
 use crate::usage_screen::UsageView;
 
 const SIDEBAR_WIDTH: f32 = 260.0;
+const SIDEBAR_MIN_WIDTH: f32 = 180.0;
+const SIDEBAR_MAX_WIDTH: f32 = 480.0;
 const SESSION_LIMIT: u32 = 50;
 const PROJECT_LIST_MAX_HEIGHT: f32 = 220.0;
 const EVENT_BATCH: usize = 256;
@@ -71,14 +75,17 @@ pub struct AppView {
     projects_after_settings: bool,
     settings: Option<Entity<SettingsView>>,
     usage: Option<Entity<UsageView>>,
-    stories: Option<Entity<StoriesView>>,
     addons: Option<Entity<AddonsView>>,
+    team_plugin: Option<Entity<TeamPluginView>>,
     terminal: Entity<TerminalPanel>,
     hub: Entity<Hub>,
     plugin_bar: Entity<PluginBar>,
     tasks: Entity<TasksPanel>,
     updater: Entity<Updater>,
     terminal_was_visible: bool,
+    sidebar_width: f32,
+    drawer_width: f32,
+    terminal_height: f32,
     focus: FocusHandle,
 }
 
@@ -149,10 +156,13 @@ impl AppView {
             projects_after_settings: false,
             settings: None,
             usage: None,
-            stories: None,
             addons: None,
+            team_plugin: None,
             updater,
             terminal_was_visible: false,
+            sidebar_width: SIDEBAR_WIDTH,
+            drawer_width: DRAWER_WIDTH,
+            terminal_height: PANEL_HEIGHT,
         }
     }
 
@@ -222,9 +232,9 @@ impl AppView {
         self.usage.as_ref()
     }
 
-    /// The Stories screen, once it has been opened.
-    pub fn stories(&self) -> Option<&Entity<StoriesView>> {
-        self.stories.as_ref()
+    /// The Team plugin screen, once it has been opened.
+    pub fn team_plugin(&self) -> Option<&Entity<TeamPluginView>> {
+        self.team_plugin.as_ref()
     }
 
     /// The Add-ons screen, once it has been opened.
@@ -261,17 +271,6 @@ impl AppView {
                     usage.refresh(window, cx);
                 });
             }
-            Screen::Stories => {
-                let stories = match &self.stories {
-                    Some(stories) => stories.clone(),
-                    None => {
-                        let stories = cx.new(|cx| StoriesView::new(window, cx));
-                        self.stories = Some(stories.clone());
-                        stories
-                    }
-                };
-                stories.update(cx, |stories, cx| stories.set_project(project_path, window, cx));
-            }
             Screen::Addons => {
                 let addons = match &self.addons {
                     Some(addons) => addons.clone(),
@@ -283,12 +282,29 @@ impl AppView {
                 };
                 addons.update(cx, |addons, cx| addons.set_project(project_path, window, cx));
             }
+            Screen::TeamPlugin => {
+                let name = self.selected_project().map(|project| project.name.clone()).unwrap_or_default();
+                let team_plugin = match &self.team_plugin {
+                    Some(team_plugin) => team_plugin.clone(),
+                    None => {
+                        let team_plugin = cx.new(|_| TeamPluginView::new(Rc::clone(&self.bridge)));
+                        cx.subscribe_in(&team_plugin, window, |app, _, _: &TeamPluginEvent, _, cx| app.follow_pipelines(cx)).detach();
+                        self.team_plugin = Some(team_plugin.clone());
+                        team_plugin
+                    }
+                };
+                team_plugin.update(cx, |team_plugin, cx| team_plugin.set_project(project_path, name, window, cx));
+            }
             Screen::Settings => {
                 let settings = self.settings_view(window, cx);
                 let list = self.projects.clone();
+                let styles = self.active_chat().map(|chat| chat.read(cx).output_styles().to_vec());
                 settings.update(cx, |settings, cx| {
                     settings.set_projects(list, cx);
                     settings.show(self.preferences, self.defaults.clone(), window, cx);
+                    if let Some(styles) = styles.filter(|styles| !styles.is_empty()) {
+                        settings.offer_styles(styles, window, cx);
+                    }
                     settings.load(window, cx);
                 });
             }
@@ -914,9 +930,7 @@ impl AppView {
         let (background, border, muted) = (theme.sidebar, theme.border, theme.muted_foreground);
         let section = move |label: &'static str| div().px_2().pt_3().text_xs().font_semibold().text_color(muted).child(label);
         v_flex()
-            .w(px(SIDEBAR_WIDTH))
-            .flex_shrink_0()
-            .h_full()
+            .size_full()
             .gap_1()
             .p_2()
             .bg(background)
@@ -1005,13 +1019,33 @@ impl AppView {
             .into_any_element()
     }
 
+    fn edge_handle(id: &'static str, edge: PanelEdge, axis: Axis, side: HandleEdge) -> impl IntoElement {
+        resize_handle::<PanelEdge, PanelEdge>(id, axis).inside(side).on_drag(edge, |edge, _, _, cx| edge.drag_view(cx))
+    }
+
+    fn resize_panel(&mut self, event: &DragMoveEvent<PanelEdge>, window: &mut Window, cx: &mut Context<Self>) {
+        let edge = *event.drag(cx);
+        let (position, viewport) = (event.event.position, window.viewport_size());
+        match edge {
+            PanelEdge::Sidebar => self.sidebar_width = edge.size_at(position, viewport, SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH),
+            PanelEdge::Drawer => self.drawer_width = edge.size_at(position, viewport, DRAWER_MIN_WIDTH, DRAWER_MAX_WIDTH),
+            PanelEdge::Terminal => self.terminal_height = edge.size_at(position, viewport, PANEL_MIN_HEIGHT, PANEL_MAX_HEIGHT),
+        }
+        cx.notify();
+    }
+
+    fn layout(&self, panel: AnyElement, cx: &mut Context<Self>) -> impl IntoElement {
+        let sidebar = div().relative().w(px(self.sidebar_width)).flex_shrink_0().h_full().child(self.sidebar(cx)).child(Self::edge_handle("sidebar-edge", PanelEdge::Sidebar, Axis::Horizontal, HandleEdge::Trailing));
+        h_flex().flex_1().min_w_0().h_full().child(sidebar).child(div().flex_1().min_w_0().h_full().child(panel))
+    }
+
     fn main_panel(&self, cx: &mut Context<Self>) -> AnyElement {
         let muted = cx.theme().muted_foreground;
         let screen: Option<AnyElement> = match self.screen {
             Screen::Chat => None,
             Screen::Usage => self.usage.clone().map(|view| view.into_any_element()),
-            Screen::Stories => self.stories.clone().map(|view| view.into_any_element()),
             Screen::Addons => self.addons.clone().map(|view| view.into_any_element()),
+            Screen::TeamPlugin => self.team_plugin.clone().map(|view| view.into_any_element()),
             Screen::Settings => self.settings.clone().map(|view| view.into_any_element()),
         };
         if let Some(screen) = screen {
@@ -1021,8 +1055,13 @@ impl AppView {
             let hint = if self.selected.is_some() { NO_TAB_HINT } else { NO_PROJECT_HINT };
             return div().size_full().flex().items_center().justify_center().text_color(muted).child(hint).into_any_element();
         };
-        let terminal = self.terminal.read(cx).is_visible().then(|| self.terminal.clone());
-        let body = h_flex().flex_1().min_h_0().child(div().flex_1().min_w_0().h_full().child(chat)).children(self.side_drawer(cx));
+        let drawer = self.side_drawer(cx).map(|drawer| {
+            div().relative().w(px(self.drawer_width)).flex_shrink_0().h_full().child(drawer).child(Self::edge_handle("drawer-edge", PanelEdge::Drawer, Axis::Horizontal, HandleEdge::Leading))
+        });
+        let terminal = self.terminal.read(cx).is_visible().then(|| {
+            div().relative().w_full().h(px(self.terminal_height)).flex_shrink_0().child(self.terminal.clone()).child(Self::edge_handle("terminal-edge", PanelEdge::Terminal, Axis::Vertical, HandleEdge::Leading))
+        });
+        let body = h_flex().flex_1().min_h_0().child(div().flex_1().min_w_0().h_full().child(chat)).children(drawer);
         v_flex().size_full().child(self.tab_strip(cx)).child(self.plugin_bar.clone()).child(body).children(terminal).into_any_element()
     }
 }
@@ -1037,7 +1076,7 @@ impl Render for AppView {
         let (background, foreground) = (theme.background, theme.foreground);
         let panel = self.main_panel(cx);
         let overlay = self.overlay(cx);
-        let root = h_flex().id("app").relative().track_focus(&self.focus).on_action(cx.listener(|app, _: &ToggleTerminal, window, cx| app.toggle_terminal(window, cx)));
-        shortcuts::handle(root, cx).size_full().bg(background).text_color(foreground).child(self.sidebar(cx)).child(div().flex_1().min_w_0().h_full().child(panel)).children(overlay)
+        let root = h_flex().id("app").relative().track_focus(&self.focus).on_action(cx.listener(|app, _: &ToggleTerminal, window, cx| app.toggle_terminal(window, cx))).on_drag_move(cx.listener(Self::resize_panel));
+        shortcuts::handle(root, cx).size_full().bg(background).text_color(foreground).child(self.layout(panel, cx)).children(overlay)
     }
 }

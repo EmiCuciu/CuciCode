@@ -49,7 +49,7 @@ Set `CUCICODE_NATIVE_LOG=<file>` to write the engine's and the screens' diagnost
 - Header controls: model, effort (a change reopens the session with the new effort and resumes it), permission mode, output style (sent to the session as a setting), an MCP servers popover (status of each server, a switch to turn one on or off for this chat), and the git branch with the number of uncommitted changes (refreshed when a turn ends and every 20 seconds).
 - User rows: Rewind files to here (previews what would change, asks, then restores the files Claude edited after that message) and Fork from here (copies the conversation up to that message into a new session and opens it in a new tab).
 - Sessions in the sidebar: search, rename, delete with a confirmation. The list refreshes every 30 seconds and when a turn ends.
-- Screens, reached from the sidebar: Usage (limits, burn rate and totals by model, project and agent), Stories (list, details, create, edit, status, archive; Run is disabled until CuciCode's own story pipeline has a definition for the Rust pipeline engine), Add-ons (install and remove plugins and marketplaces through the `claude plugin` CLI; installing third-party code asks first) and Settings (projects: add, remove, reorder; prewarm; default model, effort and permission mode; theme light, dark or system). Settings are the shared core settings store, so the Tauri app sees them too.
+- Screens, reached from the sidebar: Usage (limits, burn rate and totals by model, project and agent), Add-ons (install and remove plugins and marketplaces through the `claude plugin` CLI; installing third-party code asks first) and Settings (projects: add, remove, reorder; prewarm; default model, effort, permission mode and output style; theme light, dark or system; About CuciCode Native with the version and the source link). Settings are the shared core settings store, so the Tauri app sees them too.
 
 ## Terminal
 
@@ -78,7 +78,18 @@ The team plugin's pipelines run on the Rust engine of `crates/orchestration`, wi
 - A run started from a button, the Tasks panel or Onboard opens its own chat tab named after the run. A run a chat proposed (the chat's `run_pipeline` tool) shows a proposal card in that chat: Review and start opens the form with the proposed inputs, Decline closes it, and the run stays in that chat.
 - Run card in the chat: stages with status, items per component, notes, the report, live activity with a step count, and time, turns and cost. What a run waits for is answered in the card: approve or stop at a gate (Expand opens the report whole, Export (.md) saves it), Yes or No at a confirmation, a form, comments to tick, edit and send (with their diff), Retry, Skip or Stop at a failed stage. A run can be stopped and a stopped or failed one resumed with instructions. Stage permission requests and questions from `resume_pipeline` show as Allow or Deny and Yes or No cards.
 - Side panels (buttons in the plugin bar and the tab strip): Pipelines (run history with Open chat, Stop, Resume and the running count), Tasks (the open tasks of the manifest's `tasks` script with Mine and All and a search; Run opens the form filled from the ticket, bugfix for bugs and ship-ticket otherwise, switchable; each task shows its run's state) and Inbox (waiting runs, pending proposals and chats that ask for permission across projects, with jump-to).
-- Not done: Stories (CuciCode's own story pipeline), editing the plugin's settings and keys, refreshing the pull requests when the window gains focus (they refresh when a run ends and when the project is selected again after a few minutes).
+- Not done: refreshing the pull requests when the window gains focus (they refresh when a run ends and when the project is selected again after a few minutes).
+
+## Team plugin
+
+The sidebar's Team plugin screen replaces the Tauri app's Settings → Team plugin, so Native works without the Tauri app installed. It reads and writes through `cucicode_orchestration` and `cucicode_core::secrets`, off the UI thread, and the Tauri app sees every change.
+
+- Plugin card: name, version, source (installed in Claude Code, or a local folder) and folder, with "Use a local plugin folder…" and "Use the installed plugin". Without an enabled plugin that ships `orchestration.json` the screen says so.
+- Keys card (the same for every project, kept in the OS keychain): one row per key of the manifest with its env name, set or not set, a "where to get it" link, the help text, a masked input, Save and Remove, and the keys that are worked out from two others.
+- Settings for the selected project: the settings whose `when` holds, as a switch, a select (options from the manifest or from the setting's options script, with the current value kept and an empty "Not chosen" option for scripts, script errors shown under the row) or a text or number input saved with Save, Enter or on leaving the field. Personal, kept in `.claude/cucicode/settings.local.json`.
+- Repos card: each repo with its status (no git, removed, onboarded, not onboarded), path, base, protected branches and components, Keep or Remove, and "+ Add repo" with a folder picker.
+- Without a selected project only the plugin and keys show, with "Select a project to change its plugin settings."
+- After a change the plugin bar reloads, so "Keys not set" updates.
 
 ## Layout of the code
 
@@ -86,7 +97,7 @@ The team plugin's pipelines run on the Rust engine of `crates/orchestration`, wi
 
 `terminal/` holds the terminal: `keys`, `metrics`, `palette`, `grid` and `emulator` have no GPUI and are tested headless; `view` draws one tab and `panel` holds the tabs. `voice` has the shared recorder (`VoiceModel`) and the composer's control (`VoiceControl`).
 
-Per-screen modules: `usage_screen` and `usage_report`, `stories_screen` and `stories_view`, `addons_screen` and `addons`, `settings_screen` and `preferences`, `session_panel` and `session_list`, `nav` (which screen is shown), `pickers` (effort and style), `mcp`, `git_badge`, `rewind`.
+Per-screen modules: `usage_screen` and `usage_report`, `addons_screen` and `addons`, `settings_screen` and `preferences`, `session_panel` and `session_list`, `nav` (which screen is shown), `pickers` (effort and style), `mcp`, `git_badge`, `rewind`.
 
 Pure logic lives in plain modules with tests beside the screens: `attachments` (reading files, the `chat.send` shape), `queue`, `autocomplete` (slash and file menus), `diff` (line diffs of tool inputs), `tabs` (open chats and event routing), `timeline` (events folded into rows), `format`, `info`. `chat` is one chat's screen, `rows` draws the transcript rows, `app` is the root with the sidebar and the tab strip.
 

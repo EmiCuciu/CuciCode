@@ -204,7 +204,7 @@ fn diff_view(index: usize, diff: &DiffPreview, theme: &Theme) -> AnyElement {
         .child(div().text_color(theme.danger).child(format!("-{removed}")));
     let lines = diff.lines.iter().map(|line| div().w_full().px_2().when_some(diff_tint(line.kind, theme), |row, tint| row.bg(tint)).child(format!("{}{}", diff_marker(line.kind), line.text)));
     let more = (diff.hidden > 0).then(|| div().px_2().text_color(theme.muted_foreground).child(format!("… {} more lines", diff.hidden)));
-    let body = v_flex().id(("diff", index)).test_support().max_h(px(DIFF_MAX_HEIGHT)).overflow_y_scroll().font_family(theme.mono_font_family.clone()).text_xs().children(lines).children(more);
+    let body = v_flex().id(("diff", index)).test_support().max_h(px(DIFF_MAX_HEIGHT)).overflow_y_scroll().on_scroll(|_, _, cx| cx.stop_propagation()).font_family(theme.mono_font_family.clone()).text_xs().children(lines).children(more);
     v_flex().rounded_md().bg(theme.secondary).child(header).child(body).into_any_element()
 }
 
@@ -215,7 +215,7 @@ fn show_all_dialog(index: usize, name: String, text: String) -> impl Fn(&ClickEv
             let text = text.clone();
             dialog.title(name.clone()).w(px(FULL_RESULT_WIDTH)).content(move |content, _, cx| {
                 let font = cx.theme().mono_font_family.clone();
-                content.child(div().id(("full-result", index)).max_h(px(FULL_RESULT_HEIGHT)).overflow_y_scroll().font_family(font).text_xs().child(text.clone()))
+                content.child(div().id(("full-result", index)).max_h(px(FULL_RESULT_HEIGHT)).overflow_y_scroll().on_scroll(|_, _, cx| cx.stop_propagation()).font_family(font).text_xs().child(text.clone()))
             })
         });
     }
@@ -230,6 +230,7 @@ fn result_view(index: usize, name: &str, result: &str, line: &ToolLine, theme: &
         .p_2()
         .max_h(px(RESULT_MAX_HEIGHT))
         .overflow_y_scroll()
+        .on_scroll(|_, _, cx| cx.stop_propagation())
         .rounded_md()
         .bg(theme.secondary)
         .text_xs()

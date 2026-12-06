@@ -15,7 +15,7 @@ use gpui_kit::component::{h_flex, v_flex, ActiveTheme, Disableable, Icon, IconNa
 use gpui_kit::{div, prelude::*, px, Context, Entity, EventEmitter, IntoElement, Render, Window};
 
 use crate::chat::{Choice, PERMISSION_MODES};
-use crate::pickers::DEFAULT_EFFORTS;
+use crate::pickers::{style_choices, DEFAULT_EFFORTS};
 use crate::preferences::{load_defaults, load_preferences, save_default, save_prewarm, save_theme, AppPreferences, ChatDefaults, DefaultKind, ThemeChoice};
 
 const CONTENT_WIDTH: f32 = 720.0;
@@ -24,6 +24,10 @@ const PROJECT_LIST_HEIGHT: f32 = 260.0;
 const UNSET_LABEL: &str = "Claude Code's choice";
 const MODEL_ALIASES: [&str; 5] = ["default", "sonnet", "opus", "haiku", "opusplan"];
 const SETTINGS_TITLE: &str = "Settings";
+const ABOUT_TITLE: &str = "About CuciCode Native";
+const ABOUT_NOTE: &str = "A desktop client for Claude Code drawn on the GPU, on the Rust engine, without Node or a webview. It reads and edits the same files Claude Code uses, so a project behaves the same in a terminal. It works on its own, without the Tauri app.";
+const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+const APP_REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
 const PROJECTS_NOTE: &str = "The projects of the sidebar. The Tauri app lists the same ones.";
 const PREWARM_NOTE: &str = "Start a project's Claude Code session when the project is selected, so the first message does not wait for it.";
 const DEFAULTS_NOTE: &str = "What a new chat starts with. They are stored in Claude Code's user settings, so Claude Code and the Tauri app see them too.";
@@ -58,6 +62,8 @@ pub struct SettingsView {
     model_select: Entity<SelectState<Vec<Choice>>>,
     effort_select: Entity<SelectState<Vec<Choice>>>,
     mode_select: Entity<SelectState<Vec<Choice>>>,
+    style_select: Entity<SelectState<Vec<Choice>>>,
+    styles: Vec<String>,
 }
 
 impl EventEmitter<SettingsEvent> for SettingsView {}
@@ -83,13 +89,15 @@ impl SettingsView {
         let model_select = picker(choices(MODEL_ALIASES.iter().map(|alias| (*alias, *alias))), "", window, cx);
         let effort_select = picker(choices(DEFAULT_EFFORTS.iter().map(|effort| (*effort, *effort))), "", window, cx);
         let mode_select = picker(choices(PERMISSION_MODES.iter().copied()), "", window, cx);
+        let styles = style_choices(None, None);
+        let style_select = picker(choices(styles.iter().map(|style| (style.as_str(), style.as_str()))), "", window, cx);
         cx.subscribe_in(&theme_select, window, |view: &mut Self, _, event: &SelectEvent<Vec<Choice>>, window, cx| {
             if let SelectEvent::Confirm(Some(value)) = event {
                 view.set_theme(ThemeChoice::parse(value), window, cx);
             }
         })
         .detach();
-        for (kind, select) in [(DefaultKind::Model, &model_select), (DefaultKind::Effort, &effort_select), (DefaultKind::PermissionMode, &mode_select)] {
+        for (kind, select) in [(DefaultKind::Model, &model_select), (DefaultKind::Effort, &effort_select), (DefaultKind::PermissionMode, &mode_select), (DefaultKind::OutputStyle, &style_select)] {
             cx.subscribe_in(select, window, move |view: &mut Self, _, event: &SelectEvent<Vec<Choice>>, window, cx| {
                 if let SelectEvent::Confirm(Some(value)) = event {
                     view.set_default(kind, value.clone(), window, cx);
@@ -97,7 +105,7 @@ impl SettingsView {
             })
             .detach();
         }
-        Self { path, locations, projects: Vec::new(), preferences: AppPreferences::default(), defaults: ChatDefaults::default(), theme_select, model_select, effort_select, mode_select }
+        Self { path, locations, projects: Vec::new(), preferences: AppPreferences::default(), defaults: ChatDefaults::default(), theme_select, model_select, effort_select, mode_select, style_select, styles }
     }
 
     /// The preferences shown.
@@ -139,6 +147,23 @@ impl SettingsView {
         .detach();
     }
 
+    /// Offers `styles` (those a chat reported, plugin styles included) as output style defaults, keeping the stored one.
+    pub fn offer_styles(&mut self, styles: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
+        let current = self.defaults.output_style.clone();
+        let mut offered = styles;
+        if let Some(current) = &current {
+            if !offered.contains(current) {
+                offered.push(current.clone());
+            }
+        }
+        self.styles.clone_from(&offered);
+        let items = choices(offered.iter().map(|style| (style.as_str(), style.as_str())));
+        self.style_select.update(cx, |select, cx| {
+            select.set_items(items, window, cx);
+            select.set_selected_value(&current.unwrap_or_default(), window, cx);
+        });
+    }
+
     /// Shows values that were read elsewhere.
     pub fn show(&mut self, preferences: AppPreferences, defaults: ChatDefaults, window: &mut Window, cx: &mut Context<Self>) {
         self.preferences = preferences;
@@ -150,6 +175,7 @@ impl SettingsView {
         select(&self.model_select, defaults.model.as_deref().unwrap_or_default(), window, cx);
         select(&self.effort_select, defaults.effort.as_deref().unwrap_or_default(), window, cx);
         select(&self.mode_select, defaults.permission_mode.as_deref().unwrap_or_default(), window, cx);
+        self.offer_styles(self.styles.clone(), window, cx);
         cx.notify();
     }
 
@@ -202,6 +228,7 @@ impl SettingsView {
             DefaultKind::Model => &mut self.defaults.model,
             DefaultKind::Effort => &mut self.defaults.effort,
             DefaultKind::PermissionMode => &mut self.defaults.permission_mode,
+            DefaultKind::OutputStyle => &mut self.defaults.output_style,
         };
         if *slot == value {
             return;
@@ -292,7 +319,7 @@ impl Render for SettingsView {
         let projects = v_flex()
             .gap_2()
             .child(section("Projects", PROJECTS_NOTE, muted))
-            .child(v_flex().id("settings-projects").max_h(px(PROJECT_LIST_HEIGHT)).overflow_y_scroll().rounded_md().border_1().border_color(border).children(rows))
+            .child(v_flex().id("settings-projects").max_h(px(PROJECT_LIST_HEIGHT)).overflow_y_scroll().on_scroll(|_, _, cx| cx.stop_propagation()).rounded_md().border_1().border_color(border).children(rows))
             .child(Button::new("settings-add-project").small().icon(Icon::new(IconName::Plus)).label("Add project").on_click(cx.listener(|_, _, _, cx| cx.emit(SettingsEvent::AddProject))));
         let chat = v_flex().gap_2().child(section("Chats", PREWARM_NOTE, muted)).child(labelled(
             "Prewarm",
@@ -304,16 +331,23 @@ impl Render for SettingsView {
             .child(section("Defaults", DEFAULTS_NOTE, muted))
             .child(labelled("Model", select(&self.model_select, "settings-model")))
             .child(labelled("Effort", select(&self.effort_select, "settings-effort")))
-            .child(labelled("Permission mode", select(&self.mode_select, "settings-mode")));
+            .child(labelled("Permission mode", select(&self.mode_select, "settings-mode")))
+            .child(labelled("Output style", select(&self.style_select, "settings-output-style")));
         let look = v_flex().gap_2().child(section("Appearance", "Light, dark, or the operating system's choice.", muted)).child(labelled("Theme", select(&self.theme_select, "settings-theme")));
+        let about = v_flex()
+            .gap_2()
+            .child(section(ABOUT_TITLE, ABOUT_NOTE, muted))
+            .child(labelled("Version", div().id("settings-version").text_sm().child(APP_VERSION)))
+            .child(labelled("Source", Button::new("settings-repository").small().ghost().label(APP_REPOSITORY).on_click(|_, _, cx| cx.open_url(APP_REPOSITORY))));
         div()
             .id("settings")
             .size_full()
             .bg(background)
             .overflow_y_scroll()
             .flex()
-            .justify_center()
-            .child(v_flex().w_full().max_w(px(CONTENT_WIDTH)).gap_6().p_6().child(div().text_xl().font_semibold().child(SETTINGS_TITLE)).child(projects).child(chat).child(defaults).child(look))
+            .flex_col()
+            .items_center()
+            .child(v_flex().flex_shrink_0().w_full().max_w(px(CONTENT_WIDTH)).gap_6().p_6().child(div().text_xl().font_semibold().child(SETTINGS_TITLE)).child(projects).child(chat).child(defaults).child(look).child(about))
     }
 }
 

@@ -153,13 +153,13 @@ impl StartForm {
         let Some(host) = self.bridge.pipelines() else {
             return;
         };
-        let Some(path) = self.hub.read(cx).project_ref(&self.project_id).map(|project| project.path.clone()) else {
-            return;
-        };
         let (name, script, args) = (field_name.to_owned(), source.script.clone(), super::host::args_of(&source.args));
-        let work = self.bridge.run(async move { host.json_script(&path, &script, &args).await });
+        let (hub, project_id, bridge) = (self.hub.clone(), self.project_id.clone(), Rc::clone(&self.bridge));
         cx.spawn(async move |this, cx| {
-            let outcome = work.await.and_then(|result| result);
+            let Some(path) = hub.read_with(cx, |hub, _| hub.project_ref(&project_id).map(|project| project.path.clone())) else {
+                return;
+            };
+            let outcome = bridge.run(async move { host.json_script(&path, &script, &args).await }).await.and_then(|result| result);
             this.update(cx, |form, cx| {
                 let Some(pick) = form.fields.iter_mut().find(|item| item.field.name == name).and_then(|item| item.pick.as_mut()) else {
                     return;
@@ -372,6 +372,7 @@ impl StartForm {
                         .id(("pick-list", index))
                         .max_h(px(PICK_MAX_HEIGHT))
                         .overflow_y_scroll()
+                        .on_scroll(|_, _, cx| cx.stop_propagation())
                         .when(pick.loading, |column| column.child(div().p_2().text_sm().text_color(muted).child(PICK_LOADING)))
                         .children(error)
                         .children(empty)

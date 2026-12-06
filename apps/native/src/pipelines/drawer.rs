@@ -3,15 +3,19 @@
 use gpui_kit::base::TestSupportExt;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::{h_flex, v_flex, ActiveTheme, Selectable, Sizable};
-use gpui_kit::{div, prelude::*, px, AnyElement, App, Entity, IntoElement};
+use gpui_kit::{div, prelude::*, AnyElement, App, Entity, IntoElement};
 
 use super::hub::{DrawerTab, Hub};
 use super::panel;
 use crate::inbox::{self, InboxItem};
 use crate::tasks::TasksPanel;
 
-/// The drawer's width.
+/// The drawer's width until the person drags its edge.
 pub const DRAWER_WIDTH: f32 = 380.0;
+/// The narrowest the drawer can be dragged.
+pub const DRAWER_MIN_WIDTH: f32 = 280.0;
+/// The widest the drawer can be dragged.
+pub const DRAWER_MAX_WIDTH: f32 = 720.0;
 const NO_PROJECT: &str = "Select a project to see its pipelines.";
 
 /// The drawer showing `tab` for `project_id`; the Inbox lists `items` of every project.
@@ -38,9 +42,7 @@ pub fn drawer(tab: DrawerTab, project_id: Option<&str>, items: &[InboxItem], hub
     v_flex()
         .id("drawer")
         .test_support()
-        .w(px(DRAWER_WIDTH))
-        .flex_shrink_0()
-        .h_full()
+        .size_full()
         .border_l_1()
         .border_color(theme.border)
         .bg(theme.sidebar)

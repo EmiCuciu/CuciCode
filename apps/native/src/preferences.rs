@@ -14,6 +14,7 @@ const NATIVE_SECTION: &str = "native";
 const THEME_KEY: &str = "theme";
 const MODEL_SETTING: &str = "model";
 const EFFORT_SETTING: &str = "effortLevel";
+const OUTPUT_STYLE_SETTING: &str = "outputStyle";
 const PERMISSIONS_SETTING: &str = "permissions";
 const DEFAULT_MODE_KEY: &str = "defaultMode";
 const RESOLVED_MODE_KEY: &str = "permissions.defaultMode";
@@ -103,12 +104,13 @@ pub struct ChatDefaults {
     pub model: Option<String>,
     pub effort: Option<String>,
     pub permission_mode: Option<String>,
+    pub output_style: Option<String>,
 }
 
 /// The defaults among Claude Code's resolved settings.
 pub fn defaults_from(resolved: &[ResolvedSetting]) -> ChatDefaults {
     let text = |key: &str| resolved.iter().find(|setting| setting.key == key).and_then(|setting| setting.value.as_str()).filter(|value| !value.is_empty()).map(str::to_owned);
-    ChatDefaults { model: text(MODEL_SETTING), effort: text(EFFORT_SETTING), permission_mode: text(RESOLVED_MODE_KEY) }
+    ChatDefaults { model: text(MODEL_SETTING), effort: text(EFFORT_SETTING), permission_mode: text(RESOLVED_MODE_KEY), output_style: text(OUTPUT_STYLE_SETTING) }
 }
 
 /// The defaults in force for a project (or for no project), after the user, project and local settings are combined.
@@ -122,6 +124,7 @@ pub enum DefaultKind {
     Model,
     Effort,
     PermissionMode,
+    OutputStyle,
 }
 
 /// Sets (or with `None` clears) one default in Claude Code's user settings, the file the Tauri app writes too.
@@ -130,6 +133,7 @@ pub fn save_default(locations: &SettingsLocations, kind: DefaultKind, value: Opt
     match kind {
         DefaultKind::Model => claude::set_value(locations, Scope::User, None, MODEL_SETTING, stored),
         DefaultKind::Effort => claude::set_value(locations, Scope::User, None, EFFORT_SETTING, stored),
+        DefaultKind::OutputStyle => claude::set_value(locations, Scope::User, None, OUTPUT_STYLE_SETTING, stored),
         DefaultKind::PermissionMode => {
             let files = claude::scope_files(locations, None)?;
             let mut permissions = files.iter().find(|file| file.scope == Scope::User).and_then(|file| file.value.get(PERMISSIONS_SETTING)).and_then(Value::as_object).cloned().unwrap_or_default();

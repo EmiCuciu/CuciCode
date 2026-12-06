@@ -1,4 +1,5 @@
-//! The chat screen: header with model, permission mode, context and cost, the virtualized transcript, and the composer.
+//! The chat screen: header with context and cost, the virtualized transcript, and the composer with the model, effort,
+//! output style, permission mode and MCP pickers under the message field.
 //! One [`ChatView`] belongs to one chat id and keeps that chat's [`Transcript`]; the app routes engine events to it.
 //! The composer holds attachments and a queue of messages typed while Claude works, and completes `/` and `@`.
 
@@ -153,6 +154,7 @@ pub struct ChatView {
     requested_model: Option<String>,
     requested_effort: Option<String>,
     output_style: Option<String>,
+    output_styles: Vec<String>,
     mcp_servers: Vec<McpServer>,
     git: Option<GitBadge>,
     permission_mode: String,
@@ -258,6 +260,7 @@ impl ChatView {
             style_select,
             requested_effort: None,
             output_style: None,
+            output_styles: Vec::new(),
             mcp_servers: Vec::new(),
             git: None,
             models: Vec::new(),
@@ -302,6 +305,11 @@ impl ChatView {
     /// The branch and uncommitted-changes badge, once git has answered.
     pub fn git(&self) -> Option<&GitBadge> {
         self.git.as_ref()
+    }
+
+    /// The output styles this chat's session offers, plugin styles included; empty until the session reports them.
+    pub fn output_styles(&self) -> &[String] {
+        &self.output_styles
     }
 
     /// The MCP servers of the session, as `chat.info` last reported them.
@@ -724,6 +732,7 @@ impl ChatView {
         if self.output_style.is_none() {
             self.output_style = current_style(info);
         }
+        self.output_styles = style_choices(Some(info), self.output_style.as_deref());
         let styles = style_items(Some(info), self.output_style.as_deref());
         let style = self.output_style.clone();
         self.style_select.update(cx, |select, cx| {
@@ -1183,16 +1192,18 @@ impl ChatView {
         let border = theme.border;
         let git = self.git_label(cx);
         let top = h_flex().gap_3().items_center().child(div().font_semibold().child(self.name.clone())).children(git).child(div().flex_1().child(self.run_indicator(cx))).child(self.meter(cx));
-        let pickers = h_flex()
-            .flex_wrap()
+        v_flex().gap_2().px_4().py_2().border_b_1().border_color(border).child(top)
+    }
+
+    fn pickers(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        h_flex()
             .gap_2()
             .items_center()
             .child(Select::new(&self.model_select).id("model").small().placeholder(MODEL_PLACEHOLDER).w(px(HEADER_SELECT_WIDTH)).menu_width(px(MENU_WIDTH)))
             .child(Select::new(&self.effort_select).id("effort").small().w(px(EFFORT_SELECT_WIDTH)).menu_width(px(MENU_WIDTH)))
             .child(Select::new(&self.style_select).id("output-style").small().placeholder(STYLE_PLACEHOLDER).w(px(STYLE_SELECT_WIDTH)).menu_width(px(MENU_WIDTH)))
             .child(Select::new(&self.mode_select).id("permission-mode").small().w(px(MODE_SELECT_WIDTH)).menu_width(px(MENU_WIDTH)))
-            .child(self.mcp_button(cx));
-        v_flex().gap_2().px_4().py_2().border_b_1().border_color(border).child(top).child(pickers)
+            .child(self.mcp_button(cx))
     }
 
     fn completion_menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -1329,7 +1340,8 @@ impl ChatView {
                 .children(self.queue_list(cx))
                 .children(self.completion_menu(cx))
                 .children(self.attachment_chips(cx))
-                .child(h_flex().gap_2().items_end().child(message).child(buttons)),
+                .child(h_flex().gap_2().items_end().child(message).child(buttons))
+                .child(self.pickers(cx)),
         )
     }
 

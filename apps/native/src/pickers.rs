@@ -1,4 +1,4 @@
-//! The choices behind the effort and output style pickers in the chat header.
+//! The choices behind the effort and output style pickers under the chat composer.
 
 use serde_json::Value;
 

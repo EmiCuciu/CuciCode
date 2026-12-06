@@ -21,5 +21,5 @@ pub fn init(cx: &mut App) {
     cx.bind_keys([KeyBinding::new(TOGGLE_KEYSTROKE, ToggleTerminal, None)]);
 }
 
-pub use panel::TerminalPanel;
+pub use panel::{TerminalPanel, PANEL_HEIGHT, PANEL_MAX_HEIGHT, PANEL_MIN_HEIGHT};
 pub use view::TerminalView;

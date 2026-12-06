@@ -3,12 +3,15 @@
 //! the two stay compatible.
 
 use cucicode_core::settings::cucicode::{read_user_settings, user_settings_path};
-use gpui_kit::component::{Theme, ThemeMode};
+use std::rc::Rc;
+
+use gpui_kit::component::{Theme, ThemeConfig, ThemeMode, ThemeSet};
 use gpui_kit::{App, Window};
 use serde_json::{Map, Value};
 
 const NATIVE_SECTION: &str = "native";
 const THEME_KEY: &str = "theme";
+const RUST_THEME: &str = include_str!("../themes/rust.json");
 
 /// How the window is coloured.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -38,6 +41,30 @@ pub fn choice_from(document: &Map<String, Value>) -> ThemeChoice {
 /// The stored choice; an unreadable settings file follows the system.
 pub fn stored_choice() -> ThemeChoice {
     user_settings_path().and_then(|path| read_user_settings(&path)).map(|document| choice_from(&document)).unwrap_or_default()
+}
+
+/// The light and dark palettes of the app's own rust-toned theme, or `None` when the bundled file does not hold both.
+pub fn rust_palettes() -> Option<(ThemeConfig, ThemeConfig)> {
+    let set = serde_json::from_str::<ThemeSet>(RUST_THEME).map_err(|error| log::error!("the bundled theme could not be read: {error}")).ok()?;
+    let (mut light, mut dark) = (None, None);
+    for theme in set.themes {
+        if theme.mode.is_dark() {
+            dark = Some(theme);
+        } else {
+            light = Some(theme);
+        }
+    }
+    light.zip(dark)
+}
+
+/// Makes the rust-toned palettes the ones light and dark mode use; the library's neutral ones stay when they cannot be read.
+pub fn install_rust_theme(cx: &mut App) {
+    if let Some((light, dark)) = rust_palettes() {
+        Theme::update(cx, |theme| {
+            theme.light_theme = Rc::new(light);
+            theme.dark_theme = Rc::new(dark);
+        });
+    }
 }
 
 /// Colours the app (and `window`, when there is one) as `choice` says.
