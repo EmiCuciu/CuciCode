@@ -92,7 +92,8 @@ async fn sidecar_request(sidecar: State<'_, Sidecar>, engine: State<'_, agent_en
     if let Some(answer) = engine.route(&method, &params).await {
         return answer;
     }
-    sidecar.request(&method, params).await
+    let answer = sidecar.request(&method, params.clone()).await?;
+    Ok(engine.with_opencode_sessions(&method, &params, answer).await)
 }
 
 #[derive(serde::Serialize, specta::Type)]

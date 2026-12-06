@@ -36,6 +36,14 @@ pub struct ChatOrchestration {
     pub env: HashMap<String, String>,
 }
 
+/// The tag that closes the conversation a chat hands to the other provider at the start of its first message.
+pub const HANDOFF_END: &str = "</previous-conversation>";
+
+/// A user message without the handed-over conversation in front of it, as the person wrote it.
+pub fn without_handoff(text: &str) -> &str {
+    text.split_once(HANDOFF_END).map_or(text, |(_, rest)| rest.trim_start())
+}
+
 /// The `chat.open` parameters, as the UI sends them.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -52,6 +60,10 @@ pub struct ChatOpen {
     pub max_turns: Option<u32>,
     pub lean: bool,
     pub orchestration: Option<ChatOrchestration>,
+    /// `opencode` runs the chat in OpenCode; anything else runs it in Claude Code.
+    pub provider: Option<String>,
+    /// The conversation so far with the other provider, given to the model with the first message so it keeps the context.
+    pub handoff: Option<String>,
 }
 
 /// A file attached to a message.
@@ -73,7 +85,7 @@ pub struct ChatSend {
     pub priority: Option<String>,
 }
 
-const CREDENTIAL_OVERRIDES: [&str; 3] = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"];
+pub(crate) const CREDENTIAL_OVERRIDES: [&str; 3] = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"];
 const RESERVED_NAMES: [&str; 10] = ["PATH", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SHELL", "COMSPEC", "SYSTEMROOT", "TEMP", "TMP"];
 const RESERVED_PREFIXES: [&str; 5] = ["ANTHROPIC_", "CLAUDE_", "NODE_", "ELECTRON_", "CUCICODE_"];
 const TEAM_AGENTS_KEEP_THEIR_VOICE: &str = "^(?!nexttech-toolkit:|cucicode:)";

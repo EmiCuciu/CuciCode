@@ -305,6 +305,9 @@ pub struct SessionSummary {
     pub created_at: Option<f64>,
     pub git_branch: Option<String>,
     pub file_size: Option<f64>,
+    /// `opencode` for an OpenCode session; absent for a Claude Code one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
 }
 
 /// What the engine tells its host, the same envelope the Node sidecar writes on stdout.

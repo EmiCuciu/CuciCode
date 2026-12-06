@@ -12,6 +12,7 @@ import { claudeCommand, useTerminal } from '../terminal/terminalStore.ts';
 import { useVoice, type VoiceControls } from './useVoice.ts';
 import { insertMention, mentionedFiles, mentionQuery, rankFiles } from './fileMentions.ts';
 import { useProjectFiles } from './useProjectFiles.ts';
+import { PROVIDERS, type ChatProvider } from '../../state/providerLogic.ts';
 
 const MODES: { id: ChatMode; label: string; hint: string }[] = [
   { id: 'chat', label: 'Chat', hint: 'Normal conversation with the main thread' },
@@ -147,6 +148,8 @@ export function Composer({ projectId, chatId, chat }: { projectId: string; chatI
   const setModel = useApp((state) => state.setModel);
   const setEffort = useApp((state) => state.setEffort);
   const setPermissionMode = useApp((state) => state.setPermissionMode);
+  const setProvider = useApp((state) => state.setProvider);
+  const opencode = chat?.provider === 'opencode';
 
   const voice = useVoice((transcript) => setText((current) => (current.trim().length > 0 ? `${current.trimEnd()} ${transcript}` : transcript)));
 
@@ -228,7 +231,7 @@ export function Composer({ projectId, chatId, chat }: { projectId: string; chatI
   };
 
   const running = chat !== null && chat.timeline.runState !== 'idle';
-  const models = chat?.info?.models ?? FALLBACK_MODELS;
+  const models = chat?.info?.models ?? (opencode ? [] : FALLBACK_MODELS);
   const activeModel = chat?.info?.models.find((model) => model.value === chat.model);
   const efforts = activeModel && activeModel.effortLevels.length > 0 ? (activeModel.effortLevels as Effort[]) : DEFAULT_EFFORTS;
   const canSend = text.trim().length > 0 || attachments.length > 0;
@@ -384,7 +387,7 @@ export function Composer({ projectId, chatId, chat }: { projectId: string; chatI
         ref={textArea}
         value={text}
         rows={3}
-        placeholder={running ? 'Agent is running — Queue adds your message after this turn' : 'Message Claude Code  (Enter to send, Shift+Enter for a new line, @ to reference a file)'}
+        placeholder={running ? 'Agent is running — Queue adds your message after this turn' : `Message ${opencode ? 'OpenCode' : 'Claude Code'}  (Enter to send, Shift+Enter for a new line, @ to reference a file)`}
         className="w-full resize-none rounded border border-line bg-bg p-2 text-fg outline-none focus:border-accent"
         onChange={(event) => {
           setText(event.target.value);
@@ -398,6 +401,21 @@ export function Composer({ projectId, chatId, chat }: { projectId: string; chatI
       />
       <div className="mt-2 flex flex-wrap items-center gap-2">
         {isMain && (
+          <select
+            aria-label="Provider"
+            className={selectClass}
+            title={PROVIDERS.find((entry) => entry.id === (chat?.provider ?? 'claude'))?.hint}
+            value={chat?.provider ?? 'claude'}
+            onChange={(event) => void setProvider(chatId, event.target.value as ChatProvider)}
+          >
+            {PROVIDERS.map((entry) => (
+              <option key={entry.id} value={entry.id}>
+                {entry.label}
+              </option>
+            ))}
+          </select>
+        )}
+        {isMain && !opencode && (
           <div className="flex overflow-hidden rounded border border-line" role="group" aria-label="Mode">
             {MODES.map((entry) => (
               <button
@@ -414,27 +432,29 @@ export function Composer({ projectId, chatId, chat }: { projectId: string; chatI
           </div>
         )}
         <select ref={modelSelect} aria-label="Model" title={`Default: ${defaultOf('model').value} (${defaultOf('model').source})`} className={selectClass} value={chat?.model ?? ''} onChange={(event) => void setModel(chatId, event.target.value || undefined)}>
-          <option value="">{`model: default · ${defaultOf('model').value}`}</option>
+          <option value="">{opencode ? 'model: default' : `model: default · ${defaultOf('model').value}`}</option>
           {models.map((model) => (
             <option key={model.value} value={model.value}>
               {model.displayName}
             </option>
           ))}
         </select>
-        <select
-          aria-label="Effort"
-          className={selectClass}
-          value={chat?.effort ?? ''}
-          title="Changing effort restarts the session process; the conversation is resumed on your next message"
-          onChange={(event) => void setEffort(chatId, (event.target.value || undefined) as Effort | undefined)}
-        >
-          <option value="">{`effort: default · ${defaultOf('effort').value}`}</option>
-          {efforts.map((effort) => (
-            <option key={effort} value={effort}>
-              {effort}
-            </option>
-          ))}
-        </select>
+        {!opencode && (
+          <select
+            aria-label="Effort"
+            className={selectClass}
+            value={chat?.effort ?? ''}
+            title="Changing effort restarts the session process; the conversation is resumed on your next message"
+            onChange={(event) => void setEffort(chatId, (event.target.value || undefined) as Effort | undefined)}
+          >
+            <option value="">{`effort: default · ${defaultOf('effort').value}`}</option>
+            {efforts.map((effort) => (
+              <option key={effort} value={effort}>
+                {effort}
+              </option>
+            ))}
+          </select>
+        )}
         <select
           aria-label="Permission mode"
           className={selectClass}
@@ -448,7 +468,7 @@ export function Composer({ projectId, chatId, chat }: { projectId: string; chatI
           ))}
         </select>
         {isMain && (
-          <select aria-label="Conversation style" className={selectClass} title="Claude Code output style" value={currentStyle ?? ''} onChange={(event) => event.target.value && void changeStyle(event.target.value)}>
+          <select aria-label="Conversation style" className={selectClass} title="Output style, shared by Claude and OpenCode" value={currentStyle ?? ''} onChange={(event) => event.target.value && void changeStyle(event.target.value)}>
             {currentStyle === null && <option value="">{`style: default · ${defaultOf('outputStyle').value}`}</option>}
             {styles.map((style) => (
               <option key={style} value={style}>
