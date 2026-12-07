@@ -19,13 +19,16 @@ import {
 } from './sessions.ts';
 import type { Emit } from './transport.ts';
 
-type Handlers = { [M in Method]: (params: MethodParams<M>) => unknown | Promise<unknown> };
+const RUN_BRIEF_INTRO = '(This chat belongs to a pipeline run. Its current state and the reports of its finished stages follow; use them to answer about the run.)';
+
+type Handlers ={ [M in Method]: (params: MethodParams<M>) => unknown | Promise<unknown> };
 
 export class Dispatcher {
   private readonly chats = new Map<string, ChatSession>();
   private readonly broker: PermissionBroker;
   private readonly orchestrator: Orchestrator;
   private readonly pendingContext = new Map<string, string[]>();
+  private readonly runBriefs = new Map<string, { brief: () => string | null; last: string | null }>();
   private readonly handlers: Handlers;
 
   constructor(private readonly emit: Emit) {
@@ -55,6 +58,11 @@ export class Dispatcher {
               resume: (instructions, runId, signal) => this.orchestrator.chatResume(params.chatId, params.cwd, orchestration, instructions, runId, signal),
             }
           : null;
+        if (orchestration) {
+          this.runBriefs.set(params.chatId, { brief: () => this.orchestrator.chatBrief(params.chatId, params.cwd, orchestration), last: null });
+        } else {
+          this.runBriefs.delete(params.chatId);
+        }
         const session = new ChatSession(params, chatEmit, this.broker, log, tools);
         this.chats.set(params.chatId, session);
         if (params.handoff) {
@@ -62,11 +70,13 @@ export class Dispatcher {
         }
       },
       'chat.send': (params) => {
-        const context = params.text.trimStart().startsWith('/') ? undefined : this.pendingContext.get(params.chatId);
-        if (context) {
-          this.pendingContext.delete(params.chatId);
+        if (params.text.trimStart().startsWith('/')) {
+          this.chat(params.chatId).send(params, null);
+          return;
         }
-        this.chat(params.chatId).send(params, context ? context.join('\n\n') : null);
+        const context = [...(this.pendingContext.get(params.chatId) ?? []), ...[this.freshBrief(params.chatId)].filter((brief) => brief !== null)];
+        this.pendingContext.delete(params.chatId);
+        this.chat(params.chatId).send(params, context.length > 0 ? context.join('\n\n') : null);
       },
       'chat.interrupt': (params) => this.chat(params.chatId).interrupt(),
       'chat.setModel': (params) => this.chat(params.chatId).setModel(params.model),
@@ -78,6 +88,7 @@ export class Dispatcher {
       'chat.close': (params) => {
         this.chats.get(params.chatId)?.close();
         this.chats.delete(params.chatId);
+        this.runBriefs.delete(params.chatId);
         this.orchestrator.cancelChat(params.chatId);
       },
       'permission.respond': (params) => this.broker.respond(params),
@@ -131,5 +142,15 @@ export class Dispatcher {
       throw new Error(`chat ${chatId} is not open`);
     }
     return chat;
+  }
+
+  private freshBrief(chatId: string): string | null {
+    const source = this.runBriefs.get(chatId);
+    const brief = source?.brief() ?? null;
+    if (!source || brief === null || brief === source.last) {
+      return null;
+    }
+    source.last = brief;
+    return `${RUN_BRIEF_INTRO}\n${brief}`;
   }
 }

@@ -558,6 +558,20 @@ impl PipelineEngine {
         Ok(out.join("\n"))
     }
 
+    /// The run as [`PipelineEngine::describe`] gives it, followed by the reports of the stages that finished, so a chat
+    /// about the run knows what its agents did.
+    pub fn brief(&self, run_id: &str) -> AppResult<String> {
+        let run = self.snapshot(run_id)?;
+        let mut out = vec![self.describe(run_id)?];
+        for stage in self.view(&run).stages.iter().filter(|stage| stage.status == StageStatus::Done) {
+            let report = run.stages.get(&stage.id).map(|state| state.report.trim()).unwrap_or_default();
+            if !report.is_empty() {
+                out.push(format!("{}'s report:\n{}", stage.id, tail(report, STATUS_REPORT_MAX)));
+            }
+        }
+        Ok(out.join("\n"))
+    }
+
     /// Stops a running or waiting run.
     pub fn stop(&self, run_id: &str) -> AppResult<()> {
         let run = self.snapshot(run_id)?;

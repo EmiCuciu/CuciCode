@@ -20,6 +20,7 @@ const PIPELINE_STATUS: &str = "pipeline_status";
 const RESUME_PIPELINE: &str = "resume_pipeline";
 const SERVER_VERSION: &str = "1.0.0";
 const CONTEXT_SEPARATOR: &str = "\n\n";
+const RUN_BRIEF_INTRO: &str = "(This chat belongs to a pipeline run. Its current state and the reports of its finished stages follow; use them to answer about the run.)";
 
 fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -61,6 +62,7 @@ struct Inner {
     project_path: String,
     context: OrchestrationContext,
     pipelines: Vec<PipelineSummary>,
+    briefed: Mutex<Option<String>>,
 }
 
 /// The pipeline tools of one chat.
@@ -108,7 +110,7 @@ impl PipelineTools {
     /// The tools of a chat in `project_path`, for a plugin context that declares pipelines.
     pub fn new(orchestrator: Arc<Orchestrator>, contexts: Arc<ChatContexts>, chat_id: &str, project_path: &str, context: OrchestrationContext) -> Self {
         let pipelines = catalog(&context).pipelines;
-        Self { inner: Arc::new(Inner { orchestrator, contexts, chat_id: chat_id.to_owned(), project_path: project_path.to_owned(), context, pipelines }) }
+        Self { inner: Arc::new(Inner { orchestrator, contexts, chat_id: chat_id.to_owned(), project_path: project_path.to_owned(), context, pipelines, briefed: Mutex::default() }) }
     }
 
     /// Offers the pipeline tools to every chat that opens with an orchestration context declaring pipelines, except lean chats.
@@ -128,6 +130,16 @@ impl PipelineTools {
 }
 
 impl Inner {
+    fn fresh_brief(&self) -> Option<String> {
+        let brief = self.orchestrator.chat_brief(&self.chat_id, &self.project_path, &self.context)?;
+        let mut last = locked(&self.briefed);
+        if last.as_deref() == Some(brief.as_str()) {
+            return None;
+        }
+        *last = Some(brief.clone());
+        Some(format!("{RUN_BRIEF_INTRO}\n{brief}"))
+    }
+
     async fn run_pipeline(&self, input: &Value) -> ToolOutput {
         let Some(name) = text_of(input, "name") else {
             return ToolOutput::error("Not started: name is required");
@@ -189,6 +201,7 @@ impl ChatToolServer for PipelineTools {
     }
 
     fn take_context(&self) -> Option<String> {
-        self.inner.contexts.take(&self.inner.chat_id)
+        let parts: Vec<String> = self.inner.contexts.take(&self.inner.chat_id).into_iter().chain(self.inner.fresh_brief()).collect();
+        (!parts.is_empty()).then(|| parts.join(CONTEXT_SEPARATOR))
     }
 }

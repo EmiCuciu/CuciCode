@@ -315,6 +315,13 @@ impl Orchestrator {
         Ok(format!("{}{tail}", engine.describe(&latest.id)?))
     }
 
+    /// A chat's latest run as its model reads it, with the reports its finished stages wrote; `None` when no run belongs
+    /// to the chat.
+    pub fn chat_brief(&self, chat_id: &str, project_path: &str, context: &OrchestrationContext) -> Option<String> {
+        let (engine, latest) = self.chat_runs(chat_id, project_path, context, None).into_iter().next()?;
+        engine.brief(&latest.id).ok()
+    }
+
     /// The resume_pipeline tool: asks the user first, every time, then goes on with the chat's latest run that can.
     pub async fn chat_resume(&self, chat_id: &str, project_path: &str, context: &OrchestrationContext, instructions: &str, run_id: Option<&str>, signal: StopSignal) -> AppResult<String> {
         let found = self.chat_runs(chat_id, project_path, context, run_id).into_iter().find(|(_, view)| matches!(view.status, RunStatus::Failed | RunStatus::Stopped) || is_paused_on_failure(view));

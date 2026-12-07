@@ -465,6 +465,9 @@ describe('resuming a pipeline', () => {
     expect(status).toContain('Paused: ');
     expect(status).toContain("implement's report:");
     expect(status).toContain(reason);
+    const brief = h.engine.brief(run.id);
+    expect(brief.startsWith(status)).toBe(true);
+    expect(brief).toContain("plan's report:\nPlan");
 
     expect(() => h.engine.resume(run.id, 'x')).toThrow(/only a failed or stopped run/);
     changed = ['src/A.java'];
