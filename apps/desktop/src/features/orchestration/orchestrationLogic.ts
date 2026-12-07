@@ -134,6 +134,17 @@ export function isActive(run: RunView): boolean {
 }
 
 /** Runs of one chat, oldest first, so they read like the conversation. */
+/** How tall the pipeline pane above a chat grows before it scrolls, until its edge is dragged. */
+export const PANE_DEFAULT_MAX_HEIGHT = 480;
+
+const PANE_MIN_HEIGHT = 80;
+const CHAT_MIN_HEIGHT = 220;
+
+/** The pipeline pane's height for a drag that wants `wanted` pixels, keeping room for the chat in a `viewport` this tall. */
+export function paneHeight(wanted: number, viewport: number): number {
+  return Math.min(Math.max(wanted, PANE_MIN_HEIGHT), Math.max(PANE_MIN_HEIGHT, viewport - CHAT_MIN_HEIGHT));
+}
+
 export function runsOfChat(runs: Record<string, RunView>, chatId: string): RunView[] {
   return Object.values(runs)
     .filter((run) => run.chatId === chatId)

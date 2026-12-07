@@ -1,18 +1,18 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import type { RunView, RunWaiting, StageStatus } from '@cucicode/protocol';
 import { Markdown } from '../chat/Markdown.tsx';
 import { CommentCards, PostedComments } from './CommentCards.tsx';
-import { activitySummary, isActive, runLabel, runsOfChat, shownStages, stageActivity, stageMeta, stepCount } from './orchestrationLogic.ts';
+import { activitySummary, isActive, PANE_DEFAULT_MAX_HEIGHT, paneHeight, runLabel, runsOfChat, shownStages, stageActivity, stageMeta, stepCount } from './orchestrationLogic.ts';
 import { useOrchestration } from './orchestrationStore.ts';
 import { ReportDialog } from './ReportDialog.tsx';
 
 const STATUS_MARK: Record<StageStatus, { mark: string; tone: string }> = {
   pending: { mark: '○', tone: 'text-muted' },
   running: { mark: '◐', tone: 'text-accent' },
-  done: { mark: '●', tone: 'text-ok' },
-  skipped: { mark: '–', tone: 'text-muted' },
+  done: { mark: '✓', tone: 'text-ok' },
+  skipped: { mark: '↷', tone: 'text-muted' },
   failed: { mark: '✕', tone: 'text-bad' },
-  waiting: { mark: '◆', tone: 'text-warn' },
+  waiting: { mark: '⏸', tone: 'text-warn' },
 };
 const RUN_TONE: Record<RunView['status'], string> = { running: 'text-accent', waiting: 'text-warn', done: 'text-ok', failed: 'text-bad', stopped: 'text-muted' };
 const button = 'rounded px-3 py-1';
@@ -228,16 +228,46 @@ function Proposals({ projectId, chatId }: { projectId: string; chatId: string })
   );
 }
 
-/** The pipeline runs and proposals that belong to one chat. */
+/** The pipeline runs and proposals of one chat, in a pane above its transcript whose lower edge can be dragged. */
 export function PipelineActivity({ projectId, chatId }: { projectId: string; chatId: string }) {
   const runsById = useOrchestration((state) => state.projects[projectId]?.runs);
+  const proposals = useOrchestration((state) => state.proposals);
   const runs = useMemo(() => runsOfChat(runsById ?? {}, chatId), [runsById, chatId]);
+  const pane = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState<number | null>(null);
+  const proposed = Object.values(proposals).some((entry) => entry.chatId === chatId && entry.outcome === 'pending');
+  if (runs.length === 0 && !proposed) {
+    return null;
+  }
+  const startDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const startY = event.clientY;
+    const startHeight = pane.current?.getBoundingClientRect().height ?? 0;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const move = (moved: PointerEvent) => setHeight(paneHeight(startHeight + moved.clientY - startY, window.innerHeight));
+    const stop = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', stop);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', stop);
+  };
   return (
-    <>
-      {runs.map((run) => (
-        <RunBlock key={run.id} projectId={projectId} run={run} />
-      ))}
-      <Proposals projectId={projectId} chatId={chatId} />
-    </>
+    <div className="relative shrink-0 border-b border-line">
+      <div ref={pane} className="overflow-y-auto px-4 py-2" style={height === null ? { maxHeight: PANE_DEFAULT_MAX_HEIGHT } : { height }}>
+        <div className="mx-auto flex max-w-4xl flex-col gap-2">
+          {runs.map((run) => (
+            <RunBlock key={run.id} projectId={projectId} run={run} />
+          ))}
+          <Proposals projectId={projectId} chatId={chatId} />
+        </div>
+      </div>
+      <div
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label="Resize the pipeline pane"
+        className="absolute inset-x-0 -bottom-1 h-2 cursor-row-resize hover:bg-accent/30"
+        onPointerDown={startDrag}
+      />
+    </div>
   );
 }

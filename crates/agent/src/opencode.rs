@@ -326,7 +326,9 @@ impl Shared {
         let outcome = self.run_hooks(PRE_TOOL_USE, Some(&claude_name), json!({ "tool_name": claude_name, "tool_input": claude_input })).await;
         if outcome.decision == Some(HookDecision::Deny) {
             let reason = outcome.reason.clone().unwrap_or_else(|| "no reason given".to_owned());
-            locked(&self.feedback).push(format!("A PreToolUse hook of the project refused this {claude_name} call, so it did not run: {reason}. Do not repeat the same call; find another way that respects the rule, or ask the user."));
+            locked(&self.feedback).push(format!(
+                "A PreToolUse hook of the project refused this {claude_name} call, so it did not run: {reason}. Do not repeat the same call; find another way that respects the rule, or ask the user."
+            ));
         }
         let decision = match outcome.decision {
             Some(HookDecision::Deny) => Some(false),
@@ -524,12 +526,13 @@ impl OpenCodeChat {
     /// `extra_mcp_servers` are offered besides the project's own, such as CuciCode's pipeline tools.
     pub async fn start(launcher: &Launcher, open: &ChatOpen, host_env: impl IntoIterator<Item = (String, String)>, emit: Emit, extra_mcp_servers: Vec<Value>) -> Result<Self, String> {
         let project = open.cwd.clone();
-        let setup = tokio::task::spawn_blocking(move || claude_compat::load_setup(&project)).await.map_err(|error| format!("cannot read the Claude Code setup: {error}"))?;
+        let hooks_env = hook_env(open);
+        let lookup_env = hooks_env.clone();
+        let setup = tokio::task::spawn_blocking(move || claude_compat::load_setup(&project, &lookup_env)).await.map_err(|error| format!("cannot read the Claude Code setup: {error}"))?;
         for problem in &setup.problems {
             emit(EngineMessage::Log { level: "debug".into(), message: format!("[{}] {problem}", open.chat_id) });
         }
         let style = setup.default_output_style.as_deref().and_then(|wanted| claude_compat::find_style(&setup.output_styles, wanted)).cloned();
-        let hooks_env = hook_env(open);
         let source = if open.resume.as_deref().is_some_and(|id| !id.is_empty()) { RESUME_SOURCE } else { STARTUP_SOURCE };
         let session_hint = open.resume.clone().unwrap_or_else(|| open.chat_id.clone());
         let start_payload = claude_hooks::payload(SESSION_START, &session_hint, &open.cwd, json!({ "source": source }));

@@ -451,6 +451,7 @@ impl Orchestrator {
                 let log = Arc::clone(&self.deps.log);
                 Arc::new(RealExecutors::new(RealExecutorsDeps {
                     context: current,
+                    project: PathBuf::from(project_path),
                     runs_dir: self.root.clone(),
                     launcher: self.deps.launcher.clone(),
                     permissions: Arc::clone(&self.deps.permissions),
