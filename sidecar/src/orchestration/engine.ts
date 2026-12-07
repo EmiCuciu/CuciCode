@@ -138,6 +138,35 @@ const STATUS_INPUT_MAX = 200;
 export const MAX_EXCERPTS = 80;
 const SCRIPT_UNAVAILABLE_EXIT = 3;
 const MINUTE_MS = 60_000;
+const SUMMARY_POINTS_MAX = 5;
+const SUMMARY_POINT_MAX = 180;
+const SUMMARY_SKIPPED_STAGES = ['commit', 'pr', 'merge', 'refresh'];
+const SUMMARY_FOOTER = '_Opened by the CuciCode pipeline engine. The full stage reports are in the run._';
+const LINK = /^https?:\/\//;
+const LINK_TRAILING = /[)>\].,;]+$/;
+
+/** The last link in the run's inputs that names `ticket`, such as the tracker URL a picked ticket fills in. */
+function ticketLink(run: RunState, ticket: string): string | null {
+  const wanted = ticket.toLowerCase();
+  const links = Object.values(run.inputs)
+    .flatMap((value) => String(value ?? '').split(/\s+/))
+    .filter((word) => LINK.test(word))
+    .map((word) => word.replace(LINK_TRAILING, ''))
+    .filter((link) => link.toLowerCase().includes(wanted));
+  return links.at(-1) ?? null;
+}
+
+/** The first sentence of a report's first line of text, on one line and clipped. */
+function firstSentence(report: string): string {
+  const line =
+    report
+      .split('\n')
+      .map((text) => text.trim().replace(/^[#\-*> ]+/, '').trim())
+      .find((text) => text !== '') ?? '';
+  const end = line.indexOf('. ');
+  const sentence = end >= 0 ? line.slice(0, end + 1) : line;
+  return sentence.length > SUMMARY_POINT_MAX ? `${sentence.slice(0, SUMMARY_POINT_MAX).trimEnd()}…` : sentence;
+}
 export const ACTIVITY_EMIT_MS = 1000;
 const clip = (text: string, max = REPORT_MAX): string => (text.length > max ? `${text.slice(0, max)}\n…` : text);
 const tail = (text: string, max = 3000): string => (text.length > max ? `…\n${text.slice(-max)}` : text);
@@ -1460,25 +1489,24 @@ export class PipelineEngine {
     };
   }
 
-  /** The PR description, built from the stage reports in plain code. */
+  /**
+   * The PR description, built from the stage reports in plain code: the ticket and its title, a link to the ticket when
+   * an input holds one, and the first sentence of each stage's report, short enough to read at a glance.
+   */
   summary(run: RunState, def: PipelineDef): string {
-    const lines = [`## ${run.title}${run.inputs.ticket ? ` · ${String(run.inputs.ticket)}` : ''}`, ''];
-    const planTitle = run.stages.plan?.result?.title;
-    if (planTitle) {
-      lines.push(`**${String(planTitle)}**`, '');
-    }
-    for (const stage of def.stages) {
-      const state = run.stages[stage.id];
-      if (!state || state.status !== 'done' || !state.report.trim() || stage.kind === 'branch' || stage.kind === 'ask' || stage.quiet) {
-        continue;
-      }
-      if (['commit', 'pr', 'merge', 'refresh'].includes(stage.id)) {
-        continue;
-      }
-      lines.push(`### ${stage.id}`, '', tail(state.report, 2500), '');
-    }
-    lines.push('_Opened by the CuciCode pipeline engine._');
-    return lines.join('\n');
+    const ticket = run.inputs.ticket ? String(run.inputs.ticket) : '';
+    const planTitle = run.stages.plan?.result?.title ? String(run.stages.plan.result.title) : '';
+    const heading = ticket && planTitle ? `${ticket}: ${planTitle}` : planTitle || run.title;
+    const link = ticket ? ticketLink(run, ticket) : null;
+    const points = def.stages
+      .filter((stage) => {
+        const state = run.stages[stage.id];
+        const shown = state?.status === 'done' && state.report.trim() !== '' && stage.kind !== 'branch' && stage.kind !== 'ask' && !stage.quiet;
+        return shown && !SUMMARY_SKIPPED_STAGES.includes(stage.id);
+      })
+      .slice(0, SUMMARY_POINTS_MAX)
+      .map((stage) => `- **${stage.id}**: ${firstSentence(run.stages[stage.id]?.report ?? '')}`);
+    return [`**${heading}**`, ...(link ? [`Ticket: ${link}`] : []), '', ...points, '', SUMMARY_FOOTER].join('\n');
   }
 
   private doneText(run: RunState, def: PipelineDef): string {
