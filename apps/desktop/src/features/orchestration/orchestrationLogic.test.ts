@@ -14,6 +14,7 @@ import {
   missingSecrets,
   notOnboarded,
   orderedCommands,
+  paneHeight,
   parseOptions,
   parsePickGroups,
   pipelineFields,
@@ -225,5 +226,14 @@ describe('project state', () => {
       expect(runChatTabs(runs, runChatId('p1', 'a')).map((entry) => entry.id)).toEqual(['e', 'a']);
       expect(runChatTabs(runs, null).map((entry) => entry.id)).toEqual(['e']);
     });
+  });
+});
+
+describe('paneHeight', () => {
+  it('keeps the dragged height between the minimum and the room the chat leaves', () => {
+    expect(paneHeight(300, 1000)).toBe(300);
+    expect(paneHeight(10, 1000)).toBe(80);
+    expect(paneHeight(990, 1000)).toBe(780);
+    expect(paneHeight(500, 200)).toBe(80);
   });
 });

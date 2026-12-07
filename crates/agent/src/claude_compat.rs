@@ -493,9 +493,10 @@ pub fn translate_scan(items: &[ToolkitItem], plugins: &[PluginInfo], project: &P
 }
 
 /// Reads the project's Claude Code configuration from the real system; never fails (problems go to `problems`).
-pub fn load_setup(project: &Path) -> ClaudeSetup {
+/// `${VAR}` in MCP servers is read from `env` first, such as the team plugin's keys, then from the process.
+pub fn load_setup(project: &Path, env: &HashMap<String, String>) -> ClaudeSetup {
     let mut problems = Vec::new();
-    let environment = |name: &str| std::env::var(name).ok();
+    let environment = |name: &str| env.get(name).cloned().or_else(|| std::env::var(name).ok());
     let mut setup = match scan(Some(project)) {
         Ok(found) => {
             let settings = resolve_for_project(Some(project)).unwrap_or_else(|error| {

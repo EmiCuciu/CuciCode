@@ -6,7 +6,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value};
 use tokio::sync::mpsc;
 
 use crate::chat::{ChatOpen, ChatSend, Emit};
@@ -24,8 +24,8 @@ const AGENT_EXTENSION: &str = "md";
 const FRONTMATTER_FENCE: &str = "---";
 const JSON_FENCE: &str = "```json";
 const FENCE: &str = "```";
-const READ_ONLY_REFUSAL: &str = "This stage may only read files.";
-const NO_APPROVER: &str = "No one is there to approve this tool call.";
+const READ_ONLY_MODE: &str = "default";
+const WORKING_MODE: &str = "acceptEdits";
 
 /// Whether a stage request runs in OpenCode.
 pub fn wants_opencode(request: &StageRequest) -> bool {
@@ -91,7 +91,7 @@ pub async fn run_opencode_stage(launcher: &Launcher, request: &StageRequest, hoo
         cwd: request.cwd.clone(),
         resume: request.resume.clone().filter(|id| crate::opencode_sessions::is_opencode_session(id)),
         model: stage_model(request.model.as_deref()),
-        permission_mode: Some("default".to_owned()),
+        permission_mode: Some(if request.read_only { READ_ONLY_MODE } else { WORKING_MODE }.to_owned()),
         env: request.env.clone(),
         lean: true,
         provider: Some(PROVIDER.to_owned()),
@@ -143,19 +143,9 @@ pub async fn run_opencode_stage(launcher: &Launcher, request: &StageRequest, hoo
             }
             TimelineEvent::AssistantText { text, .. } => reply = text,
             TimelineEvent::PermissionRequest { request_id, tool_name, input, .. } => {
-                let (claude_name, claude_input) = claude_hooks::claude_tool(&tool_name, None, &input);
-                let decision = if request.read_only && EDIT_TOOLS.contains(&claude_name.as_str()) {
-                    Err(READ_ONLY_REFUSAL.to_owned())
-                } else {
-                    match &hooks.on_permission {
-                        Some(handler) => tokio::select! {
-                            decision = handler(json!({ "subtype": "can_use_tool", "tool_name": claude_name, "input": claude_input })) => decision,
-                            () = stop.stopped() => Err("The run was stopped.".to_owned()),
-                        },
-                        None => Err(NO_APPROVER.to_owned()),
-                    }
-                };
-                if let Err(error) = chat.respond(&request_id, decision.is_ok(), false).await {
+                let (claude_name, _) = claude_hooks::claude_tool(&tool_name, None, &input);
+                let allowed = !(request.read_only && EDIT_TOOLS.contains(&claude_name.as_str()));
+                if let Err(error) = chat.respond(&request_id, allowed, false).await {
                     break failed(error, session_id.clone());
                 }
             }

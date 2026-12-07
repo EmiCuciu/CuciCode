@@ -97,6 +97,7 @@ function Conversation({ projectId, chatId }: { projectId: string; chatId: string
     <>
       {chatId === projectId && <PluginBar projectId={projectId} />}
       <FilterChips projectId={projectId} hidden={hidden} />
+      <PipelineActivity projectId={projectId} chatId={chatId} />
       <div className="flex-1 overflow-y-auto px-4 py-3">
         <div className="mx-auto flex max-w-4xl flex-col gap-2">
           {timeline.events.length === 0 && timeline.draft === null && (
@@ -109,7 +110,6 @@ function Conversation({ projectId, chatId }: { projectId: string; chatId: string
               <Rows timeline={timeline} parentToolUseId={null} hidden={hidden} />
             </MessageTimeContext.Provider>
           </ChatIdContext.Provider>
-          <PipelineActivity projectId={projectId} chatId={chatId} />
           {timeline.draft && !hidden.has('thinking') && timeline.draft.thinking && (
             <div className="border-l-2 border-line pl-3 text-muted whitespace-pre-wrap">{timeline.draft.thinking}</div>
           )}

@@ -109,6 +109,8 @@ export const useApp = create<AppState>((set, get) => {
     }
     return found;
   };
+  const ownerProject = (chatId: string): Project | undefined =>
+    get().projects.find((item) => item.id === chatId) ?? get().projects.find((item) => chatId.startsWith(item.id));
   const chat = (id: string): ChatState => get().chats[id] ?? newChat();
   const patchChat = (id: string, patch: Partial<ChatState>): void => {
     set((state) => ({ chats: { ...state.chats, [id]: { ...(state.chats[id] ?? newChat()), ...patch } } }));
@@ -146,13 +148,14 @@ export const useApp = create<AppState>((set, get) => {
     }
   };
   const loadProvider = (id: string): Promise<void> => {
-    if (!get().projects.some((item) => item.id === id)) {
+    const owner = ownerProject(id);
+    if (!owner) {
       return Promise.resolve();
     }
     const pending =
       providerLoads.get(id) ??
       workflowApi
-        .settings(project(id).path)
+        .settings(owner.path)
         .then((stored) => {
           const choice = readProviderChoice(stored.local);
           if (pinnedProviders.has(id)) {
@@ -173,8 +176,12 @@ export const useApp = create<AppState>((set, get) => {
   };
   const saveProvider = async (id: string): Promise<void> => {
     const current = chat(id);
+    const owner = ownerProject(id);
+    if (!owner) {
+      return;
+    }
     const model = current.provider === 'opencode' ? current.model : current.asideModel;
-    await workflowApi.setSetting(project(id).path, true, CHAT_PROVIDER_SECTION, providerChoiceValue({ provider: current.provider, model }));
+    await workflowApi.setSetting(owner.path, true, CHAT_PROVIDER_SECTION, providerChoiceValue({ provider: current.provider, model }));
   };
   const opening = new Map<string, Promise<void>>();
   const prewarmed = new Set<string>();
