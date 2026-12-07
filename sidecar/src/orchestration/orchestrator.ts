@@ -130,6 +130,12 @@ export class Orchestrator {
     return latest.engine.describe(latest.view.id) + (earlier.length > 0 ? `\n\nEarlier runs in this chat: ${earlier.join('; ')}` : '');
   }
 
+  /** A chat's latest run as its model reads it, with the reports its finished stages wrote; null when no run belongs to the chat. */
+  chatBrief(chatId: string, projectPath: string, context: OrchestrationContext): string | null {
+    const [latest] = this.chatRuns(chatId, projectPath, context, null);
+    return latest ? latest.engine.brief(latest.view.id) : null;
+  }
+
   /** The resume_pipeline tool: asks the user first, every time, then goes on with the chat's latest run that can. */
   async chatResume(chatId: string, projectPath: string, context: OrchestrationContext, instructions: string, runId: string | null, signal: AbortSignal): Promise<string> {
     const found = this.chatRuns(chatId, projectPath, context, runId).find(({ view }) => view.status === 'failed' || view.status === 'stopped' || isPausedOnFailure(view));

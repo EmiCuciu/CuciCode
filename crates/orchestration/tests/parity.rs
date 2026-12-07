@@ -453,6 +453,8 @@ async fn tells_the_chat_why_a_stage_failed_and_retries_it_with_the_users_instruc
     for expected in ["- plan: done", "- implement: waiting", "Paused: ", "implement's report:", reason] {
         assert!(status.contains(expected), "{expected} in {status}");
     }
+    let brief = h.engine.brief(&run.id).unwrap();
+    assert!(brief.starts_with(&status) && brief.contains("plan's report:\nPlan"), "{brief}");
     assert!(h.engine.resume(&run.id, "x").unwrap_err().to_string().contains("only a failed or stopped run"));
     *changed.lock().unwrap() = vec!["src/A.java".to_owned()];
     h.engine.retry(&run.id, "Stub the NEX-618 client for now.").unwrap();
