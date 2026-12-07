@@ -630,6 +630,17 @@ export class PipelineEngine {
     return out.join('\n');
   }
 
+  /** The run as `describe` gives it, followed by the reports of the stages that finished, so a chat about the run knows what its agents did. */
+  brief(runId: string): string {
+    const run = this.get(runId);
+    const reports = this.view(run)
+      .stages.filter((stage) => stage.status === 'done')
+      .map((stage) => ({ id: stage.id, report: run.stages[stage.id]?.report.trim() ?? '' }))
+      .filter(({ report }) => report !== '')
+      .map(({ id, report }) => `${id}'s report:\n${tail(report, STATUS_REPORT_MAX)}`);
+    return [this.describe(runId), ...reports].join('\n');
+  }
+
   stop(runId: string): void {
     const run = this.get(runId);
     if (run.status === 'running' || run.status === 'waiting') {
