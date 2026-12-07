@@ -14,7 +14,7 @@ CuciCode runs Claude Code through the official Claude Agent SDK and shows every 
 | Toolkit | Agents, skills, commands, MCP servers, plugins, marketplaces and memory, with secrets kept in the operating system keychain |
 | Usage and cost | Token and cost figures per session and project, plan limits, and tips grounded in the recorded usage |
 | Daily work | Integrated terminal, local voice input, Rust Mode, a command palette, notifications and signed automatic updates |
-| Free models | Switch a chat from Claude to OpenCode and work with its free models (Big Pickle and others) without spending the Claude subscription. CLAUDE.md, rules, the output style, hooks and the plugins' agents, commands, skills and MCP servers still apply, OpenCode sessions show in the sidebar, the conversation carries over when you switch, and the project remembers the choice |
+| Free models | Switch a chat from Claude to OpenCode and work with its free models (Big Pickle and others) without spending the Claude subscription. CLAUDE.md, rules, the output style, hooks and the plugins' agents, commands, skills and MCP servers still apply, the team plugin's pipelines run their stages in OpenCode too, OpenCode sessions show in the sidebar, the conversation carries over when you switch, and the project remembers the choice |
 
 ## Plugins
 
@@ -50,7 +50,7 @@ A second app with the same purpose, built for speed: GPUI draws the window strai
 | Processes | The app, the webview's browser processes and the Node sidecar | The app and the `claude` CLI |
 | Messages between parts | Tauri commands and events, serialized to JSON, plus the sidecar's stdio protocol | Direct Rust calls, no serialization inside the app |
 | Long chats | Webview layout and DOM nodes grow with the transcript | A virtualized transcript: only the visible rows are laid out and drawn |
-| Pipelines | The Node pipeline engine in the sidecar | The Rust pipeline engine (`crates/orchestration`) |
+| Pipelines | The Node pipeline engine in the sidecar, or the Rust one for projects whose chats use OpenCode | The Rust pipeline engine (`crates/orchestration`) |
 | Installer | About 154 MB (v0.3.0) | About 12 MB (v0.2.1) |
 | Updates | The `v*` releases | The `native-v*` pre-releases |
 | What it shares | Rust crates `core`, `orchestration`, `terminal` and `voice`, the plugins, and the settings files | The same |

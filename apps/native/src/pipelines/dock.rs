@@ -5,13 +5,13 @@
 use std::collections::{HashMap, HashSet};
 
 use cucicode_orchestration::protocol::{CommentEdit, FailedAction, RunAnswer, RunStatus, RunView, RunWaiting, StageStatus, StageView};
-use gpui_kit::base::TestSupportExt;
+use gpui_kit::base::{HandleEdge, TestSupportExt};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Textarea, TextareaState};
 use gpui_kit::component::text::TextView;
-use gpui_kit::component::{h_flex, v_flex, ActiveTheme, Disableable, Sizable, StyledExt, Theme};
-use gpui_kit::{div, prelude::*, px, AnyElement, Context, ElementId, Entity, Hsla, IntoElement, Render, Window};
+use gpui_kit::component::{h_flex, resize_handle, v_flex, ActiveTheme, Disableable, Sizable, StyledExt, Theme};
+use gpui_kit::{div, prelude::*, px, AnyElement, Axis, Context, DragMoveEvent, ElementId, Entity, Hsla, IntoElement, Render, Window};
 
 use super::form::FormTarget;
 use super::hub::Hub;
@@ -19,17 +19,19 @@ use super::logic::{comment_place, is_active, is_resumable, run_label, run_meta, 
 use super::model::{PermissionPrompt, ProposalState};
 
 const DOCK_MAX_HEIGHT: f32 = 480.0;
+const DOCK_MIN_HEIGHT: f32 = 80.0;
+const CHAT_MIN_HEIGHT: f32 = 220.0;
 const CARD_MAX_WIDTH: f32 = 860.0;
 const REPORT_MAX_HEIGHT: f32 = 320.0;
 const FAILURE_MAX_HEIGHT: f32 = 240.0;
 const EXCERPT_CONTEXT: usize = 3;
 const ID_SPAN: usize = 1_000;
-const PENDING_MARK: &str = "â—‹";
-const RUNNING_MARK: &str = "â—";
-const DONE_MARK: &str = "â—";
-const SKIPPED_MARK: &str = "â€“";
-const FAILED_MARK: &str = "âœ•";
-const WAITING_MARK: &str = "â—†";
+const PENDING_MARK: &str = "\u{25CB}";
+const RUNNING_MARK: &str = "\u{25D0}";
+const DONE_MARK: &str = "\u{2713}";
+const SKIPPED_MARK: &str = "\u{21B7}";
+const FAILED_MARK: &str = "\u{2715}";
+const WAITING_MARK: &str = "\u{23F8}";
 const RESUME_PLACEHOLDER: &str = "Optional: what the next agent should do differently";
 
 struct WaitingUi {
@@ -49,6 +51,17 @@ pub struct RunDock {
     waiting: HashMap<String, WaitingUi>,
     resume: HashMap<String, Entity<TextareaState>>,
     open_reports: HashSet<String>,
+    height: Option<f32>,
+}
+
+/// The drag of the line under the run cards, which sets their height; it is also the drag's (empty) preview.
+#[derive(Debug, Clone, Copy)]
+struct DockEdge;
+
+impl Render for DockEdge {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+    }
 }
 
 fn stage_mark(status: StageStatus) -> &'static str {
@@ -90,7 +103,7 @@ impl RunDock {
     /// The dock of `chat_id`, which belongs to `project_id`.
     pub fn new(hub: Entity<Hub>, chat_id: String, project_id: String, cx: &mut Context<Self>) -> Self {
         cx.observe(&hub, |_, _, cx| cx.notify()).detach();
-        Self { hub, chat_id, project_id, waiting: HashMap::new(), resume: HashMap::new(), open_reports: HashSet::new() }
+        Self { hub, chat_id, project_id, waiting: HashMap::new(), resume: HashMap::new(), open_reports: HashSet::new(), height: None }
     }
 
     /// The chat the dock belongs to.
@@ -695,20 +708,33 @@ impl Render for RunDock {
             cards.push(self.ask_card(index, id, title, description.as_deref(), cx));
         }
         let border = cx.theme().border;
-        div()
+        let cards = div()
             .id("run-dock")
             .test_support()
             .w_full()
-            .max_h(px(DOCK_MAX_HEIGHT))
+            .h_full()
+            .when(self.height.is_none(), |cards| cards.max_h(px(DOCK_MAX_HEIGHT)))
             .overflow_y_scroll()
-            .border_b_1()
-            .border_color(border)
             .flex()
             .flex_col()
             .items_center()
             .px_4()
             .py_2()
-            .child(v_flex().flex_shrink_0().w_full().max_w(px(CARD_MAX_WIDTH)).gap_2().children(cards))
+            .child(v_flex().flex_shrink_0().w_full().max_w(px(CARD_MAX_WIDTH)).gap_2().children(cards));
+        div()
+            .relative()
+            .w_full()
+            .flex_shrink_0()
+            .border_b_1()
+            .border_color(border)
+            .when_some(self.height, |frame, height| frame.h(px(height)))
+            .on_drag_move(cx.listener(|dock, event: &DragMoveEvent<DockEdge>, window, cx| {
+                let room = (f32::from(window.viewport_size().height) - CHAT_MIN_HEIGHT).max(DOCK_MIN_HEIGHT);
+                dock.height = Some(f32::from(event.event.position.y - event.bounds.top()).clamp(DOCK_MIN_HEIGHT, room));
+                cx.notify();
+            }))
+            .child(cards)
+            .child(resize_handle::<DockEdge, DockEdge>("run-dock-edge", Axis::Vertical).inside(HandleEdge::Trailing).on_drag(DockEdge, |edge, _, _, cx| cx.new(|_| *edge)))
             .into_any_element()
     }
 }
