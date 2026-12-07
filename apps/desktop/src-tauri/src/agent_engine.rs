@@ -13,12 +13,15 @@ use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::error::{AppError, AppResult};
+use crate::rust_pipelines::RustPipelines;
 use crate::sidecar::SIDECAR_EVENT;
 
 const ENGINE_SECTION: &str = "agent";
 const ENGINE_KEY: &str = "engine";
 const RUST_ENGINE: &str = "rust";
 const SESSIONS_LIST: &str = "sessions.list";
+const PERMISSION_RESPOND: &str = "permission.respond";
+const CHAT_CLOSE: &str = "chat.close";
 const VERBATIM_PREFIX: &str = r"\\?\";
 const BUNDLED_CLAUDE: &str = if cfg!(windows) { "claude.exe" } else { "claude" };
 const BUNDLED_SDK_SCOPE: &str = "sidecar/node_modules/@anthropic-ai";
@@ -37,6 +40,7 @@ enum Owner {
 pub struct AgentEngine {
     app: AppHandle,
     engine: Mutex<Option<Arc<Engine>>>,
+    pipelines: Mutex<Option<Arc<RustPipelines>>>,
     owners: Mutex<HashMap<String, Owner>>,
 }
 
@@ -68,7 +72,29 @@ fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 impl AgentEngine {
     pub fn new(app: AppHandle) -> Self {
-        Self { app, engine: Mutex::new(None), owners: Mutex::new(HashMap::new()) }
+        Self { app, engine: Mutex::new(None), pipelines: Mutex::new(None), owners: Mutex::new(HashMap::new()) }
+    }
+
+    fn pipelines(&self) -> Option<Arc<RustPipelines>> {
+        let mut slot = locked(&self.pipelines);
+        if let Some(pipelines) = slot.as_ref() {
+            return Some(Arc::clone(pipelines));
+        }
+        match RustPipelines::new(self.app.clone(), self.launcher()) {
+            Ok(pipelines) => {
+                let pipelines = Arc::new(pipelines);
+                slot.replace(Arc::clone(&pipelines));
+                Some(pipelines)
+            }
+            Err(error) => {
+                log::error!("the Rust pipeline engine could not start: {error}");
+                None
+            }
+        }
+    }
+
+    fn started_pipelines(&self) -> Option<Arc<RustPipelines>> {
+        locked(&self.pipelines).clone()
     }
 
     /// The `claude` binary the Node SDK bundles, so both engines run the same Claude Code version.
@@ -104,7 +130,11 @@ impl AgentEngine {
             },
         });
         let config = EngineConfig { launcher: self.launcher(), host_env: Vec::new(), projects_root: None };
-        let engine = Arc::new(Engine::new(config, emit));
+        let mut engine = Engine::new(config, emit);
+        if let Some(pipelines) = self.pipelines() {
+            engine = engine.with_tools(pipelines.tool_provider());
+        }
+        let engine = Arc::new(engine);
         slot.replace(Arc::clone(&engine));
         engine
     }
@@ -123,6 +153,23 @@ impl AgentEngine {
 
     /// Answers the request in Rust when it belongs to the Rust engine; `None` means the Node sidecar takes it.
     pub async fn route(&self, method: &str, params: &Value) -> Option<AppResult<Value>> {
+        if method == PERMISSION_RESPOND {
+            if let Some(answer) = self.started_pipelines().and_then(|pipelines| pipelines.respond(params)) {
+                return Some(answer);
+            }
+        }
+        if method == CHAT_CLOSE {
+            if let (Some(pipelines), Some(id)) = (self.started_pipelines(), chat_id(params)) {
+                pipelines.close_chat(id);
+            }
+        }
+        let (pipeline_method, pipeline_params) = (method.to_owned(), params.clone());
+        if tauri::async_runtime::spawn_blocking(move || RustPipelines::takes(&pipeline_method, &pipeline_params)).await.unwrap_or(false) {
+            return Some(match self.pipelines() {
+                Some(pipelines) => pipelines.request(method, params.clone()).await,
+                None => Err(AppError::Invalid("the Rust pipeline engine could not start".to_owned())),
+            });
+        }
         if !Engine::handles(method) {
             return None;
         }

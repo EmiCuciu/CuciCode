@@ -1,4 +1,5 @@
 mod agent_engine;
+mod rust_pipelines;
 mod sidecar;
 mod toolkit_watch;
 

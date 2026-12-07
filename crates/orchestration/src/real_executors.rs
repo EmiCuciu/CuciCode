@@ -38,6 +38,8 @@ pub type PermissionFactory = Arc<dyn Fn(&str, &str, &str) -> PermissionHandler +
 #[derive(Clone)]
 pub struct RealExecutorsDeps {
     pub context: Arc<dyn Fn() -> OrchestrationContext + Send + Sync>,
+    /// The project the runs belong to, whose chat provider its stages use.
+    pub project: PathBuf,
     pub runs_dir: PathBuf,
     pub launcher: Launcher,
     pub permissions: PermissionFactory,
@@ -92,12 +94,12 @@ impl RealExecutors {
     }
 }
 
-/// The chat provider of the project a stage works in: the first stored choice found in the stage's folder, its
-/// parents, then the project's repositories.
-pub fn stage_provider(cwd: &str, repos: &[String]) -> ChatProviderChoice {
-    Path::new(cwd)
-        .ancestors()
-        .map(Path::to_path_buf)
+/// The chat provider of the project a stage works in: the first stored choice found in the run's project, the stage's
+/// folder and its parents, then the project's repositories. The project comes first because a stage may work in a
+/// worktree outside it, such as a pull request's checkout.
+pub fn stage_provider(project: &Path, cwd: &str, repos: &[String]) -> ChatProviderChoice {
+    std::iter::once(project.to_path_buf())
+        .chain(Path::new(cwd).ancestors().map(Path::to_path_buf))
         .chain(repos.iter().map(PathBuf::from))
         .find_map(|folder| read_chat_provider(&folder).ok().filter(|choice| choice.provider.is_some()))
         .unwrap_or_default()
@@ -132,7 +134,7 @@ impl Executors for RealExecutors {
         repos.extend(request.additional.iter().map(String::as_str));
         let extra = BTreeMap::from([(ORCH_REPOS.to_owned(), serde_json::to_string(&repos).unwrap_or_else(|_| "[]".to_owned()))]);
         let prompt = if context.context.is_empty() { request.prompt.clone() } else { format!("{}\n\n{}", context.context, request.prompt) };
-        let choice = stage_provider(&request.cwd, &context.repos);
+        let choice = stage_provider(&self.deps.project, &request.cwd, &context.repos);
         let opencode = cucicode_agent::opencode::wants_opencode(choice.provider.as_deref());
         let stage = StageRequest {
             cwd: PathBuf::from(&request.cwd),

@@ -379,9 +379,15 @@ fn shell_launch(env: &HashMap<String, String>, command: &str) -> (String, Vec<St
         return (UNIX_SHELL.to_owned(), vec![SHELL_COMMAND_FLAG.to_owned(), command.to_owned()]);
     }
     match find_git_bash(env) {
-        Some(bash) => (bash.to_string_lossy().into_owned(), vec![SHELL_COMMAND_FLAG.to_owned(), command.to_owned()]),
+        Some(bash) => (bash.to_string_lossy().into_owned(), vec![SHELL_COMMAND_FLAG.to_owned(), quoted_for_msys(command)]),
         None => (WINDOWS_FALLBACK_SHELL.to_owned(), vec![WINDOWS_FALLBACK_SHELL_FLAG.to_owned(), command.to_owned()]),
     }
+}
+
+/// The command with a trailing space, so Windows quotes the whole argument: Git Bash misreads the escaped quotes of an
+/// argument that has quotes but no space, such as `"${CLAUDE_PLUGIN_ROOT}/hooks/run.sh"`.
+pub fn quoted_for_msys(command: &str) -> String {
+    format!("{command} ")
 }
 
 fn find_git_bash(env: &HashMap<String, String>) -> Option<PathBuf> {
