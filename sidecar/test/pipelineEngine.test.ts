@@ -159,6 +159,10 @@ describe('pipeline engine', () => {
         env: { ORCH_REPOS: JSON.stringify([web.path]) },
       }),
     );
+    const description = String((h.x.writeSummary.mock.calls.at(-1) as unknown[] | undefined)?.[2]);
+    expect(description.split('\n').length).toBeLessThanOrEqual(10);
+    expect(description).not.toContain('###');
+    expect(description).toContain('_Opened by the CuciCode pipeline engine.');
     expect(h.last().status).toBe('done');
     expect(h.ended).toHaveBeenCalledWith(expect.anything(), expect.stringContaining('Onboard a repo finished on chore/onboarding'));
   });

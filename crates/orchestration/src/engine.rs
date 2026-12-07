@@ -34,6 +34,12 @@ pub const ACTIVITY_EMIT_MS: u64 = 1000;
 pub const SCRIPT_UNAVAILABLE_EXIT: i32 = 3;
 
 pub(crate) const TAIL_DEFAULT: usize = 3000;
+const SUMMARY_POINTS_MAX: usize = 5;
+const SUMMARY_POINT_MAX: usize = 180;
+const SUMMARY_SKIPPED_STAGES: [&str; 4] = ["commit", "pr", "merge", "refresh"];
+const SUMMARY_FOOTER: &str = "_Opened by the CuciCode pipeline engine. The full stage reports are in the run._";
+const LINK_SCHEMES: [&str; 2] = ["https://", "http://"];
+const LINK_TRAILING: [char; 6] = [')', '>', ']', '.', ',', ';'];
 const MINUTE_MS: u64 = 60_000;
 const SECOND_MS: u64 = 1000;
 
@@ -92,6 +98,29 @@ pub(crate) fn clip(text: &str, max: usize) -> String {
         format!("{}\n…", text.chars().take(max).collect::<String>())
     } else {
         text.to_owned()
+    }
+}
+
+/// The last link in the run's inputs that names `ticket`, such as the tracker URL a picked ticket fills in.
+fn ticket_link(run: &RunState, ticket: &str) -> Option<String> {
+    let wanted = ticket.to_lowercase();
+    run.inputs
+        .values()
+        .map(js_string)
+        .flat_map(|text| text.split_whitespace().map(str::to_owned).collect::<Vec<_>>())
+        .filter(|word| LINK_SCHEMES.iter().any(|scheme| word.starts_with(scheme)))
+        .map(|word| word.trim_end_matches(LINK_TRAILING).to_owned())
+        .rfind(|link| link.to_lowercase().contains(&wanted))
+}
+
+/// The first sentence of a report's first line of text, on one line and clipped.
+fn first_sentence(report: &str) -> String {
+    let line = report.lines().map(|line| line.trim().trim_start_matches(['#', '-', '*', '>', ' ']).trim()).find(|line| !line.is_empty()).unwrap_or_default();
+    let sentence = line.find(". ").map_or(line, |end| &line[..=end]);
+    if sentence.chars().count() > SUMMARY_POINT_MAX {
+        format!("{}…", sentence.chars().take(SUMMARY_POINT_MAX).collect::<String>().trim_end())
+    } else {
+        sentence.to_owned()
     }
 }
 
@@ -867,29 +896,29 @@ impl PipelineEngine {
         env
     }
 
-    /// The PR description, built from the stage reports in plain code.
+    /// The PR description, built from the stage reports in plain code: the ticket and its title, a link to the ticket
+    /// when an input holds one, and the first sentence of each stage's report, short enough to read at a glance.
     pub fn summary(&self, run: &RunState, def: &PipelineDef) -> String {
-        let ticket = run.inputs.get("ticket").filter(|ticket| !js_string(ticket).is_empty()).map(|ticket| format!(" · {}", js_string(ticket))).unwrap_or_default();
-        let mut lines = vec![format!("## {}{ticket}", run.title), String::new()];
+        let ticket = run.inputs.get("ticket").map(js_string).filter(|ticket| !ticket.is_empty());
         let plan_title = run.stages.get("plan").and_then(|state| state.result.as_ref()).and_then(|result| result.get("title")).map(js_string).filter(|title| !title.is_empty());
-        if let Some(title) = plan_title {
-            lines.push(format!("**{title}**"));
-            lines.push(String::new());
+        let heading = match (&ticket, plan_title) {
+            (Some(ticket), Some(title)) => format!("{ticket}: {title}"),
+            (None, Some(title)) => title,
+            _ => run.title.clone(),
+        };
+        let mut lines = vec![format!("**{heading}**")];
+        if let Some(link) = ticket.as_deref().and_then(|ticket| ticket_link(run, ticket)) {
+            lines.push(format!("Ticket: {link}"));
         }
-        for stage in &def.stages {
-            let Some(state) = run.stages.get(&stage.id) else { continue };
-            if state.status != StageStatus::Done || state.report.trim().is_empty() || matches!(stage.kind, StageKind::Branch { .. } | StageKind::Ask { .. }) || stage.quiet {
-                continue;
-            }
-            if ["commit", "pr", "merge", "refresh"].contains(&stage.id.as_str()) {
-                continue;
-            }
-            lines.push(format!("### {}", stage.id));
-            lines.push(String::new());
-            lines.push(tail(&state.report, 2500));
-            lines.push(String::new());
-        }
-        lines.push("_Opened by the CuciCode pipeline engine._".to_owned());
+        lines.push(String::new());
+        let points = def.stages.iter().filter_map(|stage| {
+            let state = run.stages.get(&stage.id)?;
+            let shown = state.status == StageStatus::Done && !state.report.trim().is_empty() && !matches!(stage.kind, StageKind::Branch { .. } | StageKind::Ask { .. }) && !stage.quiet;
+            (shown && !SUMMARY_SKIPPED_STAGES.contains(&stage.id.as_str())).then(|| format!("- **{}**: {}", stage.id, first_sentence(&state.report)))
+        });
+        lines.extend(points.take(SUMMARY_POINTS_MAX));
+        lines.push(String::new());
+        lines.push(SUMMARY_FOOTER.to_owned());
         lines.join("\n")
     }
 

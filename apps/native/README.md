@@ -6,7 +6,7 @@ A GPU-drawn desktop client for Claude Code: GPUI (through gpui-kit) draws the sc
 
 Download `CuciCode-Native-<version>-windows-x64-setup.exe` from the newest `native-v*` pre-release and run it: it installs for the current user, with a Start menu entry and an uninstaller, beside the Tauri app. A portable zip is attached as well.
 
-The app checks the newest `native-v*` release at startup (set `CUCICODE_NATIVE_NO_UPDATE_CHECK` to skip it) and from the update control in the sidebar. An update is downloaded, its signature is checked against the same key the Tauri app trusts, and only then the installer runs and the app restarts. The Tauri app's updater follows the latest release, so it never picks up a native one.
+The app checks the newest `native-v*` release at startup (set `CUCICODE_NATIVE_NO_UPDATE_CHECK` to skip it) and from the update control in the sidebar. An update is downloaded, its signature is checked against the same key the Tauri app trusts, and only then the installer runs and the app restarts. Installers staged by earlier updates are removed first; one that is still open (an installer that is running) is left, and the new one gets a name of its own. When Windows refuses to start the installer directly, the shell starts it, asking for elevation if needed. The Tauri app's updater follows the latest release, so it never picks up a native one.
 
 ## Shortcuts
 
