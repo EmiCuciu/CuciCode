@@ -43,6 +43,12 @@ pub const STAGING_FOLDER: &str = "cucicode-native-update";
 /// The arguments the installer runs with: a passive progress window, then the app starts again.
 pub const INSTALLER_ARGUMENTS: [&str; 2] = ["/P", "/R"];
 
+/// The Windows shell that starts an installer Windows refused to start directly.
+pub const SHELL: &str = "cmd";
+
+/// The shell's arguments before the installer's path: start it in its own process, with an empty window title.
+pub const SHELL_START: [&str; 3] = ["/C", "start", ""];
+
 /// The Tauri app's configuration. Native trusts the key that file names for updates, so the key lives in one place and a
 /// release signed for one app verifies in the other.
 pub const TAURI_CONFIG: &str = include_str!("../../../desktop/src-tauri/tauri.conf.json");
