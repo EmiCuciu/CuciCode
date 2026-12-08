@@ -59,7 +59,7 @@ fn the_environment_drops_credential_overrides_and_keeps_user_choices() {
     assert!(!env.contains_key("NODE_OPTIONS"));
     assert!(!env.contains_key("ANTHROPIC_BASE_URL"));
     assert_eq!(env.get("CAVEMAN_DEFAULT_MODE").map(String::as_str), Some("off"));
-    assert_eq!(env.get("CAVEMAN_SUBAGENT_MATCHER").map(String::as_str), Some("^(?!nexttech-toolkit:|cucicode:)"));
+    assert_eq!(env.get("CAVEMAN_SUBAGENT_MATCHER").map(String::as_str), Some("^(?!nexttech-toolkit:|cucicode:|cucicode-extras:)"));
     assert_eq!(env.get("ORCH_REPOS").map(String::as_str), Some("a,b"));
     assert_eq!(env.get("Path").map(String::as_str), Some("C:/shim"));
     assert_eq!(env.get("CUCICODE_SECRET").map(String::as_str), Some("s"));

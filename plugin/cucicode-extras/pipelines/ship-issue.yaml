@@ -1,0 +1,82 @@
+name: ship-issue
+title: Ship an issue
+description: >
+  Deliver a GitHub issue in a personal project: a planner briefs the
+  developers, they implement with tests, tests run with fix rounds, a reviewer
+  checks the change, then one commit and one pull request per repo that closes
+  the issue. Merging stays manual on GitHub.
+
+inputs:
+  ticket: { label: Issue, type: pick, source: scripts/github/issues.mjs, args: { as: pick, fill: requirement }, required: true, placeholder: "Search, or type the issue number" }
+  requirement: { label: Requirement, type: text, required: true }
+  target: { label: Target branch, type: pick, source: scripts/github/branches.mjs, placeholder: "Empty: the repo's default branch" }
+
+stages:
+  - id: onboard
+    quiet: true
+    script: scripts/github/onboard.mjs
+    skip_if_set: branches
+
+  - id: branch
+    quiet: true
+    branch: { ticket: "{{inputs.ticket}}", from: "{{inputs.target}}" }
+
+  - id: plan
+    agent: gh-planner
+    model: sonnet
+    scope: product
+    quiet: true
+    prompt: |
+      Plan GitHub issue #{{inputs.ticket}} as a brief for the developers.
+      {{inputs.requirement}}
+    result:
+      title: string
+      components: { array: component }
+
+  - id: issue-started
+    per: project
+    quiet: true
+    script: scripts/github/issue-move.mjs
+    args: { ticket: "{{inputs.ticket}}", to: start }
+
+  - id: implement
+    for_each: plan.components
+    agent_by_kind:
+      rust: rust-dev
+      app: gh-developer
+    require_changes: true
+    prompt: |
+      Implement your part of GitHub issue #{{inputs.ticket}} in {{component.id}}, with tests.
+      {{inputs.requirement}}
+
+      The planner's brief:
+      {{plan.report}}
+
+  - id: verify
+    for_each: plan.components
+    script: scripts/github/run-tests.mjs
+    args: { component: "{{component.id}}" }
+    on_fail: { fix_with: implement, max_rounds: 2 }
+
+  - id: review
+    for_each: plan.components
+    review:
+      always: [gh-reviewer]
+    on_blocking: { fix_with: implement, max_rounds: 1 }
+
+  - id: commit
+    per: repo
+    script: scripts/github/commit.mjs
+    args: { message: "#{{inputs.ticket}}: {{plan.title}}" }
+
+  - id: pr
+    per: repo
+    script: scripts/github/open-pr.mjs
+    args: { title: "#{{inputs.ticket}}: {{plan.title}}", description_file: "{{summary}}", ticket: "{{inputs.ticket}}" }
+    confirm: { text: "Push and open the pull requests?", unless_mode: full-auto }
+
+  - id: issue-review
+    per: project
+    quiet: true
+    script: scripts/github/issue-move.mjs
+    args: { ticket: "{{inputs.ticket}}", to: review }

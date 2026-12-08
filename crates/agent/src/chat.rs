@@ -88,7 +88,7 @@ pub struct ChatSend {
 pub(crate) const CREDENTIAL_OVERRIDES: [&str; 3] = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"];
 const RESERVED_NAMES: [&str; 10] = ["PATH", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SHELL", "COMSPEC", "SYSTEMROOT", "TEMP", "TMP"];
 const RESERVED_PREFIXES: [&str; 5] = ["ANTHROPIC_", "CLAUDE_", "NODE_", "ELECTRON_", "CUCICODE_"];
-const TEAM_AGENTS_KEEP_THEIR_VOICE: &str = "^(?!nexttech-toolkit:|cucicode:)";
+const TEAM_AGENTS_KEEP_THEIR_VOICE: &str = "^(?!nexttech-toolkit:|cucicode:|cucicode-extras:)";
 const CLIENT_APP: &str = "cucicode/0.1.0";
 const ENTRYPOINT: &str = "sdk-ts";
 const SETTING_SOURCES: &str = "user,project,local";

@@ -21,7 +21,7 @@ use crate::step_line::step_line;
 const CAVEMAN_SUBAGENT_MATCHER: &str = "CAVEMAN_SUBAGENT_MATCHER";
 const PONYTAIL_SUBAGENT_MATCHER: &str = "PONYTAIL_SUBAGENT_MATCHER";
 const CAVEMAN_DEFAULT_MODE: &str = "CAVEMAN_DEFAULT_MODE";
-const TEAM_AGENTS_KEEP_THEIR_VOICE: &str = "^(?!nexttech-toolkit:|cucicode:)";
+const TEAM_AGENTS_KEEP_THEIR_VOICE: &str = "^(?!nexttech-toolkit:|cucicode:|cucicode-extras:)";
 const STAGES_STAY_IN_PROSE: &str = "off";
 const CREDENTIAL_OVERRIDES: [&str; 3] = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"];
 const ORCH_REPOS: &str = "ORCH_REPOS";

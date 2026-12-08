@@ -23,14 +23,14 @@ export function CodeBlock({ className, text, children }: { className: string | u
   };
   const language = codeLanguage(className);
   return (
-    <div className="group my-2 overflow-hidden rounded-md border border-line bg-bg">
-      <div className="flex items-center justify-between border-b border-line bg-raised px-3 py-1 font-mono text-[11px] text-muted">
+    <div className="group my-2 overflow-hidden rounded-md border border-line bg-code">
+      <div className="flex items-center justify-between border-b border-line bg-code-header px-3 py-1 font-mono text-[11px] text-muted">
         <span>{language ?? 'text'}</span>
-        <button type="button" className="rounded px-2 py-0.5 hover:bg-bg hover:text-fg" aria-label={copied ? 'Copied' : 'Copy code'} onClick={() => void copy().catch(() => undefined)}>
+        <button type="button" className="rounded px-2 py-0.5 hover:bg-code hover:text-fg" aria-label={copied ? 'Copied' : 'Copy code'} onClick={() => void copy().catch(() => undefined)}>
           {copied ? '✓ Copied' : 'Copy'}
         </button>
       </div>
-      <pre className="overflow-x-auto p-3 font-mono text-[12px] leading-relaxed [&_code]:bg-transparent [&_code]:p-0">{children}</pre>
+      <pre className="overflow-x-auto p-3 font-mono text-code-fg text-[12px] leading-relaxed [&_code]:bg-transparent [&_code]:p-0">{children}</pre>
     </div>
   );
 }

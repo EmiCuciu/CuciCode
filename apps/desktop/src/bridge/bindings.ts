@@ -13,6 +13,10 @@ export const commands = {
 	/**  The project's orchestration plugin as the UI shows it: commands, settings, keys (names only), repos and pipelines. */
 	orchestrationView: (projectPath: string | null, options?: InvokeOptions) => __TAURI_INVOKE<OrchestrationOverview | null>("orchestration_view", { projectPath }, options),
 	orchestrationSetValue: (projectPath: string, id: string, value: Value | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("orchestration_set_value", { projectPath, id, value }, options),
+	/**  Whether the project uses the personal GitHub workflow of cucicode-extras instead of a team plugin. */
+	orchestrationPersonal: (projectPath: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("orchestration_personal", { projectPath }, options),
+	/**  Turns the personal GitHub workflow on or off for the project. */
+	orchestrationSetPersonal: (projectPath: string, on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("orchestration_set_personal", { projectPath, on }, options),
 	/**
 	 *  Lets the user pick a local plugin folder in a native dialog opened by the core, so the UI cannot set one by itself.
 	 *  Returns false when the dialog was cancelled.
