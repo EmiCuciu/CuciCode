@@ -10,7 +10,7 @@ use gpui_kit::{div, prelude::*, px, Context, IntoElement, Render, Window};
 use semver::Version;
 use tokio::sync::mpsc::unbounded_channel;
 
-use crate::update::config::{public_key, SKIP_STARTUP_CHECK_VARIABLE};
+use crate::update::config::{public_key, RELEASES_PAGE, SKIP_STARTUP_CHECK_VARIABLE};
 use crate::update::install::{run_installer, stage_verified, staging_folder};
 use crate::update::manifest::parse_version;
 use crate::update::status::{percent, UpdateStatus, FULL_PERCENT};
@@ -19,6 +19,7 @@ use crate::update::{client, AvailableUpdate};
 const PROGRESS_HEIGHT: f32 = 4.0;
 const CHECK_LABEL: &str = "Check for updates";
 const INSTALL_LABEL: &str = "Install and restart";
+const RELEASES_LABEL: &str = "Download from the releases page";
 
 enum InstallMessage {
     Progress { received: u64, total: Option<u64> },
@@ -158,6 +159,7 @@ impl Render for Updater {
                 let done = percent(*received, *total).unwrap_or(0);
                 Some(div().w_full().h(px(PROGRESS_HEIGHT)).child(Progress::new("update-progress").value(f32::from(done).min(f32::from(FULL_PERCENT)))).into_any_element())
             }
+            UpdateStatus::Failed(_) => Some(Button::new("update-releases").ghost().small().label(RELEASES_LABEL).on_click(|_, _, cx| cx.open_url(RELEASES_PAGE)).into_any_element()),
             status if status.is_busy() => None,
             _ => Some(Button::new("update-check").ghost().small().label(CHECK_LABEL).on_click(cx.listener(|updater, _, _, cx| updater.check(true, cx))).into_any_element()),
         };

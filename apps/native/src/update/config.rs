@@ -43,11 +43,17 @@ pub const STAGING_FOLDER: &str = "cucicode-native-update";
 /// The arguments the installer runs with: a passive progress window, then the app starts again.
 pub const INSTALLER_ARGUMENTS: [&str; 2] = ["/P", "/R"];
 
-/// The Windows shell that starts an installer Windows refused to start directly.
-pub const SHELL: &str = "cmd";
+/// The installer argument that sets the install folder; NSIS reads it only as the last argument, without quotes.
+pub const INSTALL_FOLDER_ARGUMENT: &str = "/D=";
 
-/// The shell's arguments before the installer's path: start it in its own process, with an empty window title.
-pub const SHELL_START: [&str; 3] = ["/C", "start", ""];
+/// The folder under the user's local application data that CuciCode Native installs into.
+pub const INSTALL_FOLDER_NAME: &str = "CuciCode Native";
+
+/// The environment variable that names the user's local application data folder.
+pub const LOCAL_APP_DATA_VARIABLE: &str = "LOCALAPPDATA";
+
+/// The page with every release, offered when an update cannot install, so it can be downloaded by hand.
+pub const RELEASES_PAGE: &str = "https://github.com/EmiCuciu/CuciCode/releases";
 
 /// The Tauri app's configuration. Native trusts the key that file names for updates, so the key lives in one place and a
 /// release signed for one app verifies in the other.
