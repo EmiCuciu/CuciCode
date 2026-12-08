@@ -45,3 +45,10 @@ fn without_saved_variables_the_inherited_environment_is_unchanged() {
     let inherited = vec![("Path".to_owned(), "a;b".to_owned())];
     assert_eq!(merge(&inherited, &[], &[]), inherited);
 }
+
+#[test]
+fn the_login_shell_path_is_read_between_the_markers_and_noise_is_ignored() {
+    assert_eq!(between_markers("Welcome!\n__CUCICODE_PATH__/opt/homebrew/bin:/usr/bin__CUCICODE_PATH__"), Some("/opt/homebrew/bin:/usr/bin"));
+    assert_eq!(between_markers("__CUCICODE_PATH____CUCICODE_PATH__"), None);
+    assert_eq!(between_markers("no markers"), None);
+}
