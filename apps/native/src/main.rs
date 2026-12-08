@@ -14,6 +14,9 @@ const WINDOW_TITLE: &str = "CuciCode Native";
 
 fn main() {
     logging::init_from_environment();
+    if let Err(reason) = cucicode_core::system_env::adopt_login_shell_path() {
+        log::warn!("{reason}; keeping the inherited PATH");
+    }
     let (bridge, events) = match Bridge::start() {
         Ok(started) => started,
         Err(error) => {

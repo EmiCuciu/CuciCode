@@ -88,7 +88,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: pwsh
         run: |
-          gh release create "${{ github.ref_name }}" (Get-ChildItem release/*).FullName --title "CuciCode Native ${{ github.ref_name }}" --prerelease --latest=false --notes "Experimental native client (GPUI, Rust engine, no Node or webview). Needs the claude CLI on the PATH. Run the setup file to install it beside the Tauri app; it updates itself from the newest native-v release. The portable zip needs no install. Linux (x64, Wayland or X11): unpack the linux tar.gz and run install.sh; it does not update itself. This is a pre-release, so the Tauri app's updater, which follows the latest release, never picks it up."
+          gh release create "${{ github.ref_name }}" (Get-ChildItem release/*).FullName --title "CuciCode Native ${{ github.ref_name }}" --prerelease --latest=false --notes "Experimental native client (GPUI, Rust engine, no Node or webview). Needs the claude CLI on the PATH. Run the setup file to install it beside the Tauri app; it updates itself from the newest native-v release. The portable zip needs no install. Linux (x64, Wayland or X11): unpack the linux tar.gz and run install.sh; it does not update itself. macOS (Apple silicon): open the dmg, drag the app into Applications and run xattr -cr on it once, because it is not notarized; it does not update itself. This is a pre-release, so the Tauri app's updater, which follows the latest release, never picks it up."
 
   linux:
     needs: windows
@@ -119,3 +119,34 @@ jobs:
           chmod +x "$dir/install.sh" "$dir/cucicode-native"
           tar -czf "$dir.tar.gz" "$dir"
           gh release upload "$GITHUB_REF_NAME" "$dir.tar.gz"
+
+  macos:
+    needs: windows
+    runs-on: macos-latest
+    continue-on-error: true
+    defaults:
+      run:
+        working-directory: apps/native
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "apps/native -> target"
+      - name: Make sure the Metal shader compiler is installed
+        run: xcrun -f metal || xcodebuild -downloadComponent MetalToolchain
+      - run: cargo build --release --locked
+      - name: Package and upload
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version="${GITHUB_REF_NAME#native-v}"
+          app="CuciCode Native.app"
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+          cp target/release/cucicode-native "$app/Contents/MacOS/"
+          sips -s format icns resources/icon.png --out "$app/Contents/Resources/icon.icns"
+          sed "s/@VERSION@/$version/g" resources/macos/Info.plist > "$app/Contents/Info.plist"
+          codesign --force --deep --sign - "$app"
+          dmg="CuciCode-Native-$version-macos-arm64.dmg"
+          hdiutil create -volname "CuciCode Native" -srcfolder "$app" -ov -format UDZO "$dmg"
+          gh release upload "$GITHUB_REF_NAME" "$dmg"
