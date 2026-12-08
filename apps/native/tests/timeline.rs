@@ -122,3 +122,13 @@ fn system_init_keeps_the_commands_skills_and_agents_for_the_menus() {
     assert_eq!(transcript.skills, ["cucicode:build"]);
     assert_eq!(transcript.agents, ["Explore"]);
 }
+
+#[test]
+fn the_reply_of_a_turn_is_its_text_after_the_last_user_message() {
+    let user = |text: &str| Row::User { message_id: "m".into(), text: text.into(), attachments: 0 };
+    let said = |text: &str| Row::Assistant { text: text.into() };
+    let end = Row::TurnEnd { cost_usd: 0.0, duration_ms: 1.0, failed: false };
+    let rows = vec![user("one"), said("first"), end.clone(), user("two"), said("Reading."), Row::Thinking { text: "hm".into() }, said("Done."), end];
+    assert_eq!(cucicode_native::rows::reply_before(&rows, 7), "Reading.\n\nDone.");
+    assert_eq!(cucicode_native::rows::reply_before(&rows, 2), "first");
+}

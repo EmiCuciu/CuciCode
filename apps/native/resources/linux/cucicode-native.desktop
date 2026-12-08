@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=CuciCode Native
+Comment=A GPU-drawn desktop client for Claude Code
+Exec=cucicode-native
+Icon=cucicode-native
+Terminal=false
+Categories=Development;
+StartupWMClass=cucicode-native
