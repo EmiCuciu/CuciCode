@@ -42,6 +42,9 @@ const REPOS_SECTION: &str = "orchestrationRepos";
 const EXCLUDED_KEY: &str = "excluded";
 const ADDED_KEY: &str = "added";
 const PLUGIN_PATH_KEY: &str = "pluginPath";
+const PERSONAL_WORKFLOW_KEY: &str = "personalWorkflow";
+/// The plugin that ships the personal GitHub workflow; it drives only the projects that opted into it.
+pub const PERSONAL_PLUGIN: &str = "cucicode-extras";
 const MODE_ENV: &str = "ORCH_MODE";
 const DEFAULT_MODE: &str = "normal";
 const REPO_SEARCH_DEPTH: usize = 2;
@@ -158,6 +161,23 @@ pub fn set_folder_override(path: Option<&Path>) -> AppResult<()> {
     cucicode_core::settings::cucicode::set_user_setting(&file, SECTION, Value::Object(section))
 }
 
+/// Whether the project uses the personal GitHub workflow that `cucicode-extras` ships instead of a team plugin.
+pub fn personal_workflow(project: &Path) -> AppResult<bool> {
+    let settings = read_project_settings(project)?;
+    Ok(effective_setting(&settings, &[PERSONAL_WORKFLOW_KEY]).and_then(|value| value.as_bool()).unwrap_or(false))
+}
+
+/// Turns the personal GitHub workflow on or off for the project (personal, not committed).
+pub fn set_personal_workflow(project: &Path, on: bool) -> AppResult<()> {
+    set_project_setting(project, true, PERSONAL_WORKFLOW_KEY, on.then_some(Value::Bool(true)))
+}
+
+/// Picks the plugin that drives a project among the enabled plugins with `orchestration.json`: the personal workflow
+/// plugin when the project opted into it, otherwise the first team plugin.
+pub fn pick_plugin(names: &[&str], personal: bool) -> Option<usize> {
+    names.iter().position(|name| (*name == PERSONAL_PLUGIN) == personal)
+}
+
 /// Finds the orchestration plugin for a project.
 pub fn locate(project: Option<&Path>) -> AppResult<Option<Located>> {
     let enabled = cucicode_core::toolkit::enabled_plugins(project)?;
@@ -165,10 +185,15 @@ pub fn locate(project: Option<&Path>) -> AppResult<Option<Located>> {
         let installed = enabled.iter().any(|plugin| same_path(Path::new(&plugin.path), &folder));
         return Ok(Some(Located { name: plugin_name(&folder), version: plugin_version(&folder), source: PluginSource::Folder, load_explicitly: !installed, path: folder }));
     }
-    Ok(enabled.into_iter().find(|plugin| Path::new(&plugin.path).join(MANIFEST_FILE).is_file()).map(|plugin| {
-        let path = PathBuf::from(&plugin.path);
-        Located { name: plugin.name, version: plugin.version, source: PluginSource::Installed, load_explicitly: false, path }
-    }))
+    let personal = project.map(personal_workflow).transpose()?.unwrap_or(false);
+    let mut candidates: Vec<_> = enabled.into_iter().filter(|plugin| Path::new(&plugin.path).join(MANIFEST_FILE).is_file()).collect();
+    let names: Vec<&str> = candidates.iter().map(|plugin| plugin.name.as_str()).collect();
+    let Some(index) = pick_plugin(&names, personal) else {
+        return Ok(None);
+    };
+    let plugin = candidates.swap_remove(index);
+    let path = PathBuf::from(&plugin.path);
+    Ok(Some(Located { name: plugin.name, version: plugin.version, source: PluginSource::Installed, load_explicitly: false, path }))
 }
 
 fn is_repo(folder: &Path) -> bool {

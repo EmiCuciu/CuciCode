@@ -8,7 +8,7 @@
     {
       "name": "cucicode-extras",
       "source": "./plugin/cucicode-extras",
-      "description": "Guards behind CuciCode's settings (protected paths and branches, Code Rules, tool budget), the rust-dev and rust-checks agents with the Rust rules skill, and the ADHD Caveman output style. Works beside nexttech-toolkit."
+      "description": "Guards behind CuciCode's settings (protected paths and branches, Code Rules, tool budget), the rust-dev and rust-checks agents with the Rust rules skill, and the ADHD Caveman output style. Works beside nexttech-toolkit. Also a GitHub workflow for personal projects (GitHub Issues and pull requests through gh), turned on per project in CuciCode."
     },
     {
       "name": "cucicode",

@@ -264,6 +264,8 @@ export const orchestrationApi = {
     return overview && { ...overview, catalog: fromSidecar<PipelineCatalog>(overview.catalog) };
   },
   setValue: (projectPath: string, id: string, value: unknown): Promise<void> => done(commands.orchestrationSetValue(projectPath, id, json(value ?? null))),
+  personal: (projectPath: string): Promise<boolean> => commands.orchestrationPersonal(projectPath),
+  setPersonal: (projectPath: string, on: boolean): Promise<void> => done(commands.orchestrationSetPersonal(projectPath, on)),
   chooseFolder: (): Promise<boolean> => commands.orchestrationChooseFolder(),
   clearFolder: (): Promise<void> => done(commands.orchestrationClearFolder()),
   setRepo: (projectPath: string, repo: string, included: boolean): Promise<void> => done(commands.orchestrationSetRepo(projectPath, repo, included)),

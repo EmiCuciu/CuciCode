@@ -353,3 +353,6 @@ export function runChatTabs(runs: RunView[], openChatId: string | null): RunView
     (run, index, list) => list.findIndex((other) => other.chatId === run.chatId) === index,
   );
 }
+
+/** The plugin whose GitHub workflow a project can use instead of a team plugin (Settings → Personal projects). */
+export const PERSONAL_PLUGIN = 'cucicode-extras';

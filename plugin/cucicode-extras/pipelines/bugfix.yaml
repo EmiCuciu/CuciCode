@@ -1,0 +1,67 @@
+name: bugfix
+title: Fix a bug
+description: >
+  Fix a bug in one component of a personal project: a developer reproduces it
+  with a failing test and fixes it, tests run with fix rounds, a reviewer checks
+  the change, then a commit and a pull request. The issue is optional. Merging
+  stays manual on GitHub.
+
+inputs:
+  component: { label: Component, type: component, required: true }
+  ticket: { label: Issue, type: pick, source: scripts/github/issues.mjs, args: { as: pick, fill: bug }, placeholder: "Optional: search, or type the issue number" }
+  bug: { label: What's wrong, type: text, required: true }
+
+stages:
+  - id: onboard
+    quiet: true
+    script: scripts/github/onboard.mjs
+    skip_if_set: branches
+
+  - id: branch
+    quiet: true
+    branch: { ticket: "{{inputs.ticket}}" }
+
+  - id: issue-started
+    per: project
+    quiet: true
+    script: scripts/github/issue-move.mjs
+    args: { ticket: "{{inputs.ticket}}", to: start }
+
+  - id: fix
+    agent_by_kind:
+      rust: rust-dev
+      app: gh-developer
+    require_changes: true
+    component: "{{inputs.component}}"
+    result: { title: string }
+    prompt: |
+      Fix this bug in {{component.id}}. Reproduce it with a failing test first,
+      then fix it, then make the test pass. Return a short title for the fix.
+      {{inputs.bug}}
+
+  - id: verify
+    script: scripts/github/run-tests.mjs
+    component: "{{inputs.component}}"
+    args: { component: "{{inputs.component}}" }
+    on_fail: { fix_with: fix, max_rounds: 2 }
+
+  - id: review
+    component: "{{inputs.component}}"
+    review:
+      always: [gh-reviewer]
+    on_blocking: { fix_with: fix, max_rounds: 1 }
+
+  - id: commit
+    script: scripts/github/commit.mjs
+    args: { message: "fix: {{fix.title}}" }
+
+  - id: pr
+    script: scripts/github/open-pr.mjs
+    args: { title: "fix: {{fix.title}}", description_file: "{{summary}}", ticket: "{{inputs.ticket}}" }
+    confirm: { text: "Push and open the pull request?", unless_mode: full-auto }
+
+  - id: issue-review
+    per: project
+    quiet: true
+    script: scripts/github/issue-move.mjs
+    args: { ticket: "{{inputs.ticket}}", to: review }

@@ -32,6 +32,12 @@ describe('resolveAppSettings', () => {
     expect(resolveAppSettings({ agent: { engine: 'python' } }).agent.engine).toBe('node');
   });
 
+  it('keeps the chosen fonts and falls back to the defaults', () => {
+    expect(defaultAppSettings().appearance).toEqual({ font: 'JetBrains Mono', codeFont: 'Cascadia Code' });
+    expect(resolveAppSettings({ appearance: { font: '', codeFont: 'Iosevka' } }).appearance).toEqual({ font: '', codeFont: 'Iosevka' });
+    expect(resolveAppSettings({ appearance: { font: 3 } }).appearance.font).toBe('JetBrains Mono');
+  });
+
   it('resolves missing or non-object input to defaults', () => {
     expect(resolveAppSettings(undefined)).toEqual(defaultAppSettings());
     expect(resolveAppSettings(null)).toEqual(defaultAppSettings());
