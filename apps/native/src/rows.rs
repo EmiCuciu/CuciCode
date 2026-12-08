@@ -6,9 +6,9 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::tag::Tag;
-use gpui_kit::component::text::TextView;
+use gpui_kit::component::text::{TextView, TextViewStyle};
 use gpui_kit::component::{h_flex, v_flex, ActiveTheme, Disableable, Icon, IconName, Sizable, StyledExt, Theme, WindowExt};
-use gpui_kit::{div, prelude::*, px, AnyElement, App, ClickEvent, ClipboardItem, ElementId, Entity, Hsla, IntoElement, SharedString, Window};
+use gpui_kit::{div, prelude::*, px, rgb, AnyElement, App, ClickEvent, ClipboardItem, ElementId, Entity, Hsla, IntoElement, SharedString, StyleRefinement, Window};
 
 use crate::chat::{ChatView, Link};
 use crate::diff::{DiffKind, DiffPreview};
@@ -30,6 +30,11 @@ const REWIND_LABEL: &str = "Rewind files to here";
 const REWIND_TOOLTIP: &str = "Restores files Claude edited after this message. Shell commands and subagent edits are not undone.";
 const FORK_LABEL: &str = "Fork from here";
 const FORK_TOOLTIP: &str = "Copies the conversation up to this message into a new session and opens it in a new tab.";
+const CODE_BLOCK_DARK: u32 = 0x161a20;
+const CODE_BLOCK_LIGHT: u32 = 0xeceff3;
+const COPY_REPLY_LABEL: &str = "Copy";
+const COPY_REPLY_TOOLTIP: &str = "Copies Claude's answer from this turn";
+const REPLY_SEPARATOR: &str = "\n\n";
 const ENGINE_CUT_NOTE: &str = "The engine keeps only the start of a very long result.";
 
 fn steps_label(nested: usize) -> String {
@@ -53,9 +58,9 @@ pub fn render_row(chat: &Entity<ChatView>, index: usize, cx: &App) -> AnyElement
     let view = chat.read(cx);
     let theme = cx.theme();
     let content = match view.transcript.rows.get(index) {
-        None => assistant(DRAFT_ID.into(), view.transcript.draft.clone()),
+        None => assistant(DRAFT_ID.into(), view.transcript.draft.clone(), theme),
         Some(Row::User { text, attachments, .. }) => user(chat, index, text, *attachments, view.link() == Link::Open, theme),
-        Some(Row::Assistant { text }) => assistant(("assistant", index).into(), text.clone()),
+        Some(Row::Assistant { text }) => assistant(("assistant", index).into(), text.clone(), theme),
         Some(Row::Thinking { text }) => thinking(chat, index, text, view.expanded.contains(&index), theme),
         Some(Row::Tool { name, summary, result, failed, truncated, nested, diff, .. }) => {
             let pending = result.is_none() && view.transcript.run_state != RunState::Idle;
@@ -68,7 +73,7 @@ pub fn render_row(chat: &Entity<ChatView>, index: usize, cx: &App) -> AnyElement
             permission(chat, index, &prompt, view, theme)
         }
         Some(Row::Notice { error, text }) => notice(*error, text, theme),
-        Some(Row::TurnEnd { cost_usd, duration_ms, failed }) => turn_end(*cost_usd, *duration_ms, *failed, theme),
+        Some(Row::TurnEnd { cost_usd, duration_ms, failed }) => turn_end(index, reply_before(&view.transcript.rows, index), *cost_usd, *duration_ms, *failed, theme),
     };
     div().w_full().flex().justify_center().px_4().child(div().w_full().max_w(px(CONTENT_WIDTH)).child(content)).into_any_element()
 }
@@ -120,8 +125,26 @@ fn user(chat: &Entity<ChatView>, index: usize, text: &str, attachments: usize, c
     v_flex().items_end().child(bubble).children(actions).into_any_element()
 }
 
-fn assistant(id: ElementId, text: String) -> AnyElement {
-    div().py_1().child(TextView::markdown(id, text).code_block_actions(|block, _, cx| code_block_header(block.lang().map(|lang| lang.to_string()), block.code().to_string(), cx))).into_any_element()
+fn code_block_style(theme: &Theme) -> TextViewStyle {
+    let background = Hsla::from(rgb(if theme.mode.is_dark() { CODE_BLOCK_DARK } else { CODE_BLOCK_LIGHT }));
+    TextViewStyle::default().code_block(StyleRefinement { background: Some(background.into()), ..StyleRefinement::default() })
+}
+
+/// Claude's answer in the turn that ends at row `end`: its text rows after the last message of the person.
+pub fn reply_before(rows: &[Row], end: usize) -> String {
+    let start = rows[..end.min(rows.len())].iter().rposition(|row| matches!(row, Row::User { .. })).map_or(0, |user| user + 1);
+    rows[start..end.min(rows.len())]
+        .iter()
+        .filter_map(|row| match row {
+            Row::Assistant { text } if !text.trim().is_empty() => Some(text.trim()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join(REPLY_SEPARATOR)
+}
+
+fn assistant(id: ElementId, text: String, theme: &Theme) -> AnyElement {
+    div().py_1().child(TextView::markdown(id, text).style(code_block_style(theme)).code_block_actions(|block, _, cx| code_block_header(block.lang().map(|lang| lang.to_string()), block.code().to_string(), cx))).into_any_element()
 }
 
 fn code_block_header(language: Option<String>, code: String, cx: &App) -> impl IntoElement {
@@ -396,8 +419,20 @@ fn notice(error: bool, text: &str, theme: &Theme) -> AnyElement {
         .into_any_element()
 }
 
-fn turn_end(cost_usd: f64, duration_ms: f64, failed: bool, theme: &Theme) -> AnyElement {
+fn turn_end(index: usize, reply: String, cost_usd: f64, duration_ms: f64, failed: bool, theme: &Theme) -> AnyElement {
     let label = if failed { format!("Turn failed · {}", format_duration(duration_ms)) } else { format!("{} · {}", format_cost(cost_usd), format_duration(duration_ms)) };
     let tone = if failed { theme.danger } else { theme.muted_foreground };
-    h_flex().gap_3().items_center().py_2().text_xs().text_color(tone).child(div().h_px().flex_1().bg(theme.border)).child(label).child(div().h_px().flex_1().bg(theme.border)).into_any_element()
+    let copy = (!reply.is_empty()).then(|| {
+        h_flex().child(
+            Button::new(("copy-reply", index))
+                .ghost()
+                .xsmall()
+                .icon(Icon::new(IconName::Copy))
+                .label(COPY_REPLY_LABEL)
+                .tooltip(COPY_REPLY_TOOLTIP)
+                .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(reply.clone()))),
+        )
+    });
+    let line = h_flex().gap_3().items_center().py_2().text_xs().text_color(tone).child(div().h_px().flex_1().bg(theme.border)).child(label).child(div().h_px().flex_1().bg(theme.border));
+    v_flex().children(copy).child(line).into_any_element()
 }

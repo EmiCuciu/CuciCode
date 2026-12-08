@@ -88,4 +88,34 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: pwsh
         run: |
-          gh release create "${{ github.ref_name }}" (Get-ChildItem release/*).FullName --title "CuciCode Native ${{ github.ref_name }}" --prerelease --latest=false --notes "Experimental native client (GPUI, Rust engine, no Node or webview). Needs the claude CLI on the PATH. Run the setup file to install it beside the Tauri app; it updates itself from the newest native-v release. The portable zip needs no install. This is a pre-release, so the Tauri app's updater, which follows the latest release, never picks it up."
+          gh release create "${{ github.ref_name }}" (Get-ChildItem release/*).FullName --title "CuciCode Native ${{ github.ref_name }}" --prerelease --latest=false --notes "Experimental native client (GPUI, Rust engine, no Node or webview). Needs the claude CLI on the PATH. Run the setup file to install it beside the Tauri app; it updates itself from the newest native-v release. The portable zip needs no install. Linux (x64, Wayland or X11): unpack the linux tar.gz and run install.sh; it does not update itself. This is a pre-release, so the Tauri app's updater, which follows the latest release, never picks it up."
+
+  linux:
+    needs: windows
+    runs-on: ubuntu-22.04
+    continue-on-error: true
+    defaults:
+      run:
+        working-directory: apps/native
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "apps/native -> target"
+      - name: Install the system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake clang pkg-config libasound2-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev libfontconfig-dev libfreetype-dev libx11-xcb-dev libxcb1-dev libssl-dev libdbus-1-dev libzstd-dev
+      - run: cargo build --release --locked
+      - name: Package and upload
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version="${GITHUB_REF_NAME#native-v}"
+          dir="CuciCode-Native-$version-linux-x64"
+          mkdir -p "$dir"
+          cp target/release/cucicode-native resources/icon.png resources/linux/cucicode-native.desktop resources/linux/install.sh "$dir/"
+          chmod +x "$dir/install.sh" "$dir/cucicode-native"
+          tar -czf "$dir.tar.gz" "$dir"
+          gh release upload "$GITHUB_REF_NAME" "$dir.tar.gz"

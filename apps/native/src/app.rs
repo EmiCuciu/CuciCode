@@ -58,6 +58,8 @@ const NO_TAB_HINT: &str = "No chat is open: start a new one or pick a session";
 const TAB_MAX_WIDTH: f32 = 200.0;
 const TAB_DOT_SIZE: f32 = 8.0;
 const TAB_LIMIT_MESSAGE: &str = "Too many chats are open; close a tab first";
+const BACK_TO_CHAT_ID: &str = "back-to-chat";
+const BACK_TO_CHAT_TOOLTIP: &str = "Back to the chat";
 const NO_TERMINAL_PROJECT: &str = "Select a project to open a terminal in its folder";
 
 /// The window's content.
@@ -1049,7 +1051,13 @@ impl AppView {
             Screen::Settings => self.settings.clone().map(|view| view.into_any_element()),
         };
         if let Some(screen) = screen {
-            return screen;
+            let back = Button::new(BACK_TO_CHAT_ID)
+                .ghost()
+                .small()
+                .icon(Icon::new(AssetIcon::ArrowLeft))
+                .tooltip(BACK_TO_CHAT_TOOLTIP)
+                .on_click(cx.listener(|app, _, window, cx| app.show_screen(Screen::Chat, window, cx)));
+            return div().relative().size_full().child(screen).child(div().absolute().top_2().right_4().child(back)).into_any_element();
         }
         let Some(chat) = self.active_chat().cloned() else {
             let hint = if self.selected.is_some() { NO_TAB_HINT } else { NO_PROJECT_HINT };
