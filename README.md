@@ -38,7 +38,7 @@ Both are installed from Settings → Workflow (CuciCode). See [ADR 44](docs/DECI
 
 ## Install
 
-Download the Windows installer, or on Linux (x64) the AppImage or the `.deb`, from [Releases](https://github.com/EmiCuciu/CuciCode/releases). On Arch, the AppImage needs `fuse2` and `webkit2gtk-4.1`; make it executable and run it. The app updates itself from signed releases. Sign in once with `claude` in a terminal; CuciCode uses that login and never handles credentials.
+Download the Windows installer, or on Linux (x64) the `.deb`, from [Releases](https://github.com/EmiCuciu/CuciCode/releases). On Debian or Ubuntu install it with `sudo apt install ./CuciCode_<version>_amd64.deb`. On Arch, convert it with `debtap` (from the AUR) and install the result: `debtap CuciCode_<version>_amd64.deb`, then `sudo pacman -U` on the package it writes; it needs `webkit2gtk-4.1`. There is no AppImage, because AppImage packaging cannot read the bundled `claude` binary. The Windows app updates itself from signed releases; on Linux, install the next release's `.deb` the same way. Sign in once with `claude` in a terminal; CuciCode uses that login and never handles credentials.
 
 For OpenCode chats, install OpenCode with `npm install -g opencode-ai`. No login is needed for the free models. See [ADR 52 and 53](docs/DECISIONS.md) for what OpenCode chats do and do not support.
 
