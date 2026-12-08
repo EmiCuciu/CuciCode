@@ -27,7 +27,7 @@ fn main() {
         cucicode_native::terminal::init(cx);
         cucicode_native::voice::init(cx);
         shortcuts::init(cx);
-        appearance::install_rust_theme(cx);
+        appearance::install_rust_theme(cx, &appearance::stored_fonts());
         appearance::apply(appearance::stored_choice(), None, cx);
         let closing = Rc::clone(&bridge);
         cx.on_app_quit(move |_| {

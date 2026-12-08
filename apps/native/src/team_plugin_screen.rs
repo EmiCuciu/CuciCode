@@ -101,6 +101,7 @@ pub struct TeamPluginView {
     settings: Vec<SettingUi>,
     secrets: Vec<SecretUi>,
     notes: BTreeMap<String, (bool, String)>,
+    title: &'static str,
 }
 
 impl EventEmitter<TeamPluginEvent> for TeamPluginView {}
@@ -108,7 +109,12 @@ impl EventEmitter<TeamPluginEvent> for TeamPluginView {}
 impl TeamPluginView {
     /// An empty screen over the engine's script host; call [`TeamPluginView::set_project`] to read the plugin.
     pub fn new(bridge: Rc<Bridge>) -> Self {
-        Self { bridge, project: None, project_name: String::new(), view: None, loaded: false, settings: Vec::new(), secrets: Vec::new(), notes: BTreeMap::new() }
+        Self { bridge, project: None, project_name: String::new(), view: None, loaded: false, settings: Vec::new(), secrets: Vec::new(), notes: BTreeMap::new(), title: SCREEN_TITLE }
+    }
+
+    /// The same screen under another title, for a screen that embeds it.
+    pub fn titled(self, title: &'static str) -> Self {
+        Self { title, ..self }
     }
 
     /// The plugin and project state as last read.
@@ -630,7 +636,7 @@ impl Render for TeamPluginView {
                 .max_w(px(CONTENT_WIDTH))
                 .gap_4()
                 .p_6()
-                .child(div().text_xl().font_semibold().child(SCREEN_TITLE))
+                .child(div().text_xl().font_semibold().child(self.title))
                 .children(self.note_line(GENERAL_KEY, ok, bad))
                 .children(loading)
                 .children(cards),

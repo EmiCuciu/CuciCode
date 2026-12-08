@@ -1,7 +1,7 @@
 {
   "name": "cucicode-extras",
-  "version": "0.1.0",
-  "description": "What CuciCode adds beside any team plugin such as nexttech-toolkit: the guards behind CuciCode's settings (protected paths and branches, Code Rules, tool budget), Rust agents and rules, and the ADHD Caveman output style",
+  "version": "0.2.0",
+  "description": "What CuciCode adds beside any team plugin such as nexttech-toolkit: the guards behind CuciCode's settings (protected paths and branches, Code Rules, tool budget), Rust agents and rules, the ADHD Caveman output style, and a GitHub workflow for personal projects (GitHub Issues and pull requests through gh) that a project turns on in CuciCode",
   "author": {
     "name": "CuciCode"
   },

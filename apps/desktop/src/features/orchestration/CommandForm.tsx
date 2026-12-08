@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { PipelineInput } from '@cucicode/protocol';
 import { orchestrationApi } from '../../bridge/tauri.ts';
 import { useApp } from '../../state/store.ts';
+import { useEscapeKey } from '../layout/useEscapeKey.ts';
 import { commandFields, componentIds, filterPick, initialValues, missingRequired, parsePickGroups, pipelineFields, workRepos, type FormField } from './orchestrationLogic.ts';
 import { useOrchestration } from './orchestrationStore.ts';
 import type { ArgValues, PickGroup } from './types.ts';
@@ -119,7 +120,7 @@ function Field({ field, value, components, pick, projectPath, onChange, onFill }
   );
 }
 
-/** Asks for a command's arguments or a pipeline's inputs, and its confirmation, before anything runs. */
+/** Asks for a command's arguments or a pipeline's inputs, and its confirmation, before anything runs; Cancel, Escape or a click outside closes it. */
 export function CommandForm() {
   const pending = useOrchestration((state) => state.form);
   const overview = useOrchestration((state) => (pending ? (state.projects[pending.projectId]?.overview ?? null) : null));
@@ -131,6 +132,7 @@ export function CommandForm() {
   const [values, setValues] = useState<ArgValues>({});
   const [repo, setRepo] = useState<string>('');
   const [problem, setProblem] = useState<string | null>(null);
+  useEscapeKey(close, pending !== null);
 
   useEffect(() => {
     setValues(initialValues(fields, form?.kind === 'pipeline' ? form.given : {}));
@@ -168,7 +170,7 @@ export function CommandForm() {
   };
 
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/50" role="dialog" aria-modal="true" aria-labelledby="command-form-title">
+    <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/50" role="dialog" aria-modal="true" aria-labelledby="command-form-title" onMouseDown={(event) => event.target === event.currentTarget && close()}>
       <form
         className="max-h-[85vh] w-[36rem] max-w-[95vw] overflow-y-auto rounded border border-line bg-panel p-4 shadow-xl"
         onSubmit={(event) => {

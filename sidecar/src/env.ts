@@ -6,7 +6,7 @@ const CREDENTIAL_OVERRIDES = [
 
 export const CLIENT_APP = 'cucicode/0.1.0';
 
-const TEAM_AGENTS_KEEP_THEIR_VOICE = '^(?!nexttech-toolkit:|cucicode:)';
+const TEAM_AGENTS_KEEP_THEIR_VOICE = '^(?!nexttech-toolkit:|cucicode:|cucicode-extras:)';
 
 /** Answer-style add-ons (caveman, ponytail) reach subagents through hooks; team agents write commits, PRs and structured output, so they are left out. */
 const STYLE_BOUNDARY = {

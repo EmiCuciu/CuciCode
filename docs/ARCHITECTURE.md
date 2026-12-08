@@ -115,7 +115,7 @@ With Settings → CuciCode app → Agent engine set to Rust (beta), `agent_engin
 
 ### OpenCode chats
 
-A `chat.open` with `provider: "opencode"` runs the chat in OpenCode instead of Claude Code (ADR 52). OpenCode's free models are served only to OpenCode itself, so the engine starts `opencode acp` (from `CUCICODE_OPENCODE` or the PATH) and speaks the Agent Client Protocol with it over stdio. Both apps route these chats to the Rust engine, whatever the Agent engine setting.
+A `chat.open` with `provider: "opencode"` runs the chat in OpenCode instead of Claude Code (ADR 52). OpenCode's free models are served only to OpenCode itself, so the engine starts `opencode acp` (from `CUCICODE_OPENCODE` or the PATH) and speaks the Agent Client Protocol with it over stdio. Both apps route these chats to the Rust engine, whatever the Agent engine setting. When an NVIDIA NIM API key is stored (`NVIDIA_API_KEY`, in the chat's environment or the OS keychain, set in either app's settings), the configuration adds an `nvidia` provider on NIM's OpenAI-compatible endpoint (`https://integrate.api.nvidia.com/v1`, key read by OpenCode through `{env:NVIDIA_API_KEY}`) with the models in `opencode::NIM_MODELS`, so they appear in the chat's model picker as NVIDIA NIM.
 
 - Configuration goes in `OPENCODE_CONFIG_CONTENT`: every tool asks (`permissions`), so the chat's permission mode and the hooks are applied by CuciCode (reads always run, Accept edits lets edits run, Bypass lets everything run, Plan switches OpenCode to its read-only `plan` mode). `instructions` loads `.claude/rules/*.md`, `~/.claude/rules/*.md` and an instruction file CuciCode writes to a temporary folder.
 - The instruction file holds what Claude Code would load (`claude_compat`): `~/.claude/CLAUDE.md`, every `CLAUDE.md` and `.claude/CLAUDE.md` from the repository root down, `CLAUDE.local.md`, with `@` imports inlined (an imported `AGENTS.md` that OpenCode reads itself is left out), and the persistent memory index; then the team plugin's chat context, the output style and what SessionStart hooks added. `OPENCODE_DISABLE_CLAUDE_CODE_PROMPT` stops OpenCode reading `CLAUDE.md` a second time.
@@ -219,7 +219,8 @@ In the UI (`features/toolkit`), pure logic is kept apart from components and uni
 
 | Part | Contents |
 |---|---|
-| `agents/` | `rust-dev` (Sonnet) implements a Rust change, from a task, a ticket's component or a CuciCode story; `rust-checks` (Haiku) runs clippy and the tests and returns a summary |
+| `agents/` | `rust-dev` (Sonnet) implements a Rust change, from a task, a ticket's component or a CuciCode story; `rust-checks` (Haiku) runs clippy and the tests and returns a summary; `gh-planner`, `gh-developer` and `gh-reviewer` (Sonnet) are the personal GitHub workflow's planner, developer and reviewer |
+| `orchestration.json`, `pipelines/`, `scripts/github/` | The personal GitHub workflow (ADR 54), a team plugin for personal projects that drives only the projects that turned it on in Settings → Personal projects. Pipelines: Ship issue, Fix a bug, Ship, Onboard repo. Commands: Run tests, Review now, Review a PR, Fix PR comments, Open PR. GitHub Issues are the tickets (Tasks panel and issue picker); an issue gets you as assignee and a started label when work starts and an in-review label once its pull request is open, and the pull request says `Closes #N`. Scripts are Node over `git` and the `gh` CLI and its login, so there are no keys; a missing `gh` exits 3. Each pipeline first writes `.claude/repo.json` when a repo has none (one component with its stack, the default branch as base and protected, branch names `feature/<issue>-<slug>` and `chore/<slug>`). Tests run `TEST_COMMAND` or the stack's usual command. Merging stays manual on GitHub |
 | `skills/` | `rust`: the Rust rules, followed by `rust-dev` and by the workflow's workers and reviewers on Rust files |
 | `output-styles/` | `adhd-caveman.md` (ADHD Caveman): the answer or next step first, at most five numbered points, no filler. It shapes only chat replies; commits, PRs, tracker comments, docs, translated strings, code and structured output stay in plain prose (ADR 43) |
 | `hooks/` | `protect-paths.mjs`: a `PreToolUse` hook that blocks edits to paths listed under `git.protectedPaths` in `.claude/cucicode/settings.json`. `guard-branch.mjs`: a `PreToolUse` hook that refuses edits on a protected branch (`git.protectedBranches`, off with `git.branchGuard: "off"`) or in a folder without git; `guard-bash.mjs` also refuses commit, merge and push there, except the initial commit. `start-turn.mjs` (`UserPromptSubmit`) and `count-tools.mjs` (`PreToolUse`, every tool): when `budget.toolCallsPerTurn` is above 0, count the main session's tool calls per turn in one file per session under the system temp folder (one byte appended per call, so parallel calls do not race) and, past the limit, answer `ask` or refuse (`budget.overToolLimit`); calls carrying an `agent_id` (subagents) are not counted. |
@@ -276,7 +277,7 @@ A plugin that ships `orchestration.json` drives the workflow of the projects tha
 
 | What | Where it lives |
 |---|---|
-| Which plugin | The enabled, installed plugin with `orchestration.json`; or `orchestration.pluginPath` in `~/.claude/cucicode/settings.json` (Settings → Team plugin → local folder) |
+| Which plugin | `orchestration.pluginPath` in `~/.claude/cucicode/settings.json` (Settings → Team plugin → local folder) when set; otherwise, for a project with `personalWorkflow: true` in `.claude/cucicode/settings.local.json` (Settings → Personal projects), `cucicode-extras`; otherwise the first enabled, installed plugin with `orchestration.json` other than `cucicode-extras` |
 | Keys (`secrets`) | OS keychain, same for every project; `derived` values (e.g. `ATLASSIAN_MCP_AUTH`) are worked out in Rust |
 | Project settings | `.claude/cucicode/settings.local.json` under `orchestration`; each reaches sessions and scripts as its `env` variable, and those marked `context` are appended to the chat's system prompt and to each stage's task |
 | Repos | The project folder if it is a git repo, otherwise the repos up to two levels inside it; passed as `ORCH_REPOS` |
@@ -322,7 +323,11 @@ Guidance rules are bullet points in `.claude/rules/cucicode-code-rules.md`, a na
 
 `settings/claude.rs` lists the settings file of each scope (`scope_files`) and sets or removes one key in one of them (`set_value`). The screen (`features/settings`) is generated from the published schema (ADR 15): for each setting it shows the effective value, the value in each scope, and an editor that writes to the scope the user chooses.
 
-Settings → About (`features/about`) describes the app, its capabilities and its stack from `about.json`, and shows the running version from Tauri.
+Settings → About (`features/about`) describes the app, its capabilities and its stack from `about.json`, and shows the running version from Tauri, and lists the models CuciCode can use (Claude, OpenCode's free models, NVIDIA NIM through OpenCode) from `MODEL_GROUPS` in `modelsLogic.ts`.
+
+Settings → CuciCode app (`features/settings/AppSettingsView.tsx`) also holds Fonts and Model providers. Font and Code font are each a list of common fonts (System default, Cascadia Code, JetBrains Mono, Nerd Fonts and others) or a custom family name, stored under `appearance` in the user settings file. `App.tsx` turns them into CSS font-family strings with `fontLogic.ts` (names with spaces quoted, the fallback stack appended) and sets them as `--cc-font-ui` and `--cc-font-code` on the document root; `index.css` routes Tailwind's `--font-sans` and `--font-mono` through those variables, with the old stacks as fallback. Fonts are not bundled, so a font that is not installed falls back. Model providers stores the NVIDIA NIM API key in the OS keychain as `NVIDIA_API_KEY`, through the same `SecretRow` the team plugin settings use.
+
+Chat code blocks have their own background and syntax colors per theme (One Dark-like in dark, GitHub Light-like in light), kept as `--cc-code-*` variables in `index.css`. Dialogs (the command and pipeline form, the report view, the command palette) close on Cancel, Escape (`features/layout/useEscapeKey.ts`) or a click on the backdrop outside them.
 
 ## Voice input
 
@@ -372,6 +377,7 @@ A session is opened lazily: viewing an old session only loads its history; the C
 | `plugin_action`, `marketplace_add/update/remove` | Plugins and marketplaces through the `claude` command |
 | `secrets_names`, `secrets_set`, `secrets_delete` | Keychain secrets; values are write-only from the UI |
 | `orchestration_view`, `orchestration_set_value`, `orchestration_set_folder` | The project's team plugin (commands, settings, key names, repos, pipelines), its settings and the local-folder override |
+| `orchestration_personal`, `orchestration_set_personal` | Whether the project uses the personal GitHub workflow of `cucicode-extras`, and turning it on or off (Settings → Personal projects) |
 | `memory_overview`, `memory_write`, `memory_create`, `memory_delete` | Settings → Memory: Claude Code's auto memory for the project (`~/.claude/projects/<encoded path>/memory`), the CLAUDE.md files and rules, with estimated tokens per session; writes only to listed files, creates and deletes only memory files (keeping `MEMORY.md` in step) |
 | `project_files` | The project's files for the chat's `@` picker: `git ls-files` (tracked and untracked, not ignored) in each repo, a plain walk elsewhere, at most 20 000 |
 | `orchestration_set_repo`, `orchestration_add_repo`, `orchestration_repo_status` | Which repos of a parent folder the project uses; each repo's branch and uncommitted changes |

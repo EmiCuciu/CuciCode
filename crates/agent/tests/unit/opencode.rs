@@ -99,3 +99,13 @@ fn the_context_file_name_is_safe_for_any_chat_id() {
     let path = context_file("project:a/b");
     assert_eq!(path.file_name().and_then(|name| name.to_str()), Some("project_a_b.md"));
 }
+
+#[test]
+fn offers_the_nvidia_nim_models_only_with_a_key() {
+    let open = ChatOpen::default();
+    let config = |env: Vec<(String, String)>| -> Value { serde_json::from_str(&opencode_env(env, &open, None, &ClaudeSetup::default())[CONFIG_VARIABLE]).unwrap() };
+    assert!(config(Vec::new()).get("provider").is_none());
+    let with_key = config(vec![(NIM_KEY_VARIABLE.into(), "nvapi-test".into())]);
+    assert_eq!(with_key["provider"]["nvidia"]["options"]["apiKey"], json!("{env:NVIDIA_API_KEY}"));
+    assert_eq!(with_key["provider"]["nvidia"]["models"].as_object().map(Map::len), Some(NIM_MODELS.len()));
+}

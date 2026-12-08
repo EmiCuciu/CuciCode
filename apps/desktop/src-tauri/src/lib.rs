@@ -129,6 +129,20 @@ async fn orchestration_set_value(project_path: PathBuf, id: String, value: Optio
     blocking(move || orchestration::set_choice(&project_path, &id, value)).await
 }
 
+/// Whether the project uses the personal GitHub workflow of cucicode-extras instead of a team plugin.
+#[tauri::command]
+#[specta::specta]
+async fn orchestration_personal(project_path: PathBuf) -> AppResult<bool> {
+    blocking(move || orchestration::personal_workflow(&project_path)).await
+}
+
+/// Turns the personal GitHub workflow on or off for the project.
+#[tauri::command]
+#[specta::specta]
+async fn orchestration_set_personal(project_path: PathBuf, on: bool) -> AppResult<()> {
+    blocking(move || orchestration::set_personal_workflow(&project_path, on)).await
+}
+
 /// Lets the user pick a local plugin folder in a native dialog opened by the core, so the UI cannot set one by itself.
 /// Returns false when the dialog was cancelled.
 #[tauri::command]
@@ -843,6 +857,8 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         sidecar_request,
         orchestration_view,
         orchestration_set_value,
+        orchestration_personal,
+        orchestration_set_personal,
         orchestration_choose_folder,
         orchestration_clear_folder,
         orchestration_set_repo,

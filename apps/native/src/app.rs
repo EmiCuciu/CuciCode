@@ -14,11 +14,12 @@ use gpui_kit::base::{HandleEdge, TestSupportExt};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{h_flex, resize_handle, v_flex, ActiveTheme, Icon, IconName, Selectable, Sizable, StyledExt, WindowExt};
-use gpui_kit::{div, prelude::*, px, AnyElement, Axis, Context, DragMoveEvent, Entity, FocusHandle, IntoElement, PathPromptOptions, Render, Window};
+use gpui_kit::{div, prelude::*, px, AnimationExt, AnyElement, Axis, Context, DragMoveEvent, Entity, FocusHandle, IntoElement, PathPromptOptions, Render, Window};
 use serde_json::json;
 use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::addons_screen::AddonsView;
+use crate::personal_screen::PersonalView;
 use crate::team_plugin_screen::{TeamPluginEvent, TeamPluginView};
 use crate::bridge::{Bridge, ChatEvent};
 use crate::chat::{ChatRequest, ChatView};
@@ -79,6 +80,7 @@ pub struct AppView {
     usage: Option<Entity<UsageView>>,
     addons: Option<Entity<AddonsView>>,
     team_plugin: Option<Entity<TeamPluginView>>,
+    personal: Option<Entity<PersonalView>>,
     terminal: Entity<TerminalPanel>,
     hub: Entity<Hub>,
     plugin_bar: Entity<PluginBar>,
@@ -160,6 +162,7 @@ impl AppView {
             usage: None,
             addons: None,
             team_plugin: None,
+            personal: None,
             updater,
             terminal_was_visible: false,
             sidebar_width: SIDEBAR_WIDTH,
@@ -296,6 +299,20 @@ impl AppView {
                     }
                 };
                 team_plugin.update(cx, |team_plugin, cx| team_plugin.set_project(project_path, name, window, cx));
+            }
+            Screen::Personal => {
+                let name = self.selected_project().map(|project| project.name.clone()).unwrap_or_default();
+                let personal = match &self.personal {
+                    Some(personal) => personal.clone(),
+                    None => {
+                        let bridge = Rc::clone(&self.bridge);
+                        let personal = cx.new(|cx| PersonalView::new(bridge, cx));
+                        cx.subscribe_in(&personal, window, |app, _, _: &TeamPluginEvent, _, cx| app.follow_pipelines(cx)).detach();
+                        self.personal = Some(personal.clone());
+                        personal
+                    }
+                };
+                personal.update(cx, |personal, cx| personal.set_project(project_path, name, window, cx));
             }
             Screen::Settings => {
                 let settings = self.settings_view(window, cx);
@@ -1048,6 +1065,7 @@ impl AppView {
             Screen::Usage => self.usage.clone().map(|view| view.into_any_element()),
             Screen::Addons => self.addons.clone().map(|view| view.into_any_element()),
             Screen::TeamPlugin => self.team_plugin.clone().map(|view| view.into_any_element()),
+            Screen::Personal => self.personal.clone().map(|view| view.into_any_element()),
             Screen::Settings => self.settings.clone().map(|view| view.into_any_element()),
         };
         if let Some(screen) = screen {
@@ -1057,7 +1075,13 @@ impl AppView {
                 .icon(Icon::new(AssetIcon::ArrowLeft))
                 .tooltip(BACK_TO_CHAT_TOOLTIP)
                 .on_click(cx.listener(|app, _, window, cx| app.show_screen(Screen::Chat, window, cx)));
-            return div().relative().size_full().child(screen).child(div().absolute().top_2().right_4().child(back)).into_any_element();
+            return div()
+                .relative()
+                .size_full()
+                .child(screen)
+                .child(div().absolute().top_2().right_4().child(back))
+                .with_animation(self.screen.entry_id(), crate::motion::fade_in(), |panel, delta| panel.opacity(delta))
+                .into_any_element();
         }
         let Some(chat) = self.active_chat().cloned() else {
             let hint = if self.selected.is_some() { NO_TAB_HINT } else { NO_PROJECT_HINT };
