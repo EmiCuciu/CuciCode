@@ -113,6 +113,37 @@ pub fn current() -> Vec<(String, String)> {
     }
 }
 
+const SHELL_PATH_MARKER: &str = "__CUCICODE_PATH__";
+#[cfg(target_os = "macos")]
+const DEFAULT_LOGIN_SHELL: &str = "/bin/zsh";
+
+/// The text a shell printed between two markers, so lines its startup files print are ignored.
+pub fn between_markers(output: &str) -> Option<&str> {
+    let start = output.find(SHELL_PATH_MARKER)? + SHELL_PATH_MARKER.len();
+    let end = output[start..].find(SHELL_PATH_MARKER)?;
+    Some(output[start..start + end].trim()).filter(|path| !path.is_empty())
+}
+
+/// An app opened from the Finder or the Dock gets only the system PATH, so `claude`, `git`, `gh` and
+/// `node` installed through Homebrew or into `~/.local/bin` are not found. On macOS this adopts the
+/// PATH the user's login shell sets up; elsewhere it does nothing. Call it once at startup, before
+/// any thread starts; on failure the inherited PATH stays and the reason is returned.
+pub fn adopt_login_shell_path() -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        let shell = std::env::var("SHELL").unwrap_or_else(|_| DEFAULT_LOGIN_SHELL.to_owned());
+        let script = format!("printf '{SHELL_PATH_MARKER}%s{SHELL_PATH_MARKER}' \"$PATH\"");
+        let output = std::process::Command::new(&shell)
+            .args(["-l", "-i", "-c", &script])
+            .stdin(std::process::Stdio::null())
+            .output()
+            .map_err(|error| format!("cannot ask {shell} for the PATH: {error}"))?;
+        let path = between_markers(&String::from_utf8_lossy(&output.stdout)).map(str::to_owned).ok_or_else(|| format!("{shell} printed no PATH"))?;
+        std::env::set_var("PATH", path);
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 #[path = "../tests/unit/system_env.rs"]
 mod tests;
