@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use cucicode_core::error::AppResult;
 
-use super::config::STAGING_FOLDER;
+use super::config::{INSTALL_FOLDER_NAME, LOCAL_APP_DATA_VARIABLE, STAGING_FOLDER};
 use super::plan::AvailableUpdate;
 use super::signature;
 
@@ -54,24 +54,28 @@ pub fn staging_folder() -> PathBuf {
     std::env::temp_dir().join(STAGING_FOLDER)
 }
 
-/// Starts a staged installer in its passive mode with a relaunch of the app; the caller quits right after. When Windows
-/// refuses to start it directly, the shell starts it instead, which also asks for elevation when the installer needs it.
+/// The install folder an update is told to use: a folder of its own under the user's local application data, so an
+/// install that a previous version placed elsewhere moves there. `None` when the variable is not set.
+pub fn install_folder() -> Option<PathBuf> {
+    std::env::var_os(LOCAL_APP_DATA_VARIABLE).map(|root| PathBuf::from(root).join(INSTALL_FOLDER_NAME))
+}
+
+/// Starts a staged installer in its passive mode with a relaunch of the app, into [`install_folder`]; the caller quits
+/// right after. When Windows or an antivirus refuses to start it, the error is returned and nothing else is tried.
 #[cfg(windows)]
 pub fn run_installer(path: &Path) -> AppResult<()> {
     use std::os::windows::process::CommandExt;
 
-    use super::config::{INSTALLER_ARGUMENTS, SHELL, SHELL_START};
+    use super::config::{INSTALLER_ARGUMENTS, INSTALL_FOLDER_ARGUMENT};
 
     const DETACHED_PROCESS: u32 = 0x0000_0008;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    match std::process::Command::new(path).args(INSTALLER_ARGUMENTS).creation_flags(DETACHED_PROCESS).spawn() {
-        Ok(_) => Ok(()),
-        Err(error) => {
-            log::warn!("starting {} failed: {error}; starting it through the shell", path.display());
-            std::process::Command::new(SHELL).args(SHELL_START).arg(path).args(INSTALLER_ARGUMENTS).creation_flags(CREATE_NO_WINDOW).spawn()?;
-            Ok(())
-        }
+    let mut command = std::process::Command::new(path);
+    command.args(INSTALLER_ARGUMENTS).creation_flags(DETACHED_PROCESS);
+    if let Some(folder) = install_folder() {
+        command.raw_arg(format!("{INSTALL_FOLDER_ARGUMENT}{}", folder.display()));
     }
+    command.spawn()?;
+    Ok(())
 }
 
 /// Starts a staged installer; only Windows has one.
