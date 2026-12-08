@@ -946,6 +946,7 @@ pub fn export_bindings(path: &std::path::Path) -> Result<(), String> {
 }
 
 pub fn run() {
+    let path_fix = cucicode_core::system_env::adopt_login_shell_path();
     let commands = specta_builder();
     let outcome = tauri::Builder::default()
         .plugin(tauri_plugin_log::Builder::new().level(log::LevelFilter::Info).build())
@@ -954,7 +955,10 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
-        .setup(|app| {
+        .setup(move |app| {
+            if let Err(reason) = &path_fix {
+                log::warn!("{reason}; keeping the inherited PATH");
+            }
             app.manage(Sidecar::new(app.handle().clone()));
             app.manage(agent_engine::AgentEngine::new(app.handle().clone()));
             app.manage(toolkit_watch::ToolkitWatcher::default());
