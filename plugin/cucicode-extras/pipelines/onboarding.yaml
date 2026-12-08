@@ -1,0 +1,10 @@
+name: onboarding
+title: Onboard a repo
+description: >
+  Describe a personal repo for the GitHub workflow: writes .claude/repo.json
+  with one component and its stack, the default branch as base, and branch
+  names like feature/42-short-title.
+
+stages:
+  - id: onboard
+    script: scripts/github/onboard.mjs

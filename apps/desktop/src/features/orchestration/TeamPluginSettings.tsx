@@ -19,7 +19,8 @@ function Card({ title, note, children }: { title: string; note?: string; childre
   );
 }
 
-function SecretRow({ secret, stored, onChanged }: { secret: PluginSecret; stored: boolean; onChanged: () => void }) {
+/** One keychain secret: its name, whether it is set, where to get it, and fields to save or remove it. */
+export function SecretRow({ secret, stored, onChanged }: { secret: PluginSecret; stored: boolean; onChanged: () => void }) {
   const [value, setValue] = useState('');
   const [message, setMessage] = useState<string | null>(null);
   const save = async (): Promise<void> => {

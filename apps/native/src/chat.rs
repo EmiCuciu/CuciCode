@@ -69,6 +69,7 @@ const REWIND_CONFIRM: &str = "Restore files";
 const MCP_BUTTON_LABEL: &str = "MCP";
 const NO_MCP_LABEL: &str = "No MCP servers in this session.";
 const MENU_WIDTH: f32 = 240.0;
+const MODEL_MENU_WIDTH: f32 = 380.0;
 const METER_WIDTH: f32 = 64.0;
 const METER_HEIGHT: f32 = 4.0;
 const CONTENT_WIDTH: f32 = 860.0;
@@ -1349,7 +1350,7 @@ impl ChatView {
             .gap_2()
             .items_center()
             .child(Select::new(&self.provider_select).id("provider").small().w(px(PROVIDER_SELECT_WIDTH)).menu_width(px(MENU_WIDTH)))
-            .child(Select::new(&self.model_select).id("model").small().placeholder(MODEL_PLACEHOLDER).w(px(HEADER_SELECT_WIDTH)).menu_width(px(MENU_WIDTH)))
+            .child(Select::new(&self.model_select).id("model").small().placeholder(MODEL_PLACEHOLDER).w(px(HEADER_SELECT_WIDTH)).menu_width(px(MODEL_MENU_WIDTH)))
             .when(claude, |row| row.child(Select::new(&self.effort_select).id("effort").small().w(px(EFFORT_SELECT_WIDTH)).menu_width(px(MENU_WIDTH))))
             .child(Select::new(&self.style_select).id("output-style").small().placeholder(STYLE_PLACEHOLDER).w(px(STYLE_SELECT_WIDTH)).menu_width(px(MENU_WIDTH)))
             .child(Select::new(&self.mode_select).id("permission-mode").small().w(px(MODE_SELECT_WIDTH)).menu_width(px(MENU_WIDTH)))

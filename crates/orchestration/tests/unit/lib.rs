@@ -114,3 +114,12 @@ fn reads_pipeline_files_and_reports_broken_ones() {
     assert!(sources[2].error.is_some());
     let _ = fs::remove_dir_all(plugin);
 }
+
+#[test]
+fn the_personal_workflow_plugin_drives_only_projects_that_opted_in() {
+    let both = ["nexttech-toolkit", PERSONAL_PLUGIN];
+    assert_eq!(pick_plugin(&both, false), Some(0));
+    assert_eq!(pick_plugin(&both, true), Some(1));
+    assert_eq!(pick_plugin(&[PERSONAL_PLUGIN], false), None);
+    assert_eq!(pick_plugin(&["nexttech-toolkit"], true), None);
+}

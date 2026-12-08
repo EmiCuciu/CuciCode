@@ -3,6 +3,7 @@ import { openUrl } from '@tauri-apps/plugin-opener';
 import { useEffect, useState } from 'react';
 import { inDesktopShell } from '../../bridge/tauri.ts';
 import about from './about.json';
+import { MODEL_GROUPS } from './modelsLogic.ts';
 
 /** Settings → About: what CuciCode is, what it does, what it is built with, and the running version. */
 export function AboutSettings() {
@@ -47,6 +48,24 @@ export function AboutSettings() {
             ))}
           </tbody>
         </table>
+
+        <h3 className="mb-2 font-semibold">Models</h3>
+        <div className="mb-4 grid gap-2 sm:grid-cols-3">
+          {MODEL_GROUPS.map((group) => (
+            <section key={group.title} className="rounded border border-line p-3">
+              <div className="font-semibold">{group.title}</div>
+              <p className="mb-2 text-muted">{group.note}</p>
+              <ul>
+                {group.models.map((model) => (
+                  <li key={model.name}>
+                    {model.name}
+                    {model.id && <span className="ml-2 font-mono text-[11px] text-muted">{model.id}</span>}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
 
         <div className="flex flex-wrap items-center gap-3 text-muted">
           <span>Created by {about.author}</span>

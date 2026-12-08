@@ -10,7 +10,7 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::component::{h_flex, v_flex, ActiveTheme, Selectable, Sizable, StyledExt};
-use gpui_kit::{div, prelude::*, px, AnyElement, Context, Entity, Hsla, IntoElement, Render, Window};
+use gpui_kit::{div, prelude::*, px, AnimationExt, AnyElement, Context, Entity, Hsla, IntoElement, MouseButton, Render, Window};
 use serde_json::Value;
 
 use super::hub::Hub;
@@ -506,6 +506,18 @@ impl Render for StartForm {
                     .child(Button::new("form-cancel").label("Cancel").on_click(cx.listener(|form, _, _, cx| form.cancel(cx))))
                     .child(Button::new("form-submit").primary().label(submit_label).on_click(cx.listener(|form, _, window, cx| form.submit(window, cx)))),
             );
-        div().id("overlay").occlude().absolute().inset_0().flex().items_center().justify_center().bg(gpui_kit::black().opacity(OVERLAY_OPACITY)).child(card)
+        let card = card.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+        div()
+            .id("overlay")
+            .occlude()
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(gpui_kit::black().opacity(OVERLAY_OPACITY))
+            .on_mouse_down(MouseButton::Left, cx.listener(|form, _, _, cx| form.cancel(cx)))
+            .child(card)
+            .with_animation("overlay-fade", crate::motion::fade_in(), |overlay, delta| overlay.opacity(delta))
     }
 }

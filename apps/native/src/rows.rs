@@ -8,9 +8,10 @@ use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::text::{TextView, TextViewStyle};
 use gpui_kit::component::{h_flex, v_flex, ActiveTheme, Disableable, Icon, IconName, Sizable, StyledExt, Theme, WindowExt};
-use gpui_kit::{div, prelude::*, px, rgb, AnyElement, App, ClickEvent, ClipboardItem, ElementId, Entity, Hsla, IntoElement, SharedString, StyleRefinement, Window};
+use gpui_kit::{div, prelude::*, px, AnyElement, App, ClickEvent, ClipboardItem, ElementId, Entity, Hsla, IntoElement, SharedString, StyleRefinement, Window};
 
 use crate::chat::{ChatView, Link};
+use crate::code_palette;
 use crate::diff::{DiffKind, DiffPreview};
 use crate::format::{clip, format_cost, format_duration, pluralize};
 use crate::question::{self, Question, ASK_USER_QUESTION};
@@ -30,8 +31,6 @@ const REWIND_LABEL: &str = "Rewind files to here";
 const REWIND_TOOLTIP: &str = "Restores files Claude edited after this message. Shell commands and subagent edits are not undone.";
 const FORK_LABEL: &str = "Fork from here";
 const FORK_TOOLTIP: &str = "Copies the conversation up to this message into a new session and opens it in a new tab.";
-const CODE_BLOCK_DARK: u32 = 0x161a20;
-const CODE_BLOCK_LIGHT: u32 = 0xeceff3;
 const COPY_REPLY_LABEL: &str = "Copy";
 const COPY_REPLY_TOOLTIP: &str = "Copies Claude's answer from this turn";
 const REPLY_SEPARATOR: &str = "\n\n";
@@ -126,8 +125,13 @@ fn user(chat: &Entity<ChatView>, index: usize, text: &str, attachments: usize, c
 }
 
 fn code_block_style(theme: &Theme) -> TextViewStyle {
-    let background = Hsla::from(rgb(if theme.mode.is_dark() { CODE_BLOCK_DARK } else { CODE_BLOCK_LIGHT }));
-    TextViewStyle::default().code_block(StyleRefinement { background: Some(background.into()), ..StyleRefinement::default() })
+    let dark = theme.mode.is_dark();
+    let (background, foreground) = code_palette::block_colors(dark);
+    let mut block = StyleRefinement { background: Some(background.into()), ..StyleRefinement::default() };
+    block.text.color = Some(foreground);
+    let mut style = TextViewStyle::default().code_block(block);
+    style.highlight_theme = code_palette::highlight_theme(dark);
+    style
 }
 
 /// Claude's answer in the turn that ends at row `end`: its text rows after the last message of the person.

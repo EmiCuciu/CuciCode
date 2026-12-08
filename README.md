@@ -13,14 +13,14 @@ CuciCode runs Claude Code through the official Claude Agent SDK and shows every 
 | Guardrails | Code Rules, protected paths, branch protection and tool budgets enforced by hooks, so they hold in the app and in the terminal alike |
 | Toolkit | Agents, skills, commands, MCP servers, plugins, marketplaces and memory, with secrets kept in the operating system keychain |
 | Usage and cost | Token and cost figures per session and project, plan limits, and tips grounded in the recorded usage |
-| Daily work | Integrated terminal, local voice input, Rust Mode, a command palette, notifications and signed automatic updates |
-| Free models | Switch a chat from Claude to OpenCode and work with its free models (Big Pickle and others) without spending the Claude subscription. CLAUDE.md, rules, the output style, hooks and the plugins' agents, commands, skills and MCP servers still apply, the team plugin's pipelines run their stages in OpenCode too, OpenCode sessions show in the sidebar, the conversation carries over when you switch, and the project remembers the choice |
+| Daily work | Integrated terminal, local voice input, Rust Mode, a command palette, notifications, signed automatic updates, and a choice of UI font and code font (any installed font) in Settings → CuciCode app |
+| Free models | Switch a chat from Claude to OpenCode and work with its free models (Big Pickle and others) without spending the Claude subscription. CLAUDE.md, rules, the output style, hooks and the plugins' agents, commands, skills and MCP servers still apply, the team plugin's pipelines run their stages in OpenCode too, OpenCode sessions show in the sidebar, the conversation carries over when you switch, and the project remembers the choice. With an NVIDIA API key (Settings → CuciCode app), OpenCode chats also reach the NVIDIA NIM models. Settings → About lists every model CuciCode can use |
 
 ## Plugins
 
 CuciCode ships two Claude Code plugins in the marketplace at the repository root:
 
-- **`cucicode-extras`**, for every project and beside a team plugin such as nexttech-toolkit: the guard hooks behind CuciCode's settings, the `rust-dev` and `rust-checks` agents, the `rust` skill, and the ADHD Caveman output style.
+- **`cucicode-extras`**, for every project and beside a team plugin such as nexttech-toolkit: the guard hooks behind CuciCode's settings, the `rust-dev` and `rust-checks` agents, the `rust` skill, the ADHD Caveman output style, and a GitHub workflow for personal projects: Ship issue, Fix a bug and Ship pipelines over GitHub Issues and pull requests through the `gh` CLI, turned on per project in Settings → Personal projects (ADR 54).
 - **`cucicode`**, the workflow for projects without a team plugin: roles, stage skills and the delegation rule.
 
 Both are installed from Settings → Workflow (CuciCode). See [ADR 44](docs/DECISIONS.md).

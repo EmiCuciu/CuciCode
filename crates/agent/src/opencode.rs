@@ -59,6 +59,24 @@ const SETTLED_TOOL_STATUSES: [&str; 2] = ["completed", "failed"];
 const SLASH: char = '/';
 const BUSY_RESTYLE: &str = "Wait for the turn to end before changing the output style";
 
+/// The keychain entry and environment variable that hold the NVIDIA NIM API key.
+pub const NIM_KEY_VARIABLE: &str = "NVIDIA_API_KEY";
+const NIM_PROVIDER_ID: &str = "nvidia";
+const NIM_PROVIDER_NAME: &str = "NVIDIA NIM";
+const NIM_PACKAGE: &str = "@ai-sdk/openai-compatible";
+const NIM_BASE_URL: &str = "https://integrate.api.nvidia.com/v1";
+
+/// The NVIDIA NIM models offered in OpenCode chats when a NIM key is stored: model id and display name.
+pub const NIM_MODELS: [(&str, &str); 7] = [
+    ("nvidia/nemotron-3-ultra-550b-a55b", "Nemotron 3 Ultra"),
+    ("nvidia/nemotron-3.5-super-vl-120b-a12b", "Nemotron 3.5 Super VL"),
+    ("nvidia/nemotron-3.5-lightning-30b-a3b", "Nemotron 3.5 Lightning"),
+    ("moonshotai/kimi-k3.1-pro", "Kimi K3.1 Pro"),
+    ("mistralai/mistral-large-4-1t-a52b", "Mistral Large 4"),
+    ("minimaxai/minimax-m3.1-flash", "MiniMax M3.1 Flash"),
+    ("z-ai/glm-5.3-flash", "GLM 5.3 Flash"),
+];
+
 fn now_ms() -> Option<f64> {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok().map(|elapsed| elapsed.as_millis() as f64)
 }
@@ -97,6 +115,24 @@ pub fn opencode_config(context_file: Option<&Path>, setup: &ClaudeSetup) -> Valu
     config
 }
 
+/// The OpenCode provider entry for NVIDIA NIM: its OpenAI-compatible endpoint, the key read from the environment by
+/// OpenCode itself, and [`NIM_MODELS`].
+pub fn nim_provider() -> Value {
+    let models: Map<String, Value> = NIM_MODELS.iter().map(|(id, name)| ((*id).to_owned(), json!({ "name": name }))).collect();
+    json!({ "npm": NIM_PACKAGE, "name": NIM_PROVIDER_NAME, "options": { "baseURL": NIM_BASE_URL, "apiKey": format!("{{env:{NIM_KEY_VARIABLE}}}") }, "models": models })
+}
+
+/// `host` with the NVIDIA NIM key from the OS keychain added when the environment does not already have one.
+pub fn with_nim_key(mut host: Vec<(String, String)>) -> Vec<(String, String)> {
+    if host.iter().any(|(name, value)| name == NIM_KEY_VARIABLE && !value.is_empty()) {
+        return host;
+    }
+    if let Some(key) = cucicode_core::secrets::get(NIM_KEY_VARIABLE).ok().flatten().filter(|key| !key.is_empty()) {
+        host.push((NIM_KEY_VARIABLE.to_owned(), key));
+    }
+    host
+}
+
 /// The environment of the `opencode` process: the host's variables, the chat's and the team plugin's, without the
 /// Anthropic credential overrides, so OpenCode uses its own providers, and with CuciCode's configuration. OpenCode's
 /// own reading of CLAUDE.md is turned off because CuciCode gives it the memory files the way Claude Code reads them.
@@ -110,7 +146,11 @@ pub fn opencode_env(host: impl IntoIterator<Item = (String, String)>, open: &Cha
         env.remove(name);
     }
     env.remove("NODE_OPTIONS");
-    env.insert(CONFIG_VARIABLE.into(), opencode_config(context_file, setup).to_string());
+    let mut config = opencode_config(context_file, setup);
+    if env.get(NIM_KEY_VARIABLE).is_some_and(|key| !key.is_empty()) {
+        config["provider"] = json!({ NIM_PROVIDER_ID: nim_provider() });
+    }
+    env.insert(CONFIG_VARIABLE.into(), config.to_string());
     env.insert(DISABLE_CLAUDE_PROMPT_VARIABLE.into(), "1".into());
     env
 }
@@ -525,6 +565,8 @@ impl OpenCodeChat {
     /// Starts `opencode acp` for `open`, opens or loads its session and announces it with a `system_init` event.
     /// `extra_mcp_servers` are offered besides the project's own, such as CuciCode's pipeline tools.
     pub async fn start(launcher: &Launcher, open: &ChatOpen, host_env: impl IntoIterator<Item = (String, String)>, emit: Emit, extra_mcp_servers: Vec<Value>) -> Result<Self, String> {
+        let host_env: Vec<(String, String)> = host_env.into_iter().collect();
+        let host_env = tokio::task::spawn_blocking(move || with_nim_key(host_env)).await.map_err(|error| format!("cannot read the stored keys: {error}"))?;
         let project = open.cwd.clone();
         let hooks_env = hook_env(open);
         let lookup_env = hooks_env.clone();

@@ -24,8 +24,10 @@ import { AboutSettings } from './features/about/AboutSettings.tsx';
 import { CommandForm } from './features/orchestration/CommandForm.tsx';
 import { useOrchestration } from './features/orchestration/orchestrationStore.ts';
 import { TeamPluginSettings } from './features/orchestration/TeamPluginSettings.tsx';
+import { PersonalProjectsSettings } from './features/orchestration/PersonalProjectsSettings.tsx';
 import { useWorkflow } from './features/workflow/workflowStore.ts';
 import { useAppSettings } from './features/settings/appSettingsStore.ts';
+import { CODE_FONT_FALLBACK, CODE_FONT_VARIABLE, cssFontFamily, UI_FONT_FALLBACK, UI_FONT_VARIABLE } from './features/settings/fontLogic.ts';
 import { SETTINGS_TAB_LABEL, SETTINGS_TABS, useNav } from './state/nav.ts';
 import { CommandPalette } from './features/palette/CommandPalette.tsx';
 import { selectChat, useApp } from './state/store.ts';
@@ -68,6 +70,14 @@ export function App() {
       void useAppSettings.getState().load();
     }
   }, [desktop]);
+
+  const appearance = useAppSettings((state) => state.settings.appearance);
+
+  useEffect(() => {
+    const root = document.documentElement.style;
+    root.setProperty(UI_FONT_VARIABLE, cssFontFamily(appearance.font, UI_FONT_FALLBACK));
+    root.setProperty(CODE_FONT_VARIABLE, cssFontFamily(appearance.codeFont, CODE_FONT_FALLBACK));
+  }, [appearance]);
 
   useEffect(() => {
     if (desktop && activeId && prewarm && !activeOpen) {
@@ -168,6 +178,7 @@ export function App() {
             </div>
             <div className="flex min-h-0 flex-1">{settingsTab === 'claude' && <SettingsView project={project} />}
               {settingsTab === 'team' && <TeamPluginSettings project={project} />}
+              {settingsTab === 'personal' && <PersonalProjectsSettings project={project} />}
               {settingsTab === 'workflow' && <WorkflowSettings project={project} />}
               {settingsTab === 'memory' && <MemorySettings project={project} />}
               {settingsTab === 'addons' && <AddonsSettings project={project} />}

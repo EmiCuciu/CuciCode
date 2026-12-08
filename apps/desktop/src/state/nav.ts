@@ -4,11 +4,12 @@ export type UsageTab = 'figures' | 'tips';
 
 export type RailSection = 'projects' | 'activity' | 'toolkit' | 'usage' | 'concepts' | 'settings';
 
-export const SETTINGS_TABS = ['claude', 'team', 'workflow', 'memory', 'addons', 'app', 'about'] as const;
+export const SETTINGS_TABS = ['claude', 'team', 'personal', 'workflow', 'memory', 'addons', 'app', 'about'] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
 export const SETTINGS_TAB_LABEL: Record<SettingsTab, string> = {
   claude: 'Claude Code settings',
   team: 'Team plugin',
+  personal: 'Personal projects',
   workflow: 'Workflow (CuciCode)',
   memory: 'Memory',
   addons: 'Add-ons',

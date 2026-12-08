@@ -3,6 +3,7 @@
  * user settings object into fully valid settings, so a bad value can never reach the UI.
  */
 import { ENGLISH_LOCALE, type MessageTimeFormat, type MessageTimeHourCycle } from '../chat/messageTime.ts';
+import { DEFAULT_CODE_FONT, DEFAULT_UI_FONT, resolveFont } from './fontLogic.ts';
 
 export type AgentEngine = 'node' | 'rust';
 export const AGENT_ENGINES: readonly AgentEngine[] = ['node', 'rust'];
@@ -14,6 +15,10 @@ export type AppSettings = {
   chat: {
     timestamps: MessageTimeFormat;
     prewarm: boolean;
+  };
+  appearance: {
+    font: string;
+    codeFont: string;
   };
 };
 
@@ -40,6 +45,10 @@ export function defaultAppSettings(): AppSettings {
         locale: 'en-GB',
       },
       prewarm: true,
+    },
+    appearance: {
+      font: DEFAULT_UI_FONT,
+      codeFont: DEFAULT_CODE_FONT,
     },
   };
 }
@@ -115,6 +124,7 @@ export function resolveAppSettings(raw: unknown): AppSettings {
   const defaults = defaultAppSettings();
   const chat = asRecord(asRecord(raw).chat);
   const agent = asRecord(asRecord(raw).agent);
+  const appearance = asRecord(asRecord(raw).appearance);
   return {
     agent: {
       engine: AGENT_ENGINES.find((engine) => engine === agent.engine) ?? defaults.agent.engine,
@@ -122,6 +132,10 @@ export function resolveAppSettings(raw: unknown): AppSettings {
     chat: {
       timestamps: resolveTimestamps(chat.timestamps, defaults.chat.timestamps),
       prewarm: resolveBoolean(chat.prewarm, defaults.chat.prewarm),
+    },
+    appearance: {
+      font: resolveFont(appearance.font, defaults.appearance.font),
+      codeFont: resolveFont(appearance.codeFont, defaults.appearance.codeFont),
     },
   };
 }
