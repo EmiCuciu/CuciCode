@@ -135,6 +135,33 @@ rm ~/.local/bin/cucicode-native ~/.local/share/applications/cucicode-native.desk
 
 Uninstalling either app keeps your settings and projects, which live in your home folder (`~/.config`, `~/.claude`).
 
+### The cucicode-extras plugin with CuciCode Native only
+
+CuciCode installs its plugins from Settings → Workflow. CuciCode Native does not install them for you, so on a computer with only CuciCode Native, add them through Claude Code. The steps are the same on Windows, macOS and Linux.
+
+1. Add the CuciCode marketplace, in a terminal:
+   ```sh
+   claude plugin marketplace add EmiCuciu/CuciCode
+   ```
+2. Install cucicode-extras (guards, Rust agents, the ADHD Caveman output style and the GitHub workflow for personal projects):
+   ```sh
+   claude plugin install cucicode-extras@cucicode
+   ```
+3. Optionally, install the cucicode workflow plugin for projects without a team plugin:
+   ```sh
+   claude plugin install cucicode@cucicode
+   ```
+4. Restart CuciCode Native. The Personal projects tab finds cucicode-extras on its own.
+
+Instead of the terminal, you can use CuciCode Native's add-ons screen: type `EmiCuciu/CuciCode` under Add a marketplace, then install cucicode-extras from the list.
+
+To update the plugins later:
+
+```sh
+claude plugin marketplace update cucicode
+claude plugin update cucicode-extras@cucicode
+```
+
 ## Develop
 
 ```sh
