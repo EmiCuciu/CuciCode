@@ -1,0 +1,25 @@
+name: ship
+title: Ship
+description: >
+  Ship the changes already on the current branch of a personal project: a
+  reviewer checks them, then a commit and a pull request on GitHub.
+
+inputs:
+  title: { label: Pull request title, placeholder: "Add the export button", required: true }
+  ticket: { label: Issue (optional), placeholder: "42" }
+
+stages:
+  - id: review
+    for_each: changed_components
+    review:
+      always: [gh-reviewer]
+    on_blocking: report
+
+  - id: commit
+    script: scripts/github/commit.mjs
+    args: { message: "{{inputs.title}}" }
+
+  - id: pr
+    script: scripts/github/open-pr.mjs
+    args: { title: "{{inputs.title}}", description_file: "{{summary}}", ticket: "{{inputs.ticket}}" }
+    confirm: { text: "Push and open the pull request?", unless_mode: full-auto }

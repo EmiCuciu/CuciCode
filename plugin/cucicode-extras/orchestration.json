@@ -1,0 +1,107 @@
+{
+  "version": 1,
+  "onboarding": "onboarding",
+  "pipelines": [
+    "pipelines/ship-issue.yaml",
+    "pipelines/bugfix.yaml",
+    "pipelines/ship.yaml",
+    "pipelines/onboarding.yaml"
+  ],
+  "tasks": {
+    "list": { "script": "scripts/github/issues.mjs", "args": { "as": "tasks" } },
+    "input": "ticket",
+    "pipelines": [
+      { "kind": "bug", "pipeline": "bugfix" },
+      { "pipeline": "ship-issue" }
+    ]
+  },
+  "prs": { "script": "scripts/github/branch-prs.mjs" },
+  "commands": [
+    { "id": "ship-issue", "label": "Ship issue", "pipeline": "ship-issue" },
+    { "id": "bugfix", "label": "Fix a bug", "pipeline": "bugfix" },
+    { "id": "ship", "label": "Ship", "pipeline": "ship" },
+    { "id": "onboarding", "label": "Onboard repo", "pipeline": "onboarding" },
+    {
+      "id": "run-tests",
+      "label": "Run tests",
+      "script": "scripts/github/run-tests.mjs",
+      "args": [{ "name": "component", "label": "Component", "type": "component", "required": false }]
+    },
+    {
+      "id": "review-now",
+      "label": "Review now",
+      "agent": "gh-reviewer",
+      "prompt": "Review the changes on the current branch against its base branch."
+    },
+    {
+      "id": "review-pr",
+      "label": "Review a PR",
+      "agent": "gh-reviewer",
+      "prompt": "Review GitHub pull request #{{args.pr}}: read it with gh pr view {{args.pr}} and gh pr diff {{args.pr}}. Report the findings here; post nothing on GitHub unless I ask.",
+      "args": [{ "name": "pr", "label": "Pull request number", "required": true, "placeholder": "12" }]
+    },
+    {
+      "id": "fix-pr-comments",
+      "label": "Fix PR comments",
+      "agent": "gh-developer",
+      "prompt": "Address the review comments on GitHub pull request #{{args.pr}}. Read them with gh pr view {{args.pr}} --comments and gh api repos/{owner}/{repo}/pulls/{{args.pr}}/comments, check out its branch with gh pr checkout {{args.pr}}, fix what each comment asks, run the checks, then list what you changed per comment. Do not commit or push until I confirm.",
+      "args": [{ "name": "pr", "label": "Pull request number", "required": true, "placeholder": "12" }]
+    },
+    {
+      "id": "open-pr",
+      "label": "Open PR",
+      "script": "scripts/github/open-pr.mjs",
+      "args": [
+        { "name": "title", "label": "Pull request title", "required": true, "placeholder": "Add the export button" },
+        { "name": "description", "label": "Description", "type": "text" },
+        { "name": "ticket", "label": "Issue it closes (optional)", "placeholder": "42" }
+      ],
+      "confirm": "Push this branch and open its pull request?"
+    }
+  ],
+  "settings": [
+    {
+      "id": "mode",
+      "label": "Mode",
+      "type": "select",
+      "options": ["normal", "full-auto"],
+      "default": "normal",
+      "env": "ORCH_MODE",
+      "help": "Full auto pushes feature branches and opens pull requests without asking. Merging always stays manual on GitHub."
+    },
+    {
+      "id": "issues-scope",
+      "label": "Issues listed",
+      "type": "select",
+      "options": ["all", "mine"],
+      "default": "all",
+      "env": "GH_ISSUES_SCOPE",
+      "help": "Which open issues the issue picker and the Tasks panel list: all of them, or only the ones assigned to you."
+    },
+    {
+      "id": "label-started",
+      "label": "Label when work starts",
+      "type": "text",
+      "default": "in progress",
+      "env": "GH_LABEL_STARTED",
+      "help": "Added to the issue, with you as assignee, when a pipeline starts on it. Created if the repo does not have it."
+    },
+    {
+      "id": "label-review",
+      "label": "Label in review",
+      "type": "text",
+      "default": "in review",
+      "env": "GH_LABEL_REVIEW",
+      "help": "Replaces the started label once the pull request is open. The pull request closes the issue when you merge it."
+    },
+    {
+      "id": "test-command",
+      "label": "Test command",
+      "type": "text",
+      "default": "",
+      "placeholder": "Empty: worked out from the stack (cargo test, npm test, pytest…)",
+      "env": "TEST_COMMAND",
+      "help": "What Run tests and the pipelines' verify step run, in the component's folder."
+    }
+  ]
+}
