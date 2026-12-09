@@ -137,6 +137,10 @@ export function isActive(run: RunView): boolean {
 /** How tall the pipeline pane above a chat grows before it scrolls, until its edge is dragged. */
 export const PANE_DEFAULT_MAX_HEIGHT = 480;
 
+/** What a failed stage's agents are told when the person resumes it: go on in the same session instead of starting over. */
+export const CONTINUE_INSTRUCTIONS =
+  'Your previous turn stopped before you finished, for example on a usage limit. Continue the task from where you left off: the changes you already made are still in the working tree, so check them and go on instead of starting over.';
+
 const PANE_MIN_HEIGHT = 80;
 const CHAT_MIN_HEIGHT = 220;
 
