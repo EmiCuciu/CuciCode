@@ -2,7 +2,7 @@ import { useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } fro
 import type { RunView, RunWaiting, StageStatus } from '@cucicode/protocol';
 import { Markdown } from '../chat/Markdown.tsx';
 import { CommentCards, PostedComments } from './CommentCards.tsx';
-import { activitySummary, isActive, PANE_DEFAULT_MAX_HEIGHT, paneHeight, runLabel, runsOfChat, shownStages, stageActivity, stageMeta, stepCount } from './orchestrationLogic.ts';
+import { activitySummary, CONTINUE_INSTRUCTIONS, isActive, PANE_DEFAULT_MAX_HEIGHT, paneHeight, runLabel, runsOfChat, shownStages, stageActivity, stageMeta, stepCount } from './orchestrationLogic.ts';
 import { useOrchestration } from './orchestrationStore.ts';
 import { ReportDialog } from './ReportDialog.tsx';
 
@@ -19,6 +19,7 @@ const button = 'rounded px-3 py-1';
 
 function Waiting({ projectId, run, waiting }: { projectId: string; run: RunView; waiting: RunWaiting }) {
   const answer = useOrchestration((state) => state.answer);
+  const resume = useOrchestration((state) => state.resume);
   const exportReport = useOrchestration((state) => state.exportReport);
   const [sent, setSent] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -29,6 +30,13 @@ function Waiting({ projectId, run, waiting }: { projectId: string; run: RunView;
     }
     setSent(true);
     void answer(projectId, run.id, value);
+  };
+  const resumeWhereStopped = (): void => {
+    if (sent) {
+      return;
+    }
+    setSent(true);
+    void resume(projectId, run.id, CONTINUE_INSTRUCTIONS);
   };
   return (
     <fieldset disabled={sent} className="mt-2 rounded border border-warn/50 bg-raised p-2 disabled:opacity-60">
@@ -96,7 +104,8 @@ function Waiting({ projectId, run, waiting }: { projectId: string; run: RunView;
         <>
           <pre className="max-h-60 overflow-auto font-mono text-[12px] whitespace-pre-wrap text-bad">{waiting.text}</pre>
           <div className="mt-2 flex gap-2">
-            <button type="button" className={`${button} bg-accent/20 text-accent hover:bg-accent/30`} onClick={() => send({ kind: 'failed', action: 'retry' })}>Retry the stage</button>
+            <button type="button" className={`${button} bg-accent/20 text-accent hover:bg-accent/30`} onClick={resumeWhereStopped}>Resume where it stopped</button>
+            <button type="button" className={`${button} bg-raised text-fg hover:bg-bg`} onClick={() => send({ kind: 'failed', action: 'retry' })}>Retry the stage</button>
             <button type="button" className={`${button} bg-raised text-fg hover:bg-bg`} onClick={() => send({ kind: 'failed', action: 'skip' })}>Skip it</button>
             <button type="button" className={`${button} bg-bad/20 text-bad hover:bg-bad/30`} onClick={() => send({ kind: 'failed', action: 'stop' })}>Stop the run</button>
           </div>

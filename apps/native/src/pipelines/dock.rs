@@ -33,6 +33,7 @@ const SKIPPED_MARK: &str = "\u{21B7}";
 const FAILED_MARK: &str = "\u{2715}";
 const WAITING_MARK: &str = "\u{23F8}";
 const RESUME_PLACEHOLDER: &str = "Optional: what the next agent should do differently";
+const CONTINUE_INSTRUCTIONS: &str = "Your previous turn stopped before you finished, for example on a usage limit. Continue the task from where you left off: the changes you already made are still in the working tree, so check them and go on instead of starting over.";
 
 struct WaitingUi {
     key: String,
@@ -175,6 +176,19 @@ impl RunDock {
         sent_comments(comments, &drafts)
     }
 
+    fn send_continue(&mut self, run_id: &str, cx: &mut Context<Self>) {
+        let Some(ui) = self.waiting.get_mut(run_id) else {
+            return;
+        };
+        if ui.sent {
+            return;
+        }
+        ui.sent = true;
+        let project = self.project_id.clone();
+        self.hub.update(cx, |hub, cx| hub.resume(&project, run_id, CONTINUE_INSTRUCTIONS, cx));
+        cx.notify();
+    }
+
     fn button_row(&self) -> gpui_kit::Div {
         h_flex().gap_2().flex_wrap().pt_2()
     }
@@ -299,7 +313,11 @@ impl RunDock {
                     )
                     .child(
                         self.button_row()
-                            .child(self.answer_button(("retry", index).into(), "Retry the stage", &run.id, RunAnswer::Failed { action: FailedAction::Retry }, ButtonKind::Primary, cx))
+                            .child(Button::new(("continue", index)).small().primary().label("Resume where it stopped").on_click(cx.listener({
+                                let run_id = run.id.clone();
+                                move |dock, _, _, cx| dock.send_continue(&run_id, cx)
+                            })))
+                            .child(self.answer_button(("retry", index).into(), "Retry the stage", &run.id, RunAnswer::Failed { action: FailedAction::Retry }, ButtonKind::Plain, cx))
                             .child(self.answer_button(("skip", index).into(), "Skip it", &run.id, RunAnswer::Failed { action: FailedAction::Skip }, ButtonKind::Plain, cx))
                             .child(self.answer_button(("stop-failed", index).into(), "Stop the run", &run.id, RunAnswer::Failed { action: FailedAction::Stop }, ButtonKind::Danger, cx)),
                     );
