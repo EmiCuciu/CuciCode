@@ -15,7 +15,7 @@ use crate::code_palette;
 use crate::diff::{DiffKind, DiffPreview};
 use crate::format::{clip, format_cost, format_duration, pluralize};
 use crate::question::{self, Question, ASK_USER_QUESTION};
-use crate::timeline::{Outcome, Row, RunState};
+use crate::timeline::{Outcome, Row, RunState, Step};
 
 const CONTENT_WIDTH: f32 = 860.0;
 const BUBBLE_WIDTH: f32 = 680.0;
@@ -35,6 +35,7 @@ const COPY_REPLY_LABEL: &str = "Copy";
 const COPY_REPLY_TOOLTIP: &str = "Copies Claude's answer from this turn";
 const REPLY_SEPARATOR: &str = "\n\n";
 const ENGINE_CUT_NOTE: &str = "The engine keeps only the start of a very long result.";
+const STEPS_SHOWN: usize = 40;
 
 fn steps_label(nested: usize) -> String {
     if nested == 1 {
@@ -61,10 +62,10 @@ pub fn render_row(chat: &Entity<ChatView>, index: usize, cx: &App) -> AnyElement
         Some(Row::User { text, attachments, .. }) => user(chat, index, text, *attachments, view.link() == Link::Open, theme),
         Some(Row::Assistant { text }) => assistant(("assistant", index).into(), text.clone(), theme),
         Some(Row::Thinking { text }) => thinking(chat, index, text, view.expanded.contains(&index), theme),
-        Some(Row::Tool { name, summary, result, failed, truncated, nested, diff, .. }) => {
+        Some(Row::Tool { name, summary, result, failed, truncated, steps, diff, .. }) => {
             let pending = result.is_none() && view.transcript.run_state != RunState::Idle;
             let line =
-                ToolLine { name, summary, result: result.as_deref(), failed: *failed, truncated: *truncated, nested: *nested, open: view.expanded.contains(&index), pending, diff: diff.as_ref() };
+                ToolLine { name, summary, result: result.as_deref(), failed: *failed, truncated: *truncated, steps, open: view.expanded.contains(&index), pending, diff: diff.as_ref() };
             tool(chat, index, line, theme)
         }
         Some(Row::Permission { request_id, tool, summary, title, description, can_remember, outcome }) => {
@@ -196,7 +197,7 @@ struct ToolLine<'a> {
     result: Option<&'a str>,
     failed: bool,
     truncated: bool,
-    nested: usize,
+    steps: &'a [Step],
     open: bool,
     pending: bool,
     diff: Option<&'a DiffPreview>,
@@ -219,7 +220,7 @@ fn diff_marker(kind: DiffKind) -> &'static str {
     }
 }
 
-fn diff_view(index: usize, diff: &DiffPreview, theme: &Theme) -> AnyElement {
+fn diff_view(id: impl Into<ElementId>, diff: &DiffPreview, theme: &Theme) -> AnyElement {
     let (added, removed) = diff.counts();
     let header = h_flex()
         .gap_2()
@@ -231,7 +232,7 @@ fn diff_view(index: usize, diff: &DiffPreview, theme: &Theme) -> AnyElement {
         .child(div().text_color(theme.danger).child(format!("-{removed}")));
     let lines = diff.lines.iter().map(|line| div().w_full().px_2().when_some(diff_tint(line.kind, theme), |row, tint| row.bg(tint)).child(format!("{}{}", diff_marker(line.kind), line.text)));
     let more = (diff.hidden > 0).then(|| div().px_2().text_color(theme.muted_foreground).child(format!("… {} more lines", diff.hidden)));
-    let body = v_flex().id(("diff", index)).test_support().max_h(px(DIFF_MAX_HEIGHT)).overflow_y_scroll().on_scroll(|_, _, cx| cx.stop_propagation()).font_family(theme.mono_font_family.clone()).text_xs().children(lines).children(more);
+    let body = v_flex().id(id).test_support().max_h(px(DIFF_MAX_HEIGHT)).overflow_y_scroll().on_scroll(|_, _, cx| cx.stop_propagation()).font_family(theme.mono_font_family.clone()).text_xs().children(lines).children(more);
     v_flex().rounded_md().bg(theme.secondary).child(header).child(body).into_any_element()
 }
 
@@ -283,12 +284,45 @@ fn tool(chat: &Entity<ChatView>, index: usize, line: ToolLine, theme: &Theme) ->
         .child(Icon::new(icon).small().text_color(tone))
         .child(div().font_semibold().text_color(if line.failed { theme.danger } else { theme.foreground }).child(line.name.to_owned()))
         .child(div().flex_1().min_w_0().truncate().text_color(tone).child(line.summary.to_owned()))
-        .when(line.nested > 0, |row| row.child(div().text_xs().text_color(theme.muted_foreground).child(steps_label(line.nested))))
+        .when(!line.steps.is_empty(), |row| row.child(div().text_xs().text_color(theme.muted_foreground).child(steps_label(line.steps.len()))))
         .when(line.pending, |row| row.child(Spinner::new().xsmall()));
     let body = line
         .open
-        .then(|| v_flex().ml_6().mt_1().gap_1().children(line.diff.map(|diff| diff_view(index, diff, theme))).children(line.result.map(|result| result_view(index, line.name, result, &line, theme))));
+        .then(|| {
+            v_flex()
+                .ml_6()
+                .mt_1()
+                .gap_1()
+                .children((!line.steps.is_empty()).then(|| steps_view(index, line.steps, theme)))
+                .children(line.diff.map(|diff| diff_view(("diff", index), diff, theme)))
+                .children(line.result.map(|result| result_view(index, line.name, result, &line, theme)))
+        });
     v_flex().child(header).children(body).into_any_element()
+}
+
+fn step_view(row: usize, position: usize, step: &Step, theme: &Theme) -> AnyElement {
+    match step {
+        Step::Text(text) => div().text_sm().text_color(theme.muted_foreground).child(text.clone()).into_any_element(),
+        Step::Tool { name, summary, diff } => v_flex()
+            .gap_1()
+            .child(
+                h_flex()
+                    .gap_2()
+                    .text_xs()
+                    .child(Icon::new(IconName::SquareTerminal).xsmall().text_color(theme.muted_foreground))
+                    .child(div().font_semibold().child(name.clone()))
+                    .child(div().flex_1().min_w_0().truncate().text_color(theme.muted_foreground).font_family(theme.mono_font_family.clone()).child(summary.clone())),
+            )
+            .children(diff.as_ref().map(|diff| diff_view(SharedString::from(format!("step-diff-{row}-{position}")), diff, theme)))
+            .into_any_element(),
+    }
+}
+
+fn steps_view(row: usize, steps: &[Step], theme: &Theme) -> AnyElement {
+    let skipped = steps.len().saturating_sub(STEPS_SHOWN);
+    let earlier = (skipped > 0).then(|| div().text_xs().text_color(theme.muted_foreground).child(format!("… {} earlier", pluralize(skipped, "step"))));
+    let shown = steps.iter().enumerate().skip(skipped).map(|(position, step)| step_view(row, position, step, theme));
+    v_flex().gap_1().pl_2().border_l_1().border_color(theme.border).children(earlier).children(shown).into_any_element()
 }
 
 struct Prompt<'a> {

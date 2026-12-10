@@ -576,6 +576,10 @@ impl ChatView {
         let wanted = self.visible_rows();
         let draft_now = !self.transcript.draft.is_empty();
         let touched = self.transcript.take_touched();
+        let opened = self.transcript.take_opened();
+        if let Some(index) = opened {
+            self.expanded.insert(index);
+        }
         let draft_changed = draft_now || self.had_draft;
         self.had_draft = draft_now;
         self.scroller.update(cx, |scroller, cx| {
@@ -588,7 +592,7 @@ impl ChatView {
             if draft_changed && wanted > 0 {
                 scroller.remeasure_items(wanted - 1..wanted, cx);
             }
-            if let Some(index) = touched.filter(|index| *index < wanted) {
+            for index in [touched, opened].into_iter().flatten().filter(|index| *index < wanted) {
                 scroller.remeasure_items(index..index + 1, cx);
             }
         });

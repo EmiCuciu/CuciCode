@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { EventCategory, RewindResult } from '@cucicode/protocol';
 import { sidecar } from '../../bridge/tauri.ts';
 import { useNav } from '../../state/nav.ts';
@@ -10,6 +10,8 @@ import { concept } from '../learn/concepts.ts';
 import { explain } from '../learn/explain.ts';
 import { responseMarks } from '../../state/responses.ts';
 import { MessageTime, ResponseTime } from './MessageTime.tsx';
+import { taskLabel } from '../inspector/subagents.ts';
+import { useThreadFocus } from './threadFocus.ts';
 import { buildRows, hasChildren, type DisplayEvent, type TimelineRow, type TimelineState } from '../../state/timeline.ts';
 
 const CATEGORY_TONE: Record<EventCategory, string> = {
@@ -44,8 +46,13 @@ function Tag({ category, children }: { category: EventCategory; children: ReactN
   return <span className={`font-mono text-[11px] uppercase tracking-wide ${CATEGORY_TONE[category]}`}>{children}</span>;
 }
 
-function Details({ label, children }: { label: string; children: ReactNode }) {
-  const [open, setOpen] = useState(false);
+function Details({ label, children, open: forced }: { label: string; children: ReactNode; open?: boolean }) {
+  const [open, setOpen] = useState(forced ?? false);
+  useEffect(() => {
+    if (forced) {
+      setOpen(true);
+    }
+  }, [forced]);
   return (
     <div>
       <button type="button" className="font-mono text-[11px] text-muted hover:text-fg" onClick={() => setOpen(!open)}>
@@ -179,14 +186,25 @@ function ToolCall({ event, timeline, hidden }: { event: Extract<DisplayEvent, { 
   const tag = event.mcp ? `mcp ${event.mcp.server}` : event.category === 'subagent' ? `agent ${event.subagentType ?? ''}` : event.category;
   const name = event.mcp ? event.mcp.tool : event.skillName ?? event.toolName;
   const state = result === undefined ? '…' : result.isError ? 'error' : 'done';
+  const running = timeline.events.some((other) => other.kind === 'subagent' && other.toolUseId === event.toolUseId && other.status === 'running');
+  const focused = useThreadFocus((focus) => focus.toolUseId === event.toolUseId);
+  const clearFocus = useThreadFocus((focus) => focus.clear);
+  const anchor = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (focused) {
+      anchor.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      clearFocus();
+    }
+  }, [focused, clearFocus]);
   return (
+    <div ref={anchor}>
     <Line category={event.category} tag={tag} title={`${name}  ${summarizeInput(event.input)}`}>
       <div className="flex flex-col gap-1">
         <Details label={`input · ${state}`}>
           <Code>{JSON.stringify(event.input, null, 2)}</Code>
         </Details>
         {nested && (
-          <Details label="thread">
+          <Details label="thread" open={running || focused}>
             <div className="ml-2 flex flex-col gap-1">
               <Rows timeline={timeline} parentToolUseId={event.toolUseId} hidden={hidden} />
             </div>
@@ -199,6 +217,7 @@ function ToolCall({ event, timeline, hidden }: { event: Extract<DisplayEvent, { 
         )}
       </div>
     </Line>
+    </div>
   );
 }
 
@@ -225,7 +244,7 @@ function renderEvent(event: DisplayEvent, timeline: TimelineState, hidden: Reado
       return <ToolCall event={event} timeline={timeline} hidden={hidden} />;
     case 'subagent':
       return (
-        <Line category="subagent" tag={`subagent ${event.status}`} title={`${event.subagentType ?? 'agent'} · ${event.description}`}>
+        <Line category="subagent" tag={`${taskLabel(event)} ${event.status}`} title={`${event.subagentType ?? taskLabel(event)} · ${event.description}`}>
           {event.usage && (
             <div className="font-mono text-[11px] text-muted">
               {event.usage.totalTokens.toLocaleString()} tokens · {event.usage.toolUses} tool uses · {Math.round(event.usage.durationMs / 1000)}s

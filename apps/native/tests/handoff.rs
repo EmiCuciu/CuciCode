@@ -6,7 +6,7 @@ fn user(text: &str) -> Row {
 }
 
 fn tool(result: &str) -> Row {
-    Row::Tool { tool_use_id: "t".into(), name: "Bash".into(), summary: "ls".into(), result: Some(result.into()), failed: false, truncated: false, nested: 0, diff: None }
+    Row::Tool { tool_use_id: "t".into(), name: "Bash".into(), summary: "ls".into(), result: Some(result.into()), failed: false, truncated: false, steps: Vec::new(), diff: None }
 }
 
 #[test]

@@ -68,7 +68,7 @@ pub fn sample_rows(count: usize) -> Vec<Row> {
                 result: Some("ok".into()),
                 failed: false,
                 truncated: false,
-                nested: 0,
+                steps: Vec::new(),
                 diff: None,
             },
             Author::Claude => Row::Assistant { text: message.text },

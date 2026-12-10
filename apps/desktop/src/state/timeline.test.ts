@@ -70,6 +70,7 @@ describe('applyEvent', () => {
       toolUseId: phase === 'started' ? 'tu' : null,
       description,
       subagentType: phase === 'started' ? 'Explore' : null,
+      taskType: phase === 'started' ? 'local_agent' : null,
       status: phase === 'finished' ? 'completed' : 'running',
       summary: phase === 'finished' ? 'done' : null,
       usage: null,
