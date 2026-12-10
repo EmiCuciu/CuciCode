@@ -338,6 +338,7 @@ fn normalize_system(msg: &Dict, ctx: &NormalizeContext) -> Vec<TimelineEvent> {
                 tool_use_id: str_opt(msg.get("tool_use_id")),
                 description: str_of(msg.get("description")),
                 subagent_type: str_opt(msg.get("subagent_type")),
+                task_type: str_opt(msg.get("task_type")),
                 status: if finished { status } else { "running".to_owned() },
                 summary: str_opt(msg.get("summary")),
                 usage: task_usage(msg.get("usage")),

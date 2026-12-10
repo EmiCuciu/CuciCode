@@ -9,6 +9,7 @@ import { Collapsible } from '../layout/SidePanel.tsx';
 import { runLabel } from '../orchestration/orchestrationLogic.ts';
 import { useWorkflow, viewChatId, type CenterView } from '../workflow/workflowStore.ts';
 import { subagentsOf, subagentTotals } from './subagents.ts';
+import { useThreadFocus } from '../chat/threadFocus.ts';
 import { ContextCost } from './ContextCost.tsx';
 import { sessionProvider } from '../../state/providerLogic.ts';
 
@@ -37,6 +38,7 @@ function formatDuration(ms: number): string {
 function Subagents({ chatId }: { chatId: string }) {
   const events = useApp((state) => state.chats[chatId]?.timeline.events);
   const subagents = useMemo(() => subagentsOf(events ?? []), [events]);
+  const focusThread = useThreadFocus((focus) => focus.focus);
   if (subagents.length === 0) {
     return null;
   }
@@ -49,13 +51,19 @@ function Subagents({ chatId }: { chatId: string }) {
       <ul className="flex flex-col gap-1">
         {subagents.map((subagent) => (
           <li key={subagent.taskId} className="text-[12px]">
-            <div className="flex items-baseline gap-2">
+            <button
+              type="button"
+              className="flex w-full items-baseline gap-2 rounded text-left hover:bg-raised disabled:cursor-default disabled:hover:bg-transparent"
+              disabled={subagent.toolUseId === null}
+              title={subagent.toolUseId === null ? subagent.description : 'Show what it is doing in the chat'}
+              onClick={() => subagent.toolUseId && focusThread(subagent.toolUseId)}
+            >
               <span className={subagent.status === 'running' ? 'text-accent' : subagent.status === 'completed' ? 'text-ok' : 'text-bad'}>●</span>
               <span className="min-w-0 flex-1 truncate" title={subagent.description}>
                 {subagent.description || subagent.subagentType || subagent.taskId}
               </span>
               {subagent.subagentType && <span className="shrink-0 font-mono text-[11px] text-muted">{subagent.subagentType}</span>}
-            </div>
+            </button>
             {subagent.usage && (
               <div className="pl-4 font-mono text-[11px] text-muted">
                 {subagent.usage.totalTokens.toLocaleString()} tokens · {subagent.usage.toolUses} tools · {formatDuration(subagent.usage.durationMs)}

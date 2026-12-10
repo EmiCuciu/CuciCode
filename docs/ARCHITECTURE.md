@@ -159,7 +159,7 @@ Agent stages run through `crates/agent::stage` (`--permission-mode auto`, `--age
 
 ### Timeline events
 
-Every event has `id`, `ts`, `category` and `parentToolUseId`. The category drives the filter chips; `parentToolUseId` is set for anything that happened inside a subagent, which is how nested threads are built. Tool calls are classified by name: `Agent`/`Task` are subagents, `Skill` is a skill invocation, `mcp__server__tool` is an MCP call. SDK message types the normaliser does not know become `raw` events, so nothing is silently dropped when Claude Code adds a new message type.
+Every event has `id`, `ts`, `category` and `parentToolUseId`. The category drives the filter chips; `parentToolUseId` is set for anything that happened inside a subagent, which is how nested threads are built. A subagent's thread opens by itself while it runs, and clicking it in the Inspector scrolls to it and opens it; CuciCode Native keeps those steps on the subagent's row and opens it when the subagent starts. `subagent` events carry `taskType` from Claude Code: background shell commands (`local_bash`), monitors and workflows are labelled as such in the chat and left out of the Inspector's subagent list. Tool calls are classified by name: `Agent`/`Task` are subagents, `Skill` is a skill invocation, `mcp__server__tool` is an MCP call. SDK message types the normaliser does not know become `raw` events, so nothing is silently dropped when Claude Code adds a new message type.
 
 ## Authentication
 

@@ -1,6 +1,6 @@
 use cucicode_agent::events::TimelineEvent;
 use cucicode_native::diff::DiffKind;
-use cucicode_native::timeline::{summarize_input, Outcome, Row, RunState, Transcript};
+use cucicode_native::timeline::{summarize_input, Outcome, Row, RunState, Step, Transcript};
 use serde_json::{json, Value};
 
 fn event(value: Value) -> TimelineEvent {
@@ -31,7 +31,7 @@ fn a_turn_streams_then_settles_into_rows() {
 }
 
 #[test]
-fn tool_results_fill_their_row_and_subagent_work_is_counted_not_listed() {
+fn tool_results_fill_their_row_and_subagent_work_is_kept_as_steps_on_it() {
     let mut transcript = Transcript::default();
     transcript.apply(event(json!({ "kind": "tool_call", "toolUseId": "t1", "toolName": "Agent", "input": { "description": "map the repo" }, "subagentType": "Explore" })));
     let mut nested = event(json!({ "kind": "tool_call", "toolUseId": "t2", "toolName": "Read", "input": { "file_path": "a.rs" } }));
@@ -49,10 +49,36 @@ fn tool_results_fill_their_row_and_subagent_work_is_counted_not_listed() {
             result: Some("done".into()),
             failed: false,
             truncated: false,
-            nested: 1,
+            steps: vec![Step::Tool { name: "Read".into(), summary: "a.rs".into(), diff: None }],
             diff: None
         }]
     );
+}
+
+#[test]
+fn a_subagent_that_starts_opens_its_row_and_deeper_work_lands_on_it() {
+    let mut transcript = Transcript::default();
+    transcript.apply(event(json!({ "kind": "tool_call", "toolUseId": "t1", "toolName": "Agent", "input": { "description": "fix it" }, "subagentType": "rust-dev" })));
+    transcript.apply(event(json!({ "kind": "subagent", "phase": "started", "taskId": "k1", "toolUseId": "t1", "description": "fix it", "subagentType": "rust-dev", "taskType": "local_agent", "status": "running", "summary": null, "usage": null })));
+    assert_eq!(transcript.take_opened(), Some(0));
+    for (id, parent, text) in [("m1", "t1", "Looking at the parser"), ("m2", "t2", "deeper")] {
+        let mut nested = event(json!({ "kind": "assistant_text", "id": id, "messageId": id, "text": text }));
+        if let TimelineEvent::AssistantText { base, .. } = &mut nested {
+            base.parent_tool_use_id = Some(parent.into());
+        }
+        if parent == "t2" {
+            let mut inner_agent = event(json!({ "kind": "tool_call", "toolUseId": "t2", "toolName": "Agent", "input": { "description": "inner" }, "subagentType": "Explore" }));
+            if let TimelineEvent::ToolCall { base, .. } = &mut inner_agent {
+                base.parent_tool_use_id = Some("t1".into());
+            }
+            transcript.apply(inner_agent);
+        }
+        transcript.apply(nested);
+    }
+    let Row::Tool { steps, .. } = &transcript.rows[0] else { panic!("expected the agent row") };
+    assert_eq!(steps.len(), 3);
+    assert_eq!(steps[2], Step::Text("deeper".into()));
+    assert_eq!(transcript.rows.len(), 1);
 }
 
 #[test]

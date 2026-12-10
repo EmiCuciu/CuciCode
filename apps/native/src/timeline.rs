@@ -1,5 +1,5 @@
 //! A chat's transcript for the native client: the engine's timeline events folded into rows a person reads.
-//! Tool calls become one row each with their result inside, work done inside a subagent is counted on the
+//! Tool calls become one row each with their result inside, work done inside a subagent is kept as steps on the
 //! subagent's row instead of filling the transcript, and the reply being written streams into a draft.
 
 use std::collections::HashMap;
@@ -19,13 +19,20 @@ pub enum Outcome {
     Cancelled,
 }
 
+/// One thing a subagent did, kept on the row of the tool call that started it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Step {
+    Text(String),
+    Tool { name: String, summary: String, diff: Option<DiffPreview> },
+}
+
 /// One row of the transcript.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Row {
     User { message_id: String, text: String, attachments: usize },
     Assistant { text: String },
     Thinking { text: String },
-    Tool { tool_use_id: String, name: String, summary: String, result: Option<String>, failed: bool, truncated: bool, nested: usize, diff: Option<DiffPreview> },
+    Tool { tool_use_id: String, name: String, summary: String, result: Option<String>, failed: bool, truncated: bool, steps: Vec<Step>, diff: Option<DiffPreview> },
     Permission { request_id: String, tool: String, summary: String, title: Option<String>, description: Option<String>, can_remember: bool, outcome: Option<Outcome> },
     Notice { error: bool, text: String },
     TurnEnd { cost_usd: f64, duration_ms: f64, failed: bool },
@@ -58,7 +65,9 @@ pub struct Transcript {
     tools: HashMap<String, usize>,
     prompts: HashMap<String, usize>,
     prompt_inputs: HashMap<String, Value>,
+    step_owners: HashMap<String, usize>,
     touched: Option<usize>,
+    opened: Option<usize>,
 }
 
 /// A one-line description of a tool's input: the command, file, pattern or URL it works on.
@@ -134,15 +143,25 @@ impl Transcript {
         self.rows.push(row);
     }
 
-    fn nest(&mut self, parent: &Option<String>) -> bool {
+    /// The row of a subagent that started running since the last call, so the chat can open it and show its steps.
+    pub fn take_opened(&mut self) -> Option<usize> {
+        self.opened.take()
+    }
+
+    fn owner_of(&self, tool_use_id: &str) -> Option<usize> {
+        self.tools.get(tool_use_id).or_else(|| self.step_owners.get(tool_use_id)).copied()
+    }
+
+    fn nest(&mut self, parent: &Option<String>, step: Option<Step>) -> bool {
         let Some(parent) = parent else {
             return false;
         };
-        if let Some(&index) = self.tools.get(parent) {
-            if let Some(Row::Tool { nested, .. }) = self.rows.get_mut(index) {
-                *nested += 1;
-                self.touched = Some(index);
-            }
+        let Some(index) = self.owner_of(parent) else {
+            return true;
+        };
+        if let (Some(step), Some(Row::Tool { steps, .. })) = (step, self.rows.get_mut(index)) {
+            steps.push(step);
+            self.touched = Some(index);
         }
         true
     }
@@ -152,7 +171,7 @@ impl Transcript {
         let before = self.rows.len();
         match event {
             TimelineEvent::UserMessage { base, text, attachment_count } => {
-                if !self.nest(&base.parent_tool_use_id) {
+                if !self.nest(&base.parent_tool_use_id, None) {
                     self.push(Row::User { message_id: crate::rewind::message_id(&base.id).to_owned(), text, attachments: attachment_count as usize });
                     self.run_state = RunState::Running;
                 }
@@ -163,22 +182,27 @@ impl Transcript {
                 }
             }
             TimelineEvent::AssistantText { base, text, .. } => {
-                if !self.nest(&base.parent_tool_use_id) {
+                if !self.nest(&base.parent_tool_use_id, Some(Step::Text(text.clone()))) {
                     self.draft.clear();
                     self.push(Row::Assistant { text });
                 }
             }
             TimelineEvent::Thinking { base, text, .. } => {
-                if !self.nest(&base.parent_tool_use_id) && !text.trim().is_empty() {
+                if !self.nest(&base.parent_tool_use_id, None) && !text.trim().is_empty() {
                     self.push(Row::Thinking { text });
                 }
             }
             TimelineEvent::ToolCall { base, tool_use_id, tool_name, input, subagent_type, .. } => {
-                if !self.nest(&base.parent_tool_use_id) {
-                    let diff = preview_for(&tool_name, &input);
+                let diff = preview_for(&tool_name, &input);
+                let step = Step::Tool { name: tool_name.clone(), summary: summarize_input(&input), diff: diff.clone() };
+                if self.nest(&base.parent_tool_use_id, Some(step)) {
+                    if let Some(owner) = base.parent_tool_use_id.as_deref().and_then(|parent| self.owner_of(parent)) {
+                        self.step_owners.insert(tool_use_id, owner);
+                    }
+                } else {
                     let name = subagent_type.map_or(tool_name, |kind| format!("Agent · {kind}"));
                     self.tools.insert(tool_use_id.clone(), self.rows.len());
-                    self.push(Row::Tool { tool_use_id, name, summary: summarize_input(&input), result: None, failed: false, truncated: false, nested: 0, diff });
+                    self.push(Row::Tool { tool_use_id, name, summary: summarize_input(&input), result: None, failed: false, truncated: false, steps: Vec::new(), diff });
                 }
             }
             TimelineEvent::ToolResult { tool_use_id, content, is_error, truncated: cut, .. } => {
@@ -190,6 +214,9 @@ impl Transcript {
                         self.touched = Some(index);
                     }
                 }
+            }
+            TimelineEvent::Subagent { tool_use_id: Some(tool_use_id), phase, .. } if phase == "started" => {
+                self.opened = self.tools.get(&tool_use_id).copied();
             }
             TimelineEvent::PermissionRequest { request_id, tool_name, input, title, description, can_remember, .. } => {
                 self.prompts.insert(request_id.clone(), self.rows.len());

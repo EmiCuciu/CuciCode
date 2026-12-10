@@ -61,6 +61,7 @@ function mergeSubagent(events: DisplayEvent[], subagent: SubagentEvent): Display
         ts: existing.ts,
         description: subagent.description || existing.description,
         subagentType: subagent.subagentType ?? existing.subagentType,
+        taskType: subagent.taskType ?? existing.taskType,
         toolUseId: subagent.toolUseId ?? existing.toolUseId,
       }
     : subagent;

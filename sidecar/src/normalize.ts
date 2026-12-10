@@ -281,6 +281,7 @@ function normalizeSystem(msg: Dict, ctx: NormalizeContext): TimelineEvent[] {
         toolUseId: strOrNull(msg.tool_use_id),
         description: str(msg.description),
         subagentType: strOrNull(msg.subagent_type),
+        taskType: strOrNull(msg.task_type),
         status: finished ? status : 'running',
         summary: strOrNull(msg.summary),
         usage: taskUsage(msg.usage),
