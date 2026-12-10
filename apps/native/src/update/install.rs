@@ -49,9 +49,11 @@ fn remove_staged(folder: &Path) {
     }
 }
 
-/// The folder staged installers go to.
+/// The folder staged installers go to: under the user's local application data, beside the install, because
+/// antivirus tools treat a program started from the temporary folder as suspect. The temporary folder is the fallback
+/// when the variable is not set.
 pub fn staging_folder() -> PathBuf {
-    std::env::temp_dir().join(STAGING_FOLDER)
+    std::env::var_os(LOCAL_APP_DATA_VARIABLE).map_or_else(std::env::temp_dir, PathBuf::from).join(STAGING_FOLDER)
 }
 
 /// The install folder an update is told to use: a folder of its own under the user's local application data, so an

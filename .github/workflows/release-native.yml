@@ -15,6 +15,8 @@ env:
 jobs:
   windows:
     runs-on: windows-latest
+    env:
+      SIGN: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
     defaults:
       run:
         working-directory: apps/native
@@ -31,10 +33,56 @@ jobs:
           $crateVersion = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
           if ($tagVersion -ne $crateVersion) { throw "The tag says $tagVersion but apps/native/Cargo.toml says $crateVersion" }
       - run: cargo build --release --locked
+      - name: Upload the executable for signing
+        if: env.SIGN == 'true'
+        id: unsigned-exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-exe
+          path: apps/native/target/release/cucicode-native.exe
+      - name: Sign the executable through SignPath
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: native-exe
+          github-artifact-id: ${{ steps.unsigned-exe.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: apps/native/signed-exe
+      - name: Use the signed executable
+        if: env.SIGN == 'true'
+        shell: pwsh
+        run: Copy-Item signed-exe/cucicode-native.exe target/release/cucicode-native.exe -Force
       - name: Install cargo-packager
         run: cargo install cargo-packager --locked --version ${{ env.CARGO_PACKAGER_VERSION }}
       - name: Build the installer
         run: cargo packager --release --formats nsis
+      - name: Upload the installer for signing
+        if: env.SIGN == 'true'
+        id: unsigned-installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-installer
+          path: apps/native/dist/*-setup.exe
+      - name: Sign the installer through SignPath
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: native-installer
+          github-artifact-id: ${{ steps.unsigned-installer.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: apps/native/signed-installer
+      - name: Use the signed installer
+        if: env.SIGN == 'true'
+        shell: pwsh
+        run: Get-ChildItem signed-installer -Filter "*-setup.exe" | ForEach-Object { Copy-Item $_.FullName (Join-Path dist $_.Name) -Force }
       - name: Collect the release files
         shell: pwsh
         run: |
@@ -88,7 +136,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: pwsh
         run: |
-          gh release create "${{ github.ref_name }}" (Get-ChildItem release/*).FullName --title "CuciCode Native ${{ github.ref_name }}" --prerelease --latest=false --notes "Experimental native client (GPUI, Rust engine, no Node or webview). Needs the claude CLI on the PATH. Run the setup file to install it beside the Tauri app; it updates itself from the newest native-v release. The portable zip needs no install. Linux (x64, Wayland or X11): unpack the linux tar.gz and run install.sh; it does not update itself. macOS (Apple silicon): open the dmg, drag the app into Applications and run xattr -cr on it once, because it is not notarized; it does not update itself. This is a pre-release, so the Tauri app's updater, which follows the latest release, never picks it up."
+          gh release create "${{ github.ref_name }}" (Get-ChildItem release/*).FullName --title "CuciCode Native ${{ github.ref_name }}" --prerelease --latest=false --notes "Experimental native client (GPUI, Rust engine, no Node or webview). Needs the claude CLI on the PATH. Run the setup file to install it beside the Tauri app; it updates itself from the newest native-v release. The portable zip needs no install. Linux (x64, Wayland or X11): unpack the linux tar.gz and run install.sh; it does not update itself. macOS (Apple silicon): open the dmg, drag the app into Applications and run xattr -cr on it once, because it is not notarized; it does not update itself. This is a pre-release, so the Tauri app's updater, which follows the latest release, never picks it up. Code signing policy: https://github.com/EmiCuciu/CuciCode/blob/gpui/apps/native/README.md#code-signing-policy"
 
   linux:
     needs: windows
