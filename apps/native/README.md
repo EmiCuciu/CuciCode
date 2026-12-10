@@ -111,3 +111,27 @@ Pure logic lives in plain modules with tests beside the screens: `attachments` (
 ## Checks
 
 `cargo fmt`, `cargo clippy --all-targets -- -D warnings`, `cargo test`. The tests are headless and run the fake CLIs in `crates/agent/tests/fixtures` and `tests/fixtures` (the echo CLI reports the content blocks it received, which is how attachments are checked). The pipeline tests (`pipelines_ui`) run a fixture pipeline end to end with fake stage executors, the fixture plugin in `tests/fixtures/plugin` for the tasks, pull request and command scripts, and the MCP fake CLI for a chat that proposes a pipeline. `cargo test --test app real -- --ignored` runs the screens against the real `claude` CLI on Haiku and spends usage.
+
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+The Windows executable and installer are built from this repository by GitHub Actions (`.github/workflows/release-native.yml`) and signed only after a person approves each release in SignPath. The artifact configurations SignPath applies are in `.signpath/artifact-configurations`.
+
+| Role | Members |
+|---|---|
+| Authors and committers | [EmiCuciu](https://github.com/EmiCuciu) |
+| Reviewers | [EmiCuciu](https://github.com/EmiCuciu) |
+| Approvers | [EmiCuciu](https://github.com/EmiCuciu) |
+
+## Privacy
+
+CuciCode Native collects no telemetry and sends nothing about you or your use of it to its authors. It connects to other systems only for what you use:
+
+- **GitHub**, when it starts, to check for a newer `native-v*` release and to download an update you accept. Set `CUCICODE_NATIVE_NO_UPDATE_CHECK=1` to turn the check off.
+- **Anthropic**, through the `claude` command you installed and signed in to: your chats go to Claude under your own account and Anthropic's terms, and the usage meter reads your plan's usage there.
+- **NVIDIA NIM**, through OpenCode, only in chats where you pick an NVIDIA model after saving your own NVIDIA API key.
+- **Hugging Face**, once, to download the Whisper speech model when you set up push-to-talk. Your voice is transcribed on your computer and never leaves it.
+- **GitHub, Bitbucket, Linear, Jira or Kaneo**, only through the team or personal workflow plugin you install, with the keys you give it, for the projects you open.
+
+API keys you save are kept in your operating system's credential store.
