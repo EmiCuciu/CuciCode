@@ -84,6 +84,7 @@ export interface SubagentEvent extends EventBase {
   toolUseId: string | null;
   description: string;
   subagentType: string | null;
+  taskType: string | null;
   status: 'running' | 'completed' | 'failed' | 'stopped';
   summary: string | null;
   usage: { totalTokens: number; toolUses: number; durationMs: number } | null;

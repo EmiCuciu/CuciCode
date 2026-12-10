@@ -142,6 +142,8 @@ pub enum TimelineEvent {
         description: String,
         #[serde(rename = "subagentType")]
         subagent_type: Option<String>,
+        #[serde(rename = "taskType")]
+        task_type: Option<String>,
         status: String,
         summary: Option<String>,
         usage: Option<SubagentUsage>,
