@@ -26,7 +26,7 @@ fn args_match_what_the_sdk_passes() {
         "--allowedTools Bash(npm test:*),Read",
         "--setting-sources user,project,local",
         "--strict-mcp-config",
-        "--permission-mode acceptEdits",
+        "--allow-dangerously-skip-permissions --permission-mode acceptEdits",
         "--include-hook-events",
         "--include-partial-messages",
         "--plugin-dir C:/plugins/team",

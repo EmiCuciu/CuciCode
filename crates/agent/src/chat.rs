@@ -92,6 +92,7 @@ const TEAM_AGENTS_KEEP_THEIR_VOICE: &str = "^(?!nexttech-toolkit:|cucicode:|cuci
 const CLIENT_APP: &str = "cucicode/0.1.0";
 const ENTRYPOINT: &str = "sdk-ts";
 const SETTING_SOURCES: &str = "user,project,local";
+const ALLOW_BYPASS_FLAG: &str = "--allow-dangerously-skip-permissions";
 const IMAGE_TYPES: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 const PDF_TYPE: &str = "application/pdf";
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(60);
@@ -164,6 +165,7 @@ pub fn chat_args(open: &ChatOpen, sdk_mcp_servers: &[String]) -> Vec<String> {
     if open.lean {
         args.push("--strict-mcp-config".into());
     }
+    args.push(ALLOW_BYPASS_FLAG.into());
     if let Some(mode) = open.permission_mode.clone().filter(|mode| !mode.is_empty()) {
         args.push("--permission-mode".into());
         args.push(mode);

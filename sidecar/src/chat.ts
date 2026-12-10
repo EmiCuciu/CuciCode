@@ -72,6 +72,7 @@ export class ChatSession {
         model: params.model,
         effort: params.effort,
         permissionMode: params.permissionMode,
+        allowDangerouslySkipPermissions: true,
         allowedTools: params.allowedTools,
         maxTurns: params.maxTurns,
         canUseTool: broker.canUseToolFor(params.chatId),
