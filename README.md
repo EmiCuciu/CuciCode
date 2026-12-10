@@ -183,3 +183,11 @@ npm run dev
 - [Decisions](docs/DECISIONS.md): the architecture decision records
 - [Roadmap](docs/ROADMAP.md): phases and status
 - [AGENTS.md](AGENTS.md): conventions for contributors and coding agents
+
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). This applies to the Windows builds of CuciCode Native; the policy, the team roles and the privacy statement are in the [CuciCode Native README](https://github.com/EmiCuciu/CuciCode/blob/gpui/apps/native/README.md#code-signing-policy).
+
+## License
+
+[MIT](LICENSE)
