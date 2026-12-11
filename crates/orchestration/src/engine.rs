@@ -37,7 +37,6 @@ pub(crate) const TAIL_DEFAULT: usize = 3000;
 const SUMMARY_POINTS_MAX: usize = 5;
 const SUMMARY_POINT_MAX: usize = 180;
 const SUMMARY_SKIPPED_STAGES: [&str; 4] = ["commit", "pr", "merge", "refresh"];
-const SUMMARY_FOOTER: &str = "_Opened by the CuciCode pipeline engine. The full stage reports are in the run._";
 const LINK_SCHEMES: [&str; 2] = ["https://", "http://"];
 const LINK_TRAILING: [char; 6] = [')', '>', ']', '.', ',', ';'];
 const MINUTE_MS: u64 = 60_000;
@@ -917,8 +916,6 @@ impl PipelineEngine {
             (shown && !SUMMARY_SKIPPED_STAGES.contains(&stage.id.as_str())).then(|| format!("- **{}**: {}", stage.id, first_sentence(&state.report)))
         });
         lines.extend(points.take(SUMMARY_POINTS_MAX));
-        lines.push(String::new());
-        lines.push(SUMMARY_FOOTER.to_owned());
         lines.join("\n")
     }
 
