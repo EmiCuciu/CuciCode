@@ -141,7 +141,6 @@ const MINUTE_MS = 60_000;
 const SUMMARY_POINTS_MAX = 5;
 const SUMMARY_POINT_MAX = 180;
 const SUMMARY_SKIPPED_STAGES = ['commit', 'pr', 'merge', 'refresh'];
-const SUMMARY_FOOTER = '_Opened by the CuciCode pipeline engine. The full stage reports are in the run._';
 const LINK = /^https?:\/\//;
 const LINK_TRAILING = /[)>\].,;]+$/;
 
@@ -1506,7 +1505,7 @@ export class PipelineEngine {
       })
       .slice(0, SUMMARY_POINTS_MAX)
       .map((stage) => `- **${stage.id}**: ${firstSentence(run.stages[stage.id]?.report ?? '')}`);
-    return [`**${heading}**`, ...(link ? [`Ticket: ${link}`] : []), '', ...points, '', SUMMARY_FOOTER].join('\n');
+    return [`**${heading}**`, ...(link ? [`Ticket: ${link}`] : []), '', ...points].join('\n');
   }
 
   private doneText(run: RunState, def: PipelineDef): string {
