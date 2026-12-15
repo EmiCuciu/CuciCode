@@ -9,6 +9,7 @@ pub mod git_host;
 pub mod git_ops;
 pub mod jsonfile;
 pub mod memory;
+pub mod opencode_usage;
 pub mod paths;
 pub mod project_files;
 pub mod projects;

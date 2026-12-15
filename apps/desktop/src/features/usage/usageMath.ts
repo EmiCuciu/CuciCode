@@ -1,8 +1,14 @@
-import type { ReportedLimits, UsageRow, WindowUsage } from '../../bridge/bindings.ts';
+import type { OpenCodeUsage, ReportedLimits, UsageRow, WindowUsage } from '../../bridge/bindings.ts';
 
-export type { ReportedLimits, UsageRow, WindowUsage };
+export type { OpenCodeUsage, ReportedLimits, UsageRow, WindowUsage };
 
 export const HOUR_MS = 3_600_000;
+const DAY_MS = 24 * HOUR_MS;
+
+/** The whole days `opencode stats` reads to cover a range; at least one, since it counts by day. */
+export function openCodeDays(rangeMs: number): number {
+  return Math.max(1, Math.ceil(rangeMs / DAY_MS));
+}
 export const FIVE_HOURS_MS = 5 * HOUR_MS;
 export const SEVEN_DAYS_MS = 7 * 24 * HOUR_MS;
 const WORKTREE_MARKER = '--claude-worktrees-';

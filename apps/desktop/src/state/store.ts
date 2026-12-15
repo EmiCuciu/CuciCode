@@ -13,6 +13,7 @@ import type { Project } from '../bridge/types.ts';
 import { applyEvent, emptyTimeline, fromHistory, type TimelineState } from './timeline.ts';
 import { CHAT_PROVIDER_SECTION, assistantName, providerChoiceValue, readProviderChoice, sessionProvider, swapModels, type ChatProvider } from './providerLogic.ts';
 import { handoffText, switchNotice } from './handoffLogic.ts';
+import { isStoryChat, isStorySession, STORY_CHAT_SETTINGS } from '../features/stories/storiesLogic.ts';
 
 export type ChatMode = 'chat' | 'brainstorm' | 'plan';
 
@@ -22,6 +23,8 @@ export const chatListeners = new Set<(chatId: string, event: TimelineEvent) => v
 export interface ChatState {
   timeline: TimelineState;
   open: boolean;
+  /** True while the chat's session is starting. */
+  opening: boolean;
   /** Set for chats that do not run in the project folder itself, such as a story's worktree. */
   cwd: string | null;
   /** Permission rules granted to this session only, for example a worker's check commands. */
@@ -41,11 +44,14 @@ export interface ChatState {
   /** The model kept for the other provider while this one is in use. */
   asideModel: string | undefined;
   handoff: string | null;
+  /** A Write Stories chat: its agent reads and replaces the screen's story document and answers in plain prose. */
+  storyWriter: boolean;
 }
 
 const newChat = (): ChatState => ({
   timeline: emptyTimeline,
   open: false,
+  opening: false,
   cwd: null,
   allowedTools: [],
   maxTurns: undefined,
@@ -59,6 +65,7 @@ const newChat = (): ChatState => ({
   provider: 'claude',
   asideModel: undefined,
   handoff: null,
+  storyWriter: false,
 });
 
 interface AppState {
@@ -66,6 +73,8 @@ interface AppState {
   activeProjectId: string | null;
   chats: Record<string, ChatState>;
   sessions: Record<string, SessionSummary[]>;
+  /** Each project's Write Stories sessions, newest first, kept out of `sessions`. */
+  storySessions: Record<string, SessionSummary[]>;
   hiddenCategories: Record<string, EventCategory[]>;
   error: string | null;
 
@@ -75,6 +84,8 @@ interface AppState {
   selectProject: (id: string) => Promise<void>;
   loadSessions: (projectId: string) => Promise<void>;
   viewSession: (projectId: string, sessionId: string) => Promise<void>;
+  /** Shows a stored session in a chat other than the project's main one, which resumes it on the next message. */
+  viewChatSession: (chatId: string, cwd: string, sessionId: string) => Promise<void>;
   newSession: (projectId: string) => Promise<void>;
   renameSession: (projectId: string, sessionId: string, title: string) => Promise<void>;
   deleteSession: (projectId: string, sessionId: string) => Promise<void>;
@@ -86,7 +97,7 @@ interface AppState {
   /** Switches a project's chat between Claude and OpenCode; the project remembers it and the chat starts again. */
   setProvider: (projectId: string, provider: ChatProvider) => Promise<void>;
   closeChat: (chatId: string) => Promise<void>;
-  configureChat: (chatId: string, patch: Partial<Pick<ChatState, 'cwd' | 'model' | 'effort' | 'permissionMode' | 'allowedTools' | 'maxTurns' | 'lean'>>) => void;
+  configureChat: (chatId: string, patch: Partial<Pick<ChatState, 'cwd' | 'model' | 'effort' | 'permissionMode' | 'allowedTools' | 'maxTurns' | 'lean' | 'storyWriter'>>) => void;
   applyMode: (chatId: string, mode: ChatMode, route: { model: string | undefined; effort: Effort | undefined; permissionMode: PermissionMode }) => Promise<void>;
   setPermissionMode: (projectId: string, mode: PermissionMode) => Promise<void>;
   toggleCategory: (projectId: string, category: EventCategory) => Promise<void>;
@@ -190,7 +201,15 @@ export const useApp = create<AppState>((set, get) => {
     if (chat(id).open) {
       return Promise.resolve();
     }
-    const pending = opening.get(id) ?? openNow(id).finally(() => opening.delete(id));
+    const pending =
+      opening.get(id) ??
+      openNow(id).finally(() => {
+        opening.delete(id);
+        patchChat(id, { opening: false });
+      });
+    if (!opening.has(id)) {
+      patchChat(id, { opening: true });
+    }
     opening.set(id, pending);
     return pending;
   };
@@ -199,7 +218,7 @@ export const useApp = create<AppState>((set, get) => {
     const current = chat(id);
     await sidecar('chat.open', {
       chatId: id,
-      cwd: current.cwd ?? project(id).path,
+      cwd: current.cwd ?? ownerProject(id)?.path ?? project(id).path,
       resume: current.resumeSessionId ?? undefined,
       model: current.model,
       effort: current.effort,
@@ -209,8 +228,10 @@ export const useApp = create<AppState>((set, get) => {
       lean: current.lean,
       provider: current.provider,
       handoff: current.handoff ?? undefined,
+      ...(current.storyWriter || isStoryChat(id) ? { storyWriter: true, settings: STORY_CHAT_SETTINGS } : {}),
     });
     patchChat(id, { open: true, handoff: null });
+    void get().refreshInfo(id);
   };
 
   return {
@@ -218,6 +239,7 @@ export const useApp = create<AppState>((set, get) => {
     activeProjectId: null,
     chats: {},
     sessions: {},
+    storySessions: {},
     hiddenCategories: {},
     error: null,
 
@@ -265,7 +287,19 @@ export const useApp = create<AppState>((set, get) => {
     loadSessions: (projectId) =>
       guard(async () => {
         const sessions = await sidecar('sessions.list', { cwd: project(projectId).path });
-        set((state) => ({ sessions: { ...state.sessions, [projectId]: sessions } }));
+        set((state) => ({
+          sessions: { ...state.sessions, [projectId]: sessions.filter((session) => !isStorySession(session)) },
+          storySessions: { ...state.storySessions, [projectId]: sessions.filter(isStorySession).sort((a, b) => b.lastModified - a.lastModified) },
+        }));
+      }),
+
+    viewChatSession: (chatId, cwd, sessionId) =>
+      guard(async () => {
+        await loadProvider(chatId);
+        pinnedProviders.add(chatId);
+        usesProvider(chatId, sessionProvider(sessionId));
+        const events = await sidecar('sessions.messages', { cwd, sessionId });
+        patchChat(chatId, { timeline: fromHistory(events), open: false, resumeSessionId: sessionId, info: null });
       }),
 
     viewSession: (projectId, sessionId) =>
@@ -346,7 +380,10 @@ export const useApp = create<AppState>((set, get) => {
         patchChat(projectId, { timeline, open: false, resumeSessionId: null, info: null, mode: 'chat', handoff });
         prewarmed.delete(projectId);
         prewarmFailed.delete(projectId);
-        await saveProvider(projectId);
+        if (get().projects.some((item) => item.id === projectId)) {
+          await saveProvider(projectId);
+        }
+        void get().prewarm(projectId);
       }),
 
     setEffort: (projectId, effort) =>

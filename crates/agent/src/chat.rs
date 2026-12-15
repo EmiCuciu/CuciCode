@@ -64,6 +64,8 @@ pub struct ChatOpen {
     pub provider: Option<String>,
     /// The conversation so far with the other provider, given to the model with the first message so it keeps the context.
     pub handoff: Option<String>,
+    /// Settings for this chat only, above the user's and the project's, such as `{ "outputStyle": "default" }`.
+    pub settings: Option<Value>,
 }
 
 /// A file attached to a message.
@@ -159,6 +161,10 @@ pub fn chat_args(open: &ChatOpen, sdk_mcp_servers: &[String]) -> Vec<String> {
     if !sdk_mcp_servers.is_empty() {
         args.push("--mcp-config".into());
         args.push(mcp_config(sdk_mcp_servers).to_string());
+    }
+    if let Some(settings) = open.settings.as_ref().filter(|settings| settings.as_object().is_some_and(|fields| !fields.is_empty())) {
+        args.push("--settings".into());
+        args.push(settings.to_string());
     }
     args.push("--setting-sources".into());
     args.push(SETTING_SOURCES.into());

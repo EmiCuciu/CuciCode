@@ -19,6 +19,8 @@ const LEFT_BUTTON = 0;
 
 type Loaded = { kind: 'loading' } | { kind: 'graph'; graph: TicketGraph } | { kind: 'failed'; error: string };
 
+const CONTROL = 'rounded border border-line bg-panel px-2 py-0.5 hover:bg-raised';
+
 function TicketBox({ node, kind, clickable }: { node: TicketNode; kind: Tone; clickable: boolean }) {
   const origin = nodeOrigin(node);
   const color = TONE_COLOR[kind];
@@ -29,7 +31,7 @@ function TicketBox({ node, kind, clickable }: { node: TicketNode; kind: Tone; cl
       disabled={!node.url || !clickable}
       onClick={() => node.url && void openUrl(node.url).catch(() => undefined)}
       className={`absolute overflow-hidden rounded bg-raised py-1.5 pr-2 pl-3 text-left border-[1.5px] enabled:hover:bg-panel ${clickable ? '' : 'pointer-events-none'}`}
-      style={{ left: origin.x, top: origin.y, width: NODE_WIDTH, height: NODE_HEIGHT, borderColor: color }}
+      style={{ left: origin.x, top: origin.y, width: NODE_WIDTH, height: NODE_HEIGHT, borderColor: color, borderStyle: node.draft ? 'dashed' : 'solid' }}
     >
       <span className="absolute top-0 bottom-0 left-0 w-1" style={{ background: color }} />
       <span className="flex gap-2 text-[11px]">
@@ -89,42 +91,39 @@ function Graph({ graph, camera, clickable }: { graph: TicketGraph; camera: Camer
   );
 }
 
-/** The selected project's tickets from its tracker as a graph of what blocks, contains or relates to what. */
-export function TicketGraphView() {
-  const project = useApp((state) => state.projects.find((item) => item.id === state.activeProjectId) ?? null);
-  const [chosen, setChosen] = useState<string | null>(null);
-  const [loaded, setLoaded] = useState<Loaded>({ kind: 'loading' });
-  const projectPath = project?.path ?? null;
+/** What each box colour means, for the screens that draw tickets. */
+export function ToneLegend() {
+  return (
+    <div className="flex flex-wrap gap-4 text-[11px]">
+      {TONES.map(([kind, name, meaning]) => (
+        <span key={kind} className="flex items-center gap-1">
+          <span className="inline-block size-2.5 rounded-sm" style={{ background: TONE_COLOR[kind] }} />
+          <span className="font-semibold">{name}</span> <span className="text-muted">{meaning}</span>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** A ticket graph that pans with the wheel held, a touchpad or the Pan button, and zooms with the wheel or its buttons; it fits itself when `fitKey` changes. */
+export function GraphCanvas({ graph, fitKey }: { graph: TicketGraph; fitKey: string }) {
   const [camera, setCamera] = useState<Camera>(NATURAL);
   const [panning, setPanning] = useState(false);
   const [dragging, setDragging] = useState(false);
   const viewport = useRef<HTMLDivElement>(null);
   const lastPointer = useRef<{ x: number; y: number } | null>(null);
-
-  const load = useCallback(() => {
-    if (!projectPath) {
-      return;
-    }
-    setLoaded({ kind: 'loading' });
-    commands
-      .ticketGraph(projectPath, chosen)
-      .then((graph) => setLoaded({ kind: 'graph', graph }))
-      .catch((error: unknown) => setLoaded({ kind: 'failed', error: String(error) }));
-  }, [projectPath, chosen]);
-
-  useEffect(() => setChosen(null), [projectPath]);
-  useEffect(load, [load]);
-
-  const graph = loaded.kind === 'graph' ? loaded.graph : null;
-  const hasGraph = !!graph && graph.nodes.length > 0;
+  const graphRef = useRef(graph);
+  useEffect(() => {
+    graphRef.current = graph;
+  }, [graph]);
 
   const fit = useCallback(() => {
     const box = viewport.current;
-    if (graph && box) {
-      setCamera(fitting(canvasSize(graph), { width: box.clientWidth, height: box.clientHeight }));
+    if (box) {
+      setCamera(fitting(canvasSize(graphRef.current), { width: box.clientWidth, height: box.clientHeight }));
     }
-  }, [graph]);
-  useEffect(fit, [fit]);
+  }, []);
+  useEffect(fit, [fit, fitKey]);
 
   const zoomAtCenter = (factor: number) => {
     const box = viewport.current;
@@ -153,54 +152,11 @@ export function TicketGraphView() {
     setDragging(false);
   };
   return (
-    <div className="flex min-w-0 flex-1 flex-col">
-      <div className="flex flex-col gap-2 border-b border-line px-4 py-3">
-        <div className="flex items-center gap-3">
-          <h1 className="text-base font-semibold">Ticket graph</h1>
-          <span className="text-[12px] text-muted">{graph ? `${graph.tracker} · ${graph.project?.name ?? project?.name ?? ''}` : (project?.name ?? '')}</span>
-          <span className="flex-1" />
-          <button type="button" title="Drag the graph with the left button; dragging with the wheel held works without it" aria-pressed={panning} className={`rounded border border-line px-2 py-0.5 disabled:opacity-40 ${panning ? 'bg-raised text-fg' : 'hover:bg-raised'}`} disabled={!hasGraph} onClick={() => setPanning((value) => !value)}>
-            Pan
-          </button>
-          <button type="button" aria-label="Zoom out" className="rounded border border-line px-2 py-0.5 hover:bg-raised disabled:opacity-40" disabled={!hasGraph} onClick={() => zoomAtCenter(1 / ZOOM_STEP)}>
-            −
-          </button>
-          <span className="w-11 text-center text-[12px] text-muted">{Math.round(camera.scale * 100)}%</span>
-          <button type="button" aria-label="Zoom in" className="rounded border border-line px-2 py-0.5 hover:bg-raised disabled:opacity-40" disabled={!hasGraph} onClick={() => zoomAtCenter(ZOOM_STEP)}>
-            +
-          </button>
-          <button type="button" className="rounded border border-line px-2 py-0.5 hover:bg-raised disabled:opacity-40" disabled={!hasGraph} onClick={fit}>
-            Fit
-          </button>
-          <button type="button" className="rounded border border-line px-2 py-0.5 hover:bg-raised disabled:opacity-40" disabled={!projectPath || loaded.kind === 'loading'} onClick={load}>
-            Refresh
-          </button>
-        </div>
-        {graph && graph.projects.length > 1 && (
-          <div className="flex flex-wrap gap-1">
-            {graph.projects.map((item) => (
-              <button key={item.id} type="button" aria-current={graph.project?.id === item.id} className={`rounded px-2 py-0.5 text-[12px] ${graph.project?.id === item.id ? 'bg-raised text-fg' : 'text-muted hover:text-fg'}`} onClick={() => setChosen(item.id)}>
-                {item.name}
-              </button>
-            ))}
-          </div>
-        )}
-        <div className="flex flex-wrap gap-4 text-[11px]">
-          {TONES.map(([kind, name, meaning]) => (
-            <span key={kind} className="flex items-center gap-1">
-              <span className="inline-block size-2.5 rounded-sm" style={{ background: TONE_COLOR[kind] }} />
-              <span className="font-semibold">{name}</span> <span className="text-muted">{meaning}</span>
-            </span>
-          ))}
-        </div>
-      </div>
+    <div className="relative min-h-0 flex-1">
       <div
         ref={viewport}
-        className={`relative min-h-0 flex-1 overflow-hidden ${dragging ? 'cursor-grabbing' : panning ? 'cursor-grab' : ''}`}
+        className={`absolute inset-0 overflow-hidden ${dragging ? 'cursor-grabbing' : panning ? 'cursor-grab' : ''}`}
         onWheel={(event) => {
-          if (!hasGraph) {
-            return;
-          }
           const native = event.nativeEvent as WheelEvent & { wheelDeltaY?: number };
           if (!event.ctrlKey && !isMouseWheel({ deltaX: event.deltaX, deltaMode: event.deltaMode, wheelDeltaY: native.wheelDeltaY })) {
             setCamera((current) => panned(current, -event.deltaX, -event.deltaY));
@@ -216,12 +172,84 @@ export function TicketGraphView() {
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
       >
-        {!projectPath && <div className="p-4 text-muted">Select a project to see how its tickets link.</div>}
-        {projectPath && loaded.kind === 'loading' && <div className="p-4 text-muted">Reading the tickets…</div>}
-        {loaded.kind === 'failed' && <div className="p-4 text-bad">{loaded.error}</div>}
-        {graph && graph.nodes.length === 0 && <div className="p-4 text-muted">The project has no open tickets.</div>}
-        {graph && hasGraph && <Graph graph={graph} camera={camera} clickable={!panning} />}
+        <Graph graph={graph} camera={camera} clickable={!panning} />
       </div>
+      <div className="absolute top-2 right-2 flex items-center gap-1 text-[12px]">
+        <button type="button" title="Drag the graph with the left button; dragging with the wheel held works without it" aria-pressed={panning} className={`${CONTROL} ${panning ? 'text-fg' : ''}`} onClick={() => setPanning((value) => !value)}>
+          Pan
+        </button>
+        <button type="button" aria-label="Zoom out" className={CONTROL} onClick={() => zoomAtCenter(1 / ZOOM_STEP)}>
+          −
+        </button>
+        <span className="w-11 text-center text-muted">{Math.round(camera.scale * 100)}%</span>
+        <button type="button" aria-label="Zoom in" className={CONTROL} onClick={() => zoomAtCenter(ZOOM_STEP)}>
+          +
+        </button>
+        <button type="button" className={CONTROL} onClick={fit}>
+          Fit
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** The selected project's tickets from its tracker as a graph of what blocks, contains or relates to what. */
+export function TicketGraphView() {
+  const project = useApp((state) => state.projects.find((item) => item.id === state.activeProjectId) ?? null);
+  const [chosen, setChosen] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState<Loaded>({ kind: 'loading' });
+  const projectPath = project?.path ?? null;
+
+  const load = useCallback(() => {
+    if (!projectPath) {
+      return;
+    }
+    setLoaded({ kind: 'loading' });
+    commands
+      .ticketGraph(projectPath, chosen)
+      .then((graph) => setLoaded({ kind: 'graph', graph }))
+      .catch((error: unknown) => setLoaded({ kind: 'failed', error: String(error) }));
+  }, [projectPath, chosen]);
+
+  useEffect(() => setChosen(null), [projectPath]);
+  useEffect(load, [load]);
+
+  const graph = loaded.kind === 'graph' ? loaded.graph : null;
+  return (
+    <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex flex-col gap-2 border-b border-line px-4 py-3">
+        <div className="flex items-center gap-3">
+          <h1 className="text-base font-semibold">Ticket graph</h1>
+          <span className="text-[12px] text-muted">{graph ? `${graph.tracker} · ${graph.project?.name ?? project?.name ?? ''}` : (project?.name ?? '')}</span>
+          <span className="flex-1" />
+          <button type="button" className="rounded border border-line px-2 py-0.5 hover:bg-raised disabled:opacity-40" disabled={!projectPath || loaded.kind === 'loading'} onClick={load}>
+            Refresh
+          </button>
+        </div>
+        {graph && <ProjectChips graph={graph} onChoose={setChosen} />}
+        <ToneLegend />
+      </div>
+      {!projectPath && <div className="p-4 text-muted">Select a project to see how its tickets link.</div>}
+      {projectPath && loaded.kind === 'loading' && <div className="p-4 text-muted">Reading the tickets…</div>}
+      {loaded.kind === 'failed' && <div className="p-4 text-bad">{loaded.error}</div>}
+      {graph && graph.nodes.length === 0 && <div className="p-4 text-muted">The project has no open tickets.</div>}
+      {graph && graph.nodes.length > 0 && <GraphCanvas graph={graph} fitKey={`${graph.tracker}:${graph.project?.id ?? ''}`} />}
+    </div>
+  );
+}
+
+/** The tracker's projects to pick from, when it has more than one. */
+export function ProjectChips({ graph, onChoose }: { graph: TicketGraph; onChoose: (id: string) => void }) {
+  if (graph.projects.length < 2) {
+    return null;
+  }
+  return (
+    <div className="flex flex-wrap gap-1">
+      {graph.projects.map((item) => (
+        <button key={item.id} type="button" aria-current={graph.project?.id === item.id} className={`rounded px-2 py-0.5 text-[12px] ${graph.project?.id === item.id ? 'bg-raised text-fg' : 'text-muted hover:text-fg'}`} onClick={() => onChoose(item.id)}>
+          {item.name}
+        </button>
+      ))}
     </div>
   );
 }

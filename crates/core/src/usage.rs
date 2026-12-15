@@ -8,24 +8,26 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::error::AppResult;
-use crate::jsonfile::read_optional;
+use crate::jsonfile::{read_optional, write_atomic};
 
 const HOUR_MS: u64 = 3_600_000;
 const LIVE_TIMEOUT_SECONDS: u64 = 8;
+const LIVE_INTERVAL_MS: u64 = 180_000;
+const SHARED_LIMITS_FILE: &str = "cucicode-usage-limits.json";
 const USAGE_ENDPOINT_ENV: &str = "CUCICODE_USAGE_URL";
 const USAGE_BETA_ENV: &str = "CUCICODE_USAGE_BETA";
 const DEFAULT_USAGE_ENDPOINT: &str = "https://api.anthropic.com/api/oauth/usage";
 const DEFAULT_USAGE_BETA: &str = "oauth-2025-04-20";
 
 /// One usage window as Claude Code last fetched it from Anthropic.
-#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct WindowUsage {
     pub utilization: f64,
     pub resets_at: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ReportedLimits {
     pub fetched_at_ms: u64,
@@ -54,12 +56,26 @@ pub struct LiveSource {
     pub credentials_file: PathBuf,
     pub endpoint: String,
     pub beta_header: String,
+    /// Shared by every CuciCode window, so together they ask Anthropic at most once per interval.
+    pub shared_file: PathBuf,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SharedLimits {
+    attempted_at_ms: u64,
+    limits: Option<ReportedLimits>,
 }
 
 impl LiveSource {
     pub fn from_environment(credentials_file: PathBuf) -> Self {
         let setting = |name: &str, default: &str| std::env::var(name).ok().filter(|value| !value.is_empty()).unwrap_or_else(|| default.to_owned());
-        Self { credentials_file, endpoint: setting(USAGE_ENDPOINT_ENV, DEFAULT_USAGE_ENDPOINT), beta_header: setting(USAGE_BETA_ENV, DEFAULT_USAGE_BETA) }
+        Self {
+            credentials_file,
+            endpoint: setting(USAGE_ENDPOINT_ENV, DEFAULT_USAGE_ENDPOINT),
+            beta_header: setting(USAGE_BETA_ENV, DEFAULT_USAGE_BETA),
+            shared_file: std::env::temp_dir().join(SHARED_LIMITS_FILE),
+        }
     }
 }
 
@@ -81,8 +97,7 @@ fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |duration| duration.as_millis() as u64)
 }
 
-fn fetch_live(source: &LiveSource) -> Option<ReportedLimits> {
-    let now = now_ms();
+fn fetch_live(source: &LiveSource, now: u64) -> Option<ReportedLimits> {
     let token = access_token(read_optional(&source.credentials_file).ok().flatten().as_ref()?, now)?;
     let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(LIVE_TIMEOUT_SECONDS))).build().into();
     let mut response = agent.get(&source.endpoint).header("Authorization", &format!("Bearer {token}")).header("anthropic-beta", &source.beta_header).header("User-Agent", "cucicode").call().ok()?;
@@ -90,10 +105,23 @@ fn fetch_live(source: &LiveSource) -> Option<ReportedLimits> {
     parse_live_limits(&body, now)
 }
 
-/// The current figures from Anthropic, falling back to what Claude Code last cached when the live request is not possible.
+/// The current figures from Anthropic, asked at most once per interval and kept when Anthropic refuses (it rate-limits this endpoint),
+/// falling back to what Claude Code last cached.
 pub fn reported_limits(state_file: &Path, source: &LiveSource) -> AppResult<Option<ReportedLimits>> {
-    match fetch_live(source) {
-        Some(live) => Ok(Some(live)),
+    let now = now_ms();
+    let shared: SharedLimits = read_optional(&source.shared_file).ok().flatten().and_then(|value| serde_json::from_value(value).ok()).unwrap_or_default();
+    let limits = if now.saturating_sub(shared.attempted_at_ms) < LIVE_INTERVAL_MS {
+        shared.limits
+    } else {
+        let limits = fetch_live(source, now).or(shared.limits);
+        let attempt = SharedLimits { attempted_at_ms: now, limits: limits.clone() };
+        if let Ok(value) = serde_json::to_value(&attempt) {
+            write_atomic(&source.shared_file, &value).ok();
+        }
+        limits
+    };
+    match limits {
+        Some(limits) => Ok(Some(limits)),
         None => cached_limits(state_file),
     }
 }

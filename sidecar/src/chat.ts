@@ -8,6 +8,7 @@ import { normalizeMessage } from './normalize.ts';
 import { pipelineServer, PIPELINE_SERVER, PIPELINE_TOOLS, type PipelineToolHandlers } from './orchestration/pipelineTool.ts';
 import { catalog } from './orchestration/pipelineDef.ts';
 import { allowedPluginEnv } from './orchestration/reservedEnv.ts';
+import { storyServer, STORY_SERVER, STORY_TOOLS, type StoryToolHandlers } from './storyTool.ts';
 import type { ChatEmit, PermissionBroker } from './permissions.ts';
 
 type ContentBlock = Record<string, unknown>;
@@ -47,6 +48,20 @@ function orchestrationOptions(params: MethodParams<'chat.open'>, tools: Pipeline
   };
 }
 
+/** The SDK options a chat gets from its pipeline tools and, on the Write Stories screen, its story tools. */
+export function toolOptions(params: MethodParams<'chat.open'>, pipelines: Record<string, unknown>, stories: StoryToolHandlers | null): Record<string, unknown> {
+  if (!params.storyWriter || stories === null) {
+    return pipelines;
+  }
+  const servers = (pipelines.mcpServers as Record<string, unknown> | undefined) ?? {};
+  const allowed = (pipelines.allowedTools as string[] | undefined) ?? params.allowedTools ?? [];
+  return {
+    ...pipelines,
+    mcpServers: { ...servers, [STORY_SERVER]: storyServer(stories) },
+    allowedTools: [...allowed, ...STORY_TOOLS],
+  };
+}
+
 export class ChatSession {
   private readonly input = new AsyncQueue<SDKUserMessage>();
   private readonly query: Query;
@@ -62,6 +77,7 @@ export class ChatSession {
     private readonly broker: PermissionBroker,
     private readonly log: (message: string) => void,
     tools: PipelineToolHandlers | null = null,
+    stories: StoryToolHandlers | null = null,
   ) {
     this.query = query({
       prompt: this.input,
@@ -85,8 +101,9 @@ export class ChatSession {
         includeHookEvents: true,
         forwardSubagentText: true,
         env: buildAgentEnv(process.env, { ...params.env, ...allowedPluginEnv(params.orchestration?.env ?? {}) }, CHAT_STYLE_DEFAULTS),
+        ...(params.settings ? { settings: params.settings } : {}),
         stderr: (data) => this.log(`[${params.chatId}] ${data.trimEnd()}`),
-        ...orchestrationOptions(params, tools),
+        ...toolOptions(params, orchestrationOptions(params, tools), stories),
       },
     });
     void this.pump();

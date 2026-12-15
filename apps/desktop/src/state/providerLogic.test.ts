@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { assistantName, providerChoiceValue, readProviderChoice, sessionProvider, swapModels } from './providerLogic.ts';
+import { assistantName, providerChoiceValue, readProviderChoice, runIndicator, sessionProvider, swapModels } from './providerLogic.ts';
+
+describe('runIndicator', () => {
+  it('names the provider while the session starts, then shows the work and waits', () => {
+    expect(runIndicator('idle', null, true, 'opencode')).toEqual({ label: 'Starting OpenCode…', waiting: false });
+    expect(runIndicator('running', null, false, 'claude')).toEqual({ label: 'Working…', waiting: false });
+    expect(runIndicator('running', 'Compacting', false, 'claude')).toEqual({ label: 'Compacting…', waiting: false });
+    expect(runIndicator('requires_action', null, false, 'claude')).toEqual({ label: 'Waiting for you', waiting: true });
+    expect(runIndicator('idle', null, false, 'claude')).toBeNull();
+  });
+});
 
 describe('readProviderChoice', () => {
   it('is Claude when nothing is stored', () => {

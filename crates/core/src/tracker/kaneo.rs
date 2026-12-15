@@ -28,21 +28,48 @@ pub fn base(url: &str) -> String {
     trimmed.strip_suffix(API_SUFFIX).unwrap_or(trimmed).to_owned()
 }
 
-fn get(source: &KaneoSource, path: &str) -> AppResult<Value> {
-    let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(REQUEST_TIMEOUT_SECONDS))).build().into();
-    let url = format!("{}{path}", base(&source.url));
-    let mut response = agent
-        .get(&url)
-        .header("Authorization", &format!("Bearer {}", source.key.trim()))
-        .header("Accept", "application/json")
-        .header("User-Agent", USER_AGENT)
-        .call()
-        .map_err(|error| AppError::Invalid(format!("Kaneo did not answer {path}: {error}")))?;
+fn agent() -> ureq::Agent {
+    ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(REQUEST_TIMEOUT_SECONDS))).build().into()
+}
+
+fn answer(result: Result<ureq::http::Response<ureq::Body>, ureq::Error>, path: &str) -> AppResult<Value> {
+    let mut response = result.map_err(|error| AppError::Invalid(format!("Kaneo did not answer {path}: {error}")))?;
     let text = response.body_mut().read_to_string().map_err(|error| AppError::Invalid(format!("cannot read Kaneo's answer to {path}: {error}")))?;
     if text.trim().is_empty() {
         return Ok(Value::Null);
     }
     serde_json::from_str(&text).map_err(|source| AppError::Json { path: path.to_owned(), source })
+}
+
+/// Reads `path` from Kaneo and returns its answer.
+pub fn get(source: &KaneoSource, path: &str) -> AppResult<Value> {
+    let url = format!("{}{path}", base(&source.url));
+    let result = agent().get(&url).header("Authorization", &format!("Bearer {}", source.key.trim())).header("Accept", "application/json").header("User-Agent", USER_AGENT).call();
+    answer(result, path)
+}
+
+/// How a request changes Kaneo: it creates something, or updates some fields of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Write {
+    Create,
+    Update,
+}
+
+/// Sends `body` as JSON to `path` and returns Kaneo's answer.
+pub fn send(source: &KaneoSource, write: Write, path: &str, body: &Value) -> AppResult<Value> {
+    let url = format!("{}{path}", base(&source.url));
+    let agent = agent();
+    let request = match write {
+        Write::Update => agent.patch(&url),
+        Write::Create => agent.post(&url),
+    };
+    let result = request
+        .header("Authorization", &format!("Bearer {}", source.key.trim()))
+        .header("Accept", "application/json")
+        .header("Content-Type", "application/json")
+        .header("User-Agent", USER_AGENT)
+        .send(body.to_string());
+    answer(result, path)
 }
 
 fn text(value: &Value, key: &str) -> String {
@@ -129,6 +156,7 @@ pub fn node(task: &Value, project_slug: &str, columns: &[Column], url_base: Opti
         stage,
         labels: task.get("labels").map(items).unwrap_or_default().iter().map(|label| text(label, "name")).filter(|name| !name.is_empty()).collect(),
         ready: false,
+        draft: false,
         layer: 0,
         row: 0,
     }
@@ -152,12 +180,46 @@ pub fn edges(value: &Value, ticket_of_task: &HashMap<String, String>) -> Vec<Tic
         .collect()
 }
 
-fn encode(value: &str) -> String {
+/// The value with only the characters a URL path or query keeps as they are.
+pub fn encode(value: &str) -> String {
     value.chars().filter(|character| character.is_ascii_alphanumeric() || matches!(character, '-' | '_' | '.' | '~')).collect()
 }
 
-/// Reads the tasks and relations of the Kaneo project `chosen`, else the one the settings name, else the workspace's first.
-pub fn read(source: &KaneoSource, chosen: Option<&str>) -> AppResult<TicketGraph> {
+/// One Kaneo project as read for the graph and for publishing stories.
+pub struct Board {
+    pub project: TrackerProject,
+    pub projects: Vec<TrackerProject>,
+    pub project_slug: String,
+    pub columns: Vec<Column>,
+    pub url_base: Option<String>,
+    pub tasks: Vec<Value>,
+    pub relations: Value,
+}
+
+impl Board {
+    /// The ticket id of every task, by the task's internal id.
+    pub fn ticket_of_task(&self) -> HashMap<String, String> {
+        self.tasks.iter().map(|task| (text(task, "id"), ticket_id(&self.project_slug, task))).collect()
+    }
+
+    /// The task of a ticket id, such as NEX-12.
+    pub fn task(&self, ticket: &str) -> Option<&Value> {
+        self.tasks.iter().find(|task| ticket_id(&self.project_slug, task) == ticket)
+    }
+
+    /// The column new tasks go to: the board's first column that is not finished.
+    pub fn first_open_status(&self) -> Option<String> {
+        self.columns.iter().find(|column| !column.finished()).map(|column| column.slug.clone())
+    }
+}
+
+/// The value of `key` in a Kaneo answer, as text.
+pub fn field(value: &Value, key: &str) -> String {
+    text(value, key)
+}
+
+/// Reads the Kaneo project `chosen`, else the one the settings name, else the workspace's first.
+pub fn board(source: &KaneoSource, chosen: Option<&str>) -> AppResult<Board> {
     let workspace = encode(&source.workspace);
     let projects = items(&get(source, &format!("/api/project?workspaceId={workspace}"))?);
     let listed: Vec<TrackerProject> = projects.iter().map(|project| TrackerProject { id: text(project, "id"), name: text(project, "name") }).collect();
@@ -182,15 +244,30 @@ pub fn read(source: &KaneoSource, chosen: Option<&str>) -> AppResult<TicketGraph
             break;
         }
     }
-    let ticket_of_task: HashMap<String, String> = tasks.iter().map(|task| (text(task, "id"), ticket_id(&project_slug, task))).collect();
     let relations = get(source, &format!("/api/task-relation/project/{}", encode(&project_id)))?;
-    Ok(TicketGraph {
+    Ok(Board { project: TrackerProject { id: project_id, name: text(project, "name") }, projects: listed, project_slug, columns, url_base, tasks, relations })
+}
+
+/// Reads the tasks and relations of the Kaneo project `chosen`, else the one the settings name, else the workspace's first.
+pub fn read(source: &KaneoSource, chosen: Option<&str>) -> AppResult<TicketGraph> {
+    let board = board(source, chosen)?;
+    Ok(graph_of(&board))
+}
+
+/// The graph of a board, before the open tickets are picked and laid out.
+pub fn graph_of(board: &Board) -> TicketGraph {
+    TicketGraph {
         tracker: TRACKER_NAME.to_owned(),
-        project: Some(TrackerProject { id: project_id, name: text(project, "name") }),
-        projects: listed,
-        nodes: tasks.iter().map(|task| node(task, &project_slug, &columns, url_base.as_deref())).collect(),
-        edges: edges(&relations, &ticket_of_task),
-    })
+        project: Some(board.project.clone()),
+        projects: board.projects.clone(),
+        nodes: board.tasks.iter().map(|task| node(task, &board.project_slug, &board.columns, board.url_base.as_deref())).collect(),
+        edges: edges(&board.relations, &board.ticket_of_task()),
+    }
+}
+
+/// The ticket's description, read from the task itself.
+pub fn description(source: &KaneoSource, task_id: &str) -> AppResult<String> {
+    Ok(text(&get(source, &format!("/api/task/{}", encode(task_id)))?, "description"))
 }
 
 #[cfg(test)]

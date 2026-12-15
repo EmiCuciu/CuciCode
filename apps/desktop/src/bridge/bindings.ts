@@ -15,6 +15,19 @@ export const commands = {
 	 *  laid out for the Ticket graph; `project` picks one of the tracker's projects.
 	 */
 	ticketGraph: (projectPath: string, project: string | null, options?: InvokeOptions) => __TAURI_INVOKE<TicketGraph>("ticket_graph", { projectPath, project }, options),
+	/**  Checks the Write Stories document against the tickets in `base` and lays it out over them. */
+	storiesPreview: (base: TicketGraph, text: string, options?: InvokeOptions) => __TAURI_INVOKE<StoriesPreview>("stories_preview", { base, text }, options),
+	/**
+	 *  Creates and updates the document's tickets in the project's tracker, then links them; the outcome carries the
+	 *  document with the new ids in place of S1, S2.
+	 */
+	storiesPublish: (projectPath: string, project: string | null, text: string, options?: InvokeOptions) => __TAURI_INVOKE<PublishOutcome>("stories_publish", { projectPath, project, text }, options),
+	/**  The given tickets as a story document, ready to edit and publish back. */
+	storiesLoad: (projectPath: string, project: string | null, ids: string[], options?: InvokeOptions) => __TAURI_INVOKE<string>("stories_load", { projectPath, project, ids }, options),
+	/**  The project's unpublished story tabs saved by an earlier run, one section each. */
+	storiesSaved: (project: string, options?: InvokeOptions) => __TAURI_INVOKE<string[]>("stories_saved", { project }, options),
+	/**  Keeps the project's unpublished story tabs outside the repository; an empty list forgets them. */
+	storiesSave: (project: string, sections: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("stories_save", { project, sections }, options),
 	/**  The project's orchestration plugin as the UI shows it: commands, settings, keys (names only), repos and pipelines. */
 	orchestrationView: (projectPath: string | null, options?: InvokeOptions) => __TAURI_INVOKE<OrchestrationOverview | null>("orchestration_view", { projectPath }, options),
 	orchestrationSetValue: (projectPath: string, id: string, value: Value | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("orchestration_set_value", { projectPath, id, value }, options),
@@ -107,6 +120,9 @@ export const commands = {
 	activityAppend: (entry: ActivityEntry, options?: InvokeOptions) => __TAURI_INVOKE<null>("activity_append", { entry }, options),
 	activityList: (limit: number, options?: InvokeOptions) => __TAURI_INVOKE<ActivityEntry[]>("activity_list", { limit }, options),
 	usageLimits: (options?: InvokeOptions) => __TAURI_INVOKE<ReportedLimits | null>("usage_limits", undefined, options),
+	usageOpencode: (days: number, options?: InvokeOptions) => __TAURI_INVOKE<OpenCodeUsage | null>("usage_opencode", { days }, options),
+	/**  Shows a system notification; on Windows a click on it shows and focuses the main window. */
+	notifyUser: (title: string, body: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("notify_user", { title, body }, options),
 	toolkitScan: (projectPath: string | null, options?: InvokeOptions) => __TAURI_INVOKE<ToolkitScan>("toolkit_scan", { projectPath }, options),
 	toolkitWatch: (projectPath: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("toolkit_watch", { projectPath }, options),
 	mcpHealth: (projectPath: string | null, options?: InvokeOptions) => __TAURI_INVOKE<McpHealth[]>("mcp_health", { projectPath }, options),
@@ -195,9 +211,43 @@ export type Conflict = {
 	otherIds: string[],
 };
 
+/**  A new story and the ticket it became. */
+export type CreatedTicket = {
+	draftId: string,
+	ticketId: string,
+};
+
 export type Derived = {
 	env: string,
 	basic: [string, string],
+};
+
+/**  The document read into stories, the links they declare, and what is wrong with it. */
+export type Draft = {
+	stories: DraftStory[],
+	edges: TicketEdge[],
+	problems: DraftProblem[],
+};
+
+/**  Something wrong with the document, on a 1-based line; a blocking problem stops publishing. */
+export type DraftProblem = {
+	line: number,
+	message: string,
+	blocking: boolean,
+};
+
+/**  One story of the document. */
+export type DraftStory = {
+	id: string,
+	new: boolean,
+	title: string,
+	labels: string[],
+	blocks: string[],
+	blockedBy: string[],
+	parent: string | null,
+	related: string[],
+	body: string,
+	line: number,
 };
 
 /**  A kind of chat timeline event the user can hide. */
@@ -298,6 +348,35 @@ export type Mockups = {
 
 export type NewRepoHost = "github" | "bitbucket";
 
+/**  One model's share of OpenCode usage; its variants are counted together. */
+export type OpenCodeModelUsage = {
+	/**  `provider/model`, such as `opencode/big-pickle`. */
+	model: string,
+	steps: number,
+	tokens: OpenCodeTokens,
+	cost: number | null,
+};
+
+/**  Token counts as OpenCode reports them. */
+export type OpenCodeTokens = {
+	input: number,
+	output: number,
+	reasoning: number,
+	cacheRead: number,
+	cacheWrite: number,
+};
+
+/**  OpenCode's usage over its last days, from `opencode stats`. */
+export type OpenCodeUsage = {
+	sessions: number,
+	prompts: number,
+	steps: number,
+	tokens: OpenCodeTokens,
+	cost: number | null,
+	/**  The most used model first. */
+	models: OpenCodeModelUsage[],
+};
+
 export type OpenedPullRequest = {
 	url: string,
 	branch: string,
@@ -356,6 +435,19 @@ export type ProjectSettings = {
 
 export type ProjectUiSettings = {
 	hiddenCategories: EventCategory[],
+};
+
+/**
+ *  What publishing did. `document` is the text to keep editing, with the new stories' real ids; when `error` is set,
+ *  publishing stopped there and what is listed was done before it.
+ */
+export type PublishOutcome = {
+	document: string,
+	created: CreatedTicket[],
+	updated: string[],
+	linked: number,
+	notes: string[],
+	error: string | null,
 };
 
 /**  How two tickets are linked; `from` blocks `to`, is the parent of `to`, or is related to it. */
@@ -485,6 +577,15 @@ export type StepResult = {
 	detail: string,
 };
 
+/**
+ *  A story document checked and drawn over the project's tickets: its stories, problems and the graph with the
+ *  stories as draft nodes.
+ */
+export type StoriesPreview = {
+	draft: Draft,
+	graph: TicketGraph,
+};
+
 export type Story = {
 	id: string,
 	feature: string,
@@ -559,6 +660,7 @@ export type TicketNode = {
 	url: string | null,
 	labels: string[],
 	ready: boolean,
+	draft?: boolean,
 	layer: number,
 	row: number,
 };

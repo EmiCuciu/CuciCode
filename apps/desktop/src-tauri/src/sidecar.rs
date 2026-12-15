@@ -15,6 +15,8 @@ use crate::error::{AppError, AppResult};
 
 pub const SIDECAR_EVENT: &str = "sidecar://event";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(90);
+const STORY_DRAFT_KIND: &str = "story_draft";
+const STORY_PROBLEMS_METHOD: &str = "stories.problems";
 const DEFAULT_SCRIPT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../sidecar/dist/sidecar.mjs");
 
 const VERBATIM_PREFIX: &str = r"\\?\";
@@ -69,6 +71,7 @@ fn handle_line(app: &AppHandle, shared: &Shared, line: &str) {
             }
         }
         Some("event") => {
+            answer_story_draft(app, &message);
             let payload = json!({ "chatId": message.get("chatId"), "event": message.get("event") });
             if let Err(error) = app.emit(SIDECAR_EVENT, payload) {
                 log::warn!("failed to forward a sidecar event: {error}");
@@ -78,6 +81,20 @@ fn handle_line(app: &AppHandle, shared: &Shared, line: &str) {
         Some("log") => log::info!("sidecar: {}", message.get("message").and_then(Value::as_str).unwrap_or_default()),
         _ => log::warn!("unknown sidecar message: {line}"),
     }
+}
+
+fn answer_story_draft(app: &AppHandle, message: &Value) {
+    let Some(event) = message.get("event").filter(|event| event.get("kind").and_then(Value::as_str) == Some(STORY_DRAFT_KIND)) else {
+        return;
+    };
+    let text = event.get("text").and_then(Value::as_str).unwrap_or_default().to_owned();
+    let params = json!({ "chatId": message.get("chatId"), "answer": cucicode_orchestration::story_tools::problems_text(&text), "text": text });
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if let Err(error) = app.state::<Sidecar>().request(STORY_PROBLEMS_METHOD, params).await {
+            log::warn!("could not answer write_draft with its problems: {error}");
+        }
+    });
 }
 
 impl Sidecar {

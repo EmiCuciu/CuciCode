@@ -44,6 +44,8 @@ export const methodSchemas = {
     orchestration: orchestrationContextSchema.optional(),
     provider: providerSchema.optional(),
     handoff: z.string().optional(),
+    storyWriter: z.boolean().optional(),
+    settings: z.record(z.string(), z.unknown()).optional(),
   }),
   'chat.send': chatRef.extend({
     text: z.string(),
@@ -58,6 +60,8 @@ export const methodSchemas = {
   'chat.toggleMcpServer': chatRef.extend({ server: z.string().min(1), enabled: z.boolean() }),
   'chat.rewind': chatRef.extend({ messageId: z.string().min(1), dryRun: z.boolean() }),
   'chat.close': chatRef,
+  'stories.setDraft': chatRef.extend({ text: z.string() }),
+  'stories.problems': chatRef.extend({ text: z.string(), answer: z.string() }),
   'permission.respond': z.object({
     requestId: z.string().min(1),
     behavior: z.enum(['allow', 'deny']),

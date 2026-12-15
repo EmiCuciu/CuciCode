@@ -10,6 +10,7 @@ import { ChatSession } from './chat.ts';
 import { Orchestrator } from './orchestration/orchestrator.ts';
 import type { PipelineToolHandlers } from './orchestration/pipelineTool.ts';
 import { PermissionBroker } from './permissions.ts';
+import { SAVED, STORY_BRIEF, type StoryToolHandlers } from './storyTool.ts';
 import {
   deleteProjectSession,
   forkProjectSession,
@@ -19,6 +20,7 @@ import {
 } from './sessions.ts';
 import type { Emit } from './transport.ts';
 
+const PROBLEMS_WAIT_MS = 5000;
 const RUN_BRIEF_INTRO = "(This chat belongs to a pipeline run. Its current state and the reports of its finished stages follow; use them to answer about the run. When an answer depends on what the ticket asks for, read the ticket named in the run's inputs from the project's tracker first, with the tools you have for it, instead of relying on the reports alone.)";
 
 type Handlers ={ [M in Method]: (params: MethodParams<M>) => unknown | Promise<unknown> };
@@ -28,6 +30,8 @@ export class Dispatcher {
   private readonly broker: PermissionBroker;
   private readonly orchestrator: Orchestrator;
   private readonly pendingContext = new Map<string, string[]>();
+  private readonly drafts = new Map<string, string>();
+  private readonly problemWaiters = new Map<string, (answer: string) => void>();
   private readonly runBriefs = new Map<string, { brief: () => string | null; last: string | null }>();
   private readonly handlers: Handlers;
 
@@ -63,7 +67,30 @@ export class Dispatcher {
         } else {
           this.runBriefs.delete(params.chatId);
         }
-        const session = new ChatSession(params, chatEmit, this.broker, log, tools);
+        const stories: StoryToolHandlers | null = params.storyWriter
+          ? {
+              read: () => this.drafts.get(params.chatId) ?? '',
+              write: (text) => {
+                this.drafts.set(params.chatId, text);
+                const answer = new Promise<string>((resolve) => {
+                  this.problemWaiters.get(params.chatId)?.(SAVED);
+                  this.problemWaiters.set(params.chatId, resolve);
+                  setTimeout(() => {
+                    if (this.problemWaiters.get(params.chatId) === resolve) {
+                      this.problemWaiters.delete(params.chatId);
+                      resolve(SAVED);
+                    }
+                  }, PROBLEMS_WAIT_MS);
+                });
+                chatEmit(params.chatId, { kind: 'story_draft', id: `story:${Date.now()}`, ts: Date.now(), category: 'system', parentToolUseId: null, text });
+                return answer;
+              },
+            }
+          : null;
+        if (params.storyWriter) {
+          this.pendingContext.set(params.chatId, [STORY_BRIEF, ...(this.pendingContext.get(params.chatId) ?? [])]);
+        }
+        const session = new ChatSession(params, chatEmit, this.broker, log, tools, stories);
         this.chats.set(params.chatId, session);
         if (params.handoff) {
           this.pendingContext.set(params.chatId, [params.handoff, ...(this.pendingContext.get(params.chatId) ?? [])]);
@@ -90,6 +117,16 @@ export class Dispatcher {
         this.chats.delete(params.chatId);
         this.runBriefs.delete(params.chatId);
         this.orchestrator.cancelChat(params.chatId);
+      },
+      'stories.setDraft': (params) => {
+        this.drafts.set(params.chatId, params.text);
+      },
+      'stories.problems': (params) => {
+        const waiter = this.problemWaiters.get(params.chatId);
+        if (waiter && this.drafts.get(params.chatId) === params.text) {
+          this.problemWaiters.delete(params.chatId);
+          waiter(params.answer);
+        }
       },
       'permission.respond': (params) => this.broker.respond(params),
       'sessions.list': async (params) => (await listProjectSessions(params)).filter((session) => !this.orchestrator.isStageSession(session.sessionId)),

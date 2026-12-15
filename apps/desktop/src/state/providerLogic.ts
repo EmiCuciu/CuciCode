@@ -47,6 +47,17 @@ export function assistantName(provider: ChatProvider): string {
   return provider === 'opencode' ? 'OpenCode' : 'Claude';
 }
 
+/** What the chat's status line says: waiting for the person, working, starting the session, or nothing. */
+export function runIndicator(runState: 'idle' | 'running' | 'requires_action', status: string | null, opening: boolean, provider: ChatProvider): { label: string; waiting: boolean } | null {
+  if (runState === 'requires_action') {
+    return { label: 'Waiting for you', waiting: true };
+  }
+  if (runState === 'running') {
+    return { label: `${status ?? 'Working'}…`, waiting: false };
+  }
+  return opening ? { label: `Starting ${assistantName(provider)}…`, waiting: false } : null;
+}
+
 export const OPENCODE_SESSION_PREFIX = 'ses_';
 
 export function sessionProvider(sessionId: string): ChatProvider {

@@ -1,5 +1,4 @@
-import { activityApi } from '../../bridge/tauri.ts';
-import { isPermissionGranted, requestPermission, sendNotification } from '@tauri-apps/plugin-notification';
+import { activityApi, notifyApi } from '../../bridge/tauri.ts';
 import { create } from 'zustand';
 import type { TimelineEvent } from '@cucicode/protocol';
 import { chatListeners, useApp } from '../../state/store.ts';
@@ -47,16 +46,11 @@ export function newLogLines(before: string[], after: string[]): string[] {
   return index === -1 ? after : after.slice(index + 1);
 }
 
-let permissionChecked: Promise<boolean> | null = null;
-
 async function notify(title: string, body: string): Promise<void> {
   if (document.hasFocus()) {
     return;
   }
-  permissionChecked ??= isPermissionGranted().then(async (granted) => granted || (await requestPermission()) === 'granted');
-  if (await permissionChecked) {
-    sendNotification({ title, body });
-  }
+  await notifyApi.show(title, body).catch(() => undefined);
 }
 
 function projectName(projectId: string | null): string | null {
