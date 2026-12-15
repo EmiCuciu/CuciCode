@@ -20,7 +20,7 @@ const PIPELINE_STATUS: &str = "pipeline_status";
 const RESUME_PIPELINE: &str = "resume_pipeline";
 const SERVER_VERSION: &str = "1.0.0";
 const CONTEXT_SEPARATOR: &str = "\n\n";
-const RUN_BRIEF_INTRO: &str = "(This chat belongs to a pipeline run. Its current state and the reports of its finished stages follow; use them to answer about the run.)";
+const RUN_BRIEF_INTRO: &str = "(This chat belongs to a pipeline run. Its current state and the reports of its finished stages follow; use them to answer about the run. When an answer depends on what the ticket asks for, read the ticket named in the run's inputs from the project's tracker first, with the tools you have for it, instead of relying on the reports alone.)";
 
 fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
