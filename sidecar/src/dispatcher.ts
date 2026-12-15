@@ -19,7 +19,7 @@ import {
 } from './sessions.ts';
 import type { Emit } from './transport.ts';
 
-const RUN_BRIEF_INTRO = '(This chat belongs to a pipeline run. Its current state and the reports of its finished stages follow; use them to answer about the run.)';
+const RUN_BRIEF_INTRO = "(This chat belongs to a pipeline run. Its current state and the reports of its finished stages follow; use them to answer about the run. When an answer depends on what the ticket asks for, read the ticket named in the run's inputs from the project's tracker first, with the tools you have for it, instead of relying on the reports alone.)";
 
 type Handlers ={ [M in Method]: (params: MethodParams<M>) => unknown | Promise<unknown> };
 
