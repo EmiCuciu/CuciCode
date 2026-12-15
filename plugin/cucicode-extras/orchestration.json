@@ -37,7 +37,7 @@
       "id": "review-pr",
       "label": "Review a PR",
       "agent": "gh-reviewer",
-      "prompt": "Review GitHub pull request #{{args.pr}}: read it with gh pr view {{args.pr}} and gh pr diff {{args.pr}}. Report the findings here; post nothing on GitHub unless I ask.",
+      "prompt": "Review GitHub pull request #{{args.pr}}: read it with gh pr view {{args.pr}} and gh pr diff {{args.pr}}, and read the comments already on it with gh pr view {{args.pr}} --comments and gh api repos/{owner}/{repo}/pulls/{{args.pr}}/comments. Leave out any point a comment already raises. Report the findings here; post nothing on GitHub unless I ask.",
       "args": [{ "name": "pr", "label": "Pull request number", "required": true, "placeholder": "12" }]
     },
     {
