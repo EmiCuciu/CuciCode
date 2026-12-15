@@ -2,7 +2,7 @@ import { create } from 'zustand';
 
 export type UsageTab = 'figures' | 'tips';
 
-export type RailSection = 'projects' | 'activity' | 'toolkit' | 'usage' | 'concepts' | 'settings';
+export type RailSection = 'projects' | 'graph' | 'activity' | 'toolkit' | 'usage' | 'concepts' | 'settings';
 
 export const SETTINGS_TABS = ['claude', 'team', 'personal', 'workflow', 'memory', 'addons', 'app', 'about'] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
@@ -29,7 +29,7 @@ interface NavState {
   setCreatingProject: (value: boolean) => void;
 }
 
-const SECTIONS: readonly RailSection[] = ['projects', 'activity', 'toolkit', 'usage', 'concepts', 'settings'];
+const SECTIONS: readonly RailSection[] = ['projects', 'graph', 'activity', 'toolkit', 'usage', 'concepts', 'settings'];
 
 /** Development aid: `VITE_START_SECTION=toolkit npm run dev` opens the app on that section. */
 function initialSection(): RailSection {

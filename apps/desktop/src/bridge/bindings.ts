@@ -10,6 +10,11 @@ export const commands = {
 	 *  that uses an orchestration plugin, its context. The UI never sees either.
 	 */
 	sidecarRequest: (method: string, params: Value | null, options?: InvokeOptions) => __TAURI_INVOKE<Value>("sidecar_request", { method, params }, options),
+	/**
+	 *  The project's tickets and their links from its tracker (Kaneo through the plugin's stored keys, or GitHub Issues),
+	 *  laid out for the Ticket graph; `project` picks one of the tracker's projects.
+	 */
+	ticketGraph: (projectPath: string, project: string | null, options?: InvokeOptions) => __TAURI_INVOKE<TicketGraph>("ticket_graph", { projectPath, project }, options),
 	/**  The project's orchestration plugin as the UI shows it: commands, settings, keys (names only), repos and pipelines. */
 	orchestrationView: (projectPath: string | null, options?: InvokeOptions) => __TAURI_INVOKE<OrchestrationOverview | null>("orchestration_view", { projectPath }, options),
 	orchestrationSetValue: (projectPath: string, id: string, value: Value | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("orchestration_set_value", { projectPath, id, value }, options),
@@ -353,6 +358,9 @@ export type ProjectUiSettings = {
 	hiddenCategories: EventCategory[],
 };
 
+/**  How two tickets are linked; `from` blocks `to`, is the parent of `to`, or is related to it. */
+export type RelationKind = "blocks" | "subtask" | "related";
+
 export type Remote = {
 	kind: HostKind,
 	domain: string,
@@ -526,6 +534,38 @@ export type Tasks = {
 
 export type Template = "empty" | "node" | "python" | "rust" | "java";
 
+/**  A link between two tickets of the graph, by their ids. */
+export type TicketEdge = {
+	from: string,
+	to: string,
+	kind: RelationKind,
+};
+
+/**  The tickets of one project and their links, laid out in layers from left to right. */
+export type TicketGraph = {
+	tracker: string,
+	project: TrackerProject | null,
+	projects: TrackerProject[],
+	nodes: TicketNode[],
+	edges: TicketEdge[],
+};
+
+/**  One ticket of the graph and where the layout puts it. */
+export type TicketNode = {
+	id: string,
+	title: string,
+	state: string,
+	stage: TicketStage,
+	url: string | null,
+	labels: string[],
+	ready: boolean,
+	layer: number,
+	row: number,
+};
+
+/**  Where a ticket is in its life: not started, being worked on, or finished. */
+export type TicketStage = "open" | "started" | "done";
+
 export type ToolkitItem = {
 	id: string,
 	kind: ItemKind,
@@ -547,6 +587,12 @@ export type ToolkitScan = {
 	items: ToolkitItem[],
 	plugins: PluginInfo[],
 	marketplaces: Marketplace[],
+};
+
+/**  A project of the tracker that the graph can show. */
+export type TrackerProject = {
+	id: string,
+	name: string,
 };
 
 export type UsageReport = {
