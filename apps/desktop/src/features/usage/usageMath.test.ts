@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { attribute, burnRate, FIVE_HOURS_MS, formatTokens, HOUR_MS, isStale, outlook, percentUsed, roleOf, since, sumBy, type UsageRow } from './usageMath.ts';
+import { attribute, burnRate, FIVE_HOURS_MS, formatTokens, HOUR_MS, isStale, openCodeDays, outlook, percentUsed, roleOf, SEVEN_DAYS_MS, since, sumBy, type UsageRow } from './usageMath.ts';
 
 const row = (partial: Partial<UsageRow>): UsageRow => ({ project: 'C--work-app', sessionId: 's1', agent: 'main', model: 'sonnet', hourStartMs: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, messages: 1, ...partial });
 const at = (text: string): number => Date.parse(text);
@@ -90,5 +90,13 @@ describe('burnRate and formatting', () => {
     expect(formatTokens(28175)).toBe('28k');
     expect(formatTokens(2_400_000)).toBe('2.4M');
     expect(formatTokens(34_000_000)).toBe('34M');
+  });
+});
+
+describe('openCodeDays', () => {
+  it('covers a range with whole days, at least one', () => {
+    expect(openCodeDays(5 * HOUR_MS)).toBe(1);
+    expect(openCodeDays(24 * HOUR_MS)).toBe(1);
+    expect(openCodeDays(SEVEN_DAYS_MS)).toBe(7);
   });
 });

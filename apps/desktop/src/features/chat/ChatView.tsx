@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import type { EventCategory } from '@cucicode/protocol';
 import { selectChat, useApp } from '../../state/store.ts';
 import { emptyTimeline } from '../../state/timeline.ts';
+import { runIndicator } from '../../state/providerLogic.ts';
 import { TerminalPane } from '../terminal/TerminalPane.tsx';
 import { useTerminal } from '../terminal/terminalStore.ts';
 import { StoryDiffView } from '../workflow/StoryDiffView.tsx';
@@ -17,6 +18,7 @@ import { PluginBar } from '../orchestration/PluginBar.tsx';
 import { useOrchestration } from '../orchestration/orchestrationStore.ts';
 import { isRunChat, runChatTabs } from '../orchestration/orchestrationLogic.ts';
 import type { RunView } from '@cucicode/protocol';
+import { isStoryChat } from '../stories/storiesLogic.ts';
 
 const NO_HIDDEN: EventCategory[] = [];
 const MAIN: CenterView = { kind: 'main' };
@@ -70,17 +72,21 @@ function emptyText(projectId: string, chatId: string): string {
   if (chatId === projectId) {
     return 'Start a conversation, or pick a session on the right to continue it.';
   }
+  if (isStoryChat(chatId)) {
+    return 'Ask for stories here. The agent reads and rewrites the document above; nothing reaches the tracker until you press Publish.';
+  }
   if (isRunChat(chatId)) {
     return "This pipeline's progress shows here. Ask about it below; the agent sees only this run.";
   }
   return 'This worker has not started in this app session. Its work is in the diff tab.';
 }
 
-function Conversation({ projectId, chatId }: { projectId: string; chatId: string }) {
+export function Conversation({ projectId, chatId }: { projectId: string; chatId: string }) {
   const chat = useApp(selectChat(chatId));
   const hiddenList = useApp((state) => state.hiddenCategories[projectId] ?? NO_HIDDEN);
   const hidden = useMemo(() => new Set(hiddenList), [hiddenList]);
   const timeline = chat?.timeline ?? emptyTimeline;
+  const indicator = runIndicator(timeline.runState, timeline.status, chat?.opening ?? false, chat?.provider ?? 'claude');
   const timestampFormat = useAppSettings((state) => state.settings.chat.timestamps);
   const loadAppSettings = useAppSettings((state) => state.load);
   const bottom = useRef<HTMLDivElement>(null);
@@ -114,9 +120,10 @@ function Conversation({ projectId, chatId }: { projectId: string; chatId: string
             <div className="border-l-2 border-line pl-3 text-muted whitespace-pre-wrap">{timeline.draft.thinking}</div>
           )}
           {timeline.draft && timeline.draft.text && <Markdown text={timeline.draft.text} />}
-          {timeline.runState !== 'idle' && (
-            <div className="font-mono text-[11px] text-muted">
-              {timeline.runState === 'requires_action' ? 'waiting for you' : (timeline.status ?? 'working')}…
+          {indicator && (
+            <div className={`flex items-center gap-2 text-[12px] ${indicator.waiting ? 'text-warn' : 'text-muted'}`}>
+              {!indicator.waiting && <span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-muted border-t-transparent" />}
+              {indicator.label}
             </div>
           )}
           <div ref={bottom} />

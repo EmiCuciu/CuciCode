@@ -1,9 +1,12 @@
 //! A project's tickets and how they depend on each other, read straight from its tracker (Kaneo or GitHub Issues),
 //! laid out as a directed graph both apps draw the same way.
 
+pub mod draft;
 pub mod github;
 pub mod kaneo;
 pub mod layout;
+pub mod publish;
+pub mod saved_drafts;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
@@ -48,6 +51,8 @@ pub struct TicketNode {
     pub url: Option<String>,
     pub labels: Vec<String>,
     pub ready: bool,
+    #[serde(default)]
+    pub draft: bool,
     pub layer: u32,
     pub row: u32,
 }
@@ -138,8 +143,7 @@ pub fn finish(mut graph: TicketGraph) -> TicketGraph {
     let kept: HashSet<String> = graph.nodes.iter().filter(|node| node.stage != TicketStage::Done || linked_to_open.contains(node.id.as_str())).map(|node| node.id.clone()).collect();
     graph.nodes.retain(|node| kept.contains(&node.id));
     graph.edges.retain(|edge| kept.contains(&edge.from) && kept.contains(&edge.to));
-    let open_blockers: HashSet<&str> =
-        graph.edges.iter().filter(|edge| edge.kind == RelationKind::Blocks && stages.get(&edge.from) != Some(&TicketStage::Done)).map(|edge| edge.to.as_str()).collect();
+    let open_blockers: HashSet<&str> = graph.edges.iter().filter(|edge| edge.kind == RelationKind::Blocks && stages.get(&edge.from) != Some(&TicketStage::Done)).map(|edge| edge.to.as_str()).collect();
     let ready: HashSet<String> = graph.nodes.iter().filter(|node| node.stage == TicketStage::Open && !open_blockers.contains(node.id.as_str())).map(|node| node.id.clone()).collect();
     for node in &mut graph.nodes {
         node.ready = ready.contains(&node.id);

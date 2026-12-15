@@ -16,6 +16,8 @@ import {
   SEVEN_DAYS_MS,
   since,
   sumBy,
+  openCodeDays,
+  type OpenCodeUsage,
   type Outlook,
   type ReportedLimits,
   type Totals,
@@ -74,6 +76,62 @@ function Meter({ title, window, fetchedAtMs, windowMs, warnAt }: { title: string
         </>
       )}
     </div>
+  );
+}
+
+function OpenCodeSection({ usage, days, error }: { usage: OpenCodeUsage | null | undefined; days: number; error: string | null }) {
+  const heading = `OpenCode · last ${days} ${days === 1 ? 'day' : 'days'}`;
+  if (error || !usage) {
+    return (
+      <section className="mb-4">
+        <h3 className="font-semibold">{heading}</h3>
+        <p className="text-[12px] text-muted">{error ?? (usage === null ? 'OpenCode is not installed.' : 'Reading…')}</p>
+      </section>
+    );
+  }
+  const { tokens } = usage;
+  return (
+    <section className="mb-4">
+      <h3 className="font-semibold">{heading}</h3>
+      <p className="mb-1 font-mono text-[11px] text-muted">
+        {usage.sessions} sessions · {usage.prompts} prompts · {usage.steps} steps · ${(usage.cost ?? 0).toFixed(2)}
+      </p>
+      <table className="w-full border-collapse font-mono text-[12px]">
+        <thead>
+          <tr className="border-b border-line text-right text-muted">
+            <th className="py-1 pr-3 text-left font-normal">model</th>
+            <th className="py-1 pr-3 font-normal">input</th>
+            <th className="py-1 pr-3 font-normal">output</th>
+            <th className="py-1 pr-3 font-normal">reasoning</th>
+            <th className="py-1 pr-3 font-normal">cache read</th>
+            <th className="py-1 pr-3 font-normal">cost</th>
+            <th className="py-1 font-normal">steps</th>
+          </tr>
+        </thead>
+        <tbody>
+          {usage.models.map((model) => (
+            <tr key={model.model} className="border-b border-line/40 text-right">
+              <td className="max-w-xs truncate py-1 pr-3 text-left">{model.model}</td>
+              <td className="py-1 pr-3">{formatTokens(model.tokens.input)}</td>
+              <td className="py-1 pr-3">{formatTokens(model.tokens.output)}</td>
+              <td className="py-1 pr-3">{formatTokens(model.tokens.reasoning)}</td>
+              <td className="py-1 pr-3 text-muted">{formatTokens(model.tokens.cacheRead)}</td>
+              <td className="py-1 pr-3">${(model.cost ?? 0).toFixed(2)}</td>
+              <td className="py-1">{model.steps}</td>
+            </tr>
+          ))}
+          <tr className="text-right font-semibold">
+            <td className="py-1 pr-3 text-left">total</td>
+            <td className="py-1 pr-3">{formatTokens(tokens.input)}</td>
+            <td className="py-1 pr-3">{formatTokens(tokens.output)}</td>
+            <td className="py-1 pr-3">{formatTokens(tokens.reasoning)}</td>
+            <td className="py-1 pr-3 text-muted">{formatTokens(tokens.cacheRead)}</td>
+            <td className="py-1 pr-3">${(usage.cost ?? 0).toFixed(2)}</td>
+            <td className="py-1">{usage.steps}</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
   );
 }
 
@@ -136,6 +194,8 @@ export function UsageView() {
   const [scope, setScope] = useState<'project' | 'all'>('all');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [openCode, setOpenCode] = useState<OpenCodeUsage | null | undefined>(undefined);
+  const [openCodeError, setOpenCodeError] = useState<string | null>(null);
 
   const load = useCallback(async (): Promise<void> => {
     setLoading(true);
@@ -172,6 +232,17 @@ export function UsageView() {
 
   const now = Date.now();
   const rangeMs = RANGES.find((entry) => entry.id === range)?.ms ?? FIVE_HOURS_MS;
+  const days = openCodeDays(rangeMs);
+  const loadOpenCode = useCallback(async (): Promise<void> => {
+    setOpenCode(undefined);
+    try {
+      setOpenCode(await usageApi.opencode(days));
+      setOpenCodeError(null);
+    } catch (reason) {
+      setOpenCodeError(String(reason));
+    }
+  }, [days]);
+  useEffect(() => void loadOpenCode(), [loadOpenCode]);
   const visible = useMemo(() => {
     const inRange = since(rows, now - rangeMs);
     return scope === 'all' || activeId === null ? inRange : inRange.filter((row) => attribute(row.project, projects).projectId === activeId);
@@ -189,7 +260,10 @@ export function UsageView() {
         <h1 className="text-base font-semibold">Usage</h1>
         <span className="text-muted">Subscription windows, not money.</span>
         <span className="flex-1" />
-        <button type="button" className="rounded border border-line px-2 py-0.5 text-muted hover:text-fg" onClick={() => void load()}>
+        <button type="button" className="rounded border border-line px-2 py-0.5 text-muted hover:text-fg" onClick={() => {
+            void load();
+            void loadOpenCode();
+          }}>
           {loading ? 'Reading…' : 'Refresh'}
         </button>
       </div>
@@ -248,6 +322,7 @@ export function UsageView() {
           );
         }}
       />
+      <OpenCodeSection usage={openCode} days={days} error={openCodeError} />
       <p className="text-[11px] text-muted">"Cache read" is earlier context being re-read, which counts far less against limits than fresh input; the bars and ordering use input, output and cache writes.</p>
     </section>
   );

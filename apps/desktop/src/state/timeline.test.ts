@@ -121,6 +121,12 @@ describe('buildRows', () => {
     expect(hasChildren(state.events, 'other')).toBe(false);
   });
 
+  it('keeps error notices when system events are hidden', () => {
+    const failed: TimelineEvent = { ...base, kind: 'notice', id: 'e', category: 'system', level: 'error', text: 'Free usage limit reached' };
+    const state = run([notice('n', 'x'), failed]);
+    expect(buildRows(state.events, null, new Set(['system'])).map((row) => row.event.id)).toEqual(['e']);
+  });
+
   it('collapses consecutive identical system events into one row with a counter', () => {
     const state = run([notice('1', 'same'), notice('2', 'same'), notice('3', 'same'), notice('4', 'other'), notice('5', 'same')]);
     const rows = buildRows(state.events, null, new Set());

@@ -400,21 +400,19 @@ export function Composer({ projectId, chatId, chat }: { projectId: string; chatI
         onPaste={onPaste}
       />
       <div className="mt-2 flex flex-wrap items-center gap-2">
-        {isMain && (
-          <select
-            aria-label="Provider"
-            className={selectClass}
-            title={PROVIDERS.find((entry) => entry.id === (chat?.provider ?? 'claude'))?.hint}
-            value={chat?.provider ?? 'claude'}
-            onChange={(event) => void setProvider(chatId, event.target.value as ChatProvider)}
-          >
-            {PROVIDERS.map((entry) => (
-              <option key={entry.id} value={entry.id}>
-                {entry.label}
-              </option>
-            ))}
-          </select>
-        )}
+        <select
+          aria-label="Provider"
+          className={selectClass}
+          title={PROVIDERS.find((entry) => entry.id === (chat?.provider ?? 'claude'))?.hint}
+          value={chat?.provider ?? 'claude'}
+          onChange={(event) => void setProvider(chatId, event.target.value as ChatProvider)}
+        >
+          {PROVIDERS.map((entry) => (
+            <option key={entry.id} value={entry.id}>
+              {entry.label}
+            </option>
+          ))}
+        </select>
         {isMain && !opencode && (
           <div className="flex overflow-hidden rounded border border-line" role="group" aria-label="Mode">
             {MODES.map((entry) => (

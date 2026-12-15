@@ -201,6 +201,12 @@ export interface PipelineProposalEvent extends EventBase {
   outcome: 'pending' | 'started' | 'declined';
 }
 
+/** The agent of a Write Stories chat replaced the story document; the screen shows `text` from now on. */
+export interface StoryDraftEvent extends EventBase {
+  kind: 'story_draft';
+  text: string;
+}
+
 export interface RawEvent extends EventBase {
   kind: 'raw';
   sdkType: string;
@@ -227,6 +233,7 @@ export type TimelineEvent =
   | NoticeEvent
   | PipelineRunEvent
   | PipelineProposalEvent
+  | StoryDraftEvent
   | RawEvent;
 
 export type TimelineEventKind = TimelineEvent['kind'];

@@ -3,6 +3,7 @@ import type { RailSection } from '../../state/nav.ts';
 export const SECTIONS: { id: RailSection; label: string; phase: number }[] = [
   { id: 'projects', label: 'Projects', phase: 1 },
   { id: 'graph', label: 'Graph', phase: 4 },
+  { id: 'stories', label: 'Stories', phase: 4 },
   { id: 'activity', label: 'Activity', phase: 4 },
   { id: 'toolkit', label: 'Toolkit', phase: 2 },
   { id: 'usage', label: 'Usage', phase: 4 },

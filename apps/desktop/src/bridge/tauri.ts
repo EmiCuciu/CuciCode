@@ -2,7 +2,7 @@ import { isTauri } from '@tauri-apps/api/core';
 import { commands, type Value } from './bindings.ts';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { open } from '@tauri-apps/plugin-dialog';
-import type { ReportedLimits, UsageRow } from '../features/usage/usageMath.ts';
+import type { OpenCodeUsage, ReportedLimits, UsageRow } from '../features/usage/usageMath.ts';
 import type {
   ChatInfo,
   JsonScriptResult,
@@ -46,6 +46,8 @@ interface SidecarResults {
   'chat.toggleMcpServer': null;
   'chat.rewind': RewindResult;
   'chat.close': null;
+  'stories.setDraft': null;
+  'stories.problems': null;
   'permission.respond': null;
   'sessions.list': SessionSummary[];
   'sessions.messages': TimelineEvent[];
@@ -186,9 +188,14 @@ export const activityApi = {
   append: (entry: ActivityEntry): Promise<void> => done(commands.activityAppend(entry)),
 };
 
+export const notifyApi = {
+  show: (title: string, body: string): Promise<void> => done(commands.notifyUser(title, body)),
+};
+
 export const usageApi = {
   report: (sinceMs: number): Promise<{ limits: ReportedLimits | null; rows: UsageRow[] }> => commands.usageReport(sinceMs),
   limits: (): Promise<ReportedLimits | null> => commands.usageLimits(),
+  opencode: (days: number): Promise<OpenCodeUsage | null> => commands.usageOpencode(days),
 };
 
 export const workflowApi = {

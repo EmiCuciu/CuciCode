@@ -11,7 +11,7 @@ import type {
 
 export type DisplayEvent = Exclude<
   TimelineEvent,
-  { kind: 'stream_delta' | 'tool_result' | 'permission_resolved' | 'status' | 'session_state' | 'rate_limit' | 'pipeline_run' | 'pipeline_proposal' }
+  { kind: 'stream_delta' | 'tool_result' | 'permission_resolved' | 'status' | 'session_state' | 'rate_limit' | 'pipeline_run' | 'pipeline_proposal' | 'story_draft' }
 >;
 
 export interface TimelineState {
@@ -103,6 +103,7 @@ export function applyEvent(state: TimelineState, event: TimelineEvent): Timeline
       return { ...state, rateLimit: event };
     case 'pipeline_run':
     case 'pipeline_proposal':
+    case 'story_draft':
       return state;
     case 'system_init':
       return { ...state, init: event, events: [...state.events, event] };
@@ -145,7 +146,8 @@ export function buildRows(events: DisplayEvent[], parentToolUseId: string | null
   const rows: TimelineRow[] = [];
   let previousKey: string | null = null;
   for (const event of events) {
-    if (event.parentToolUseId !== parentToolUseId || hidden.has(event.category)) {
+    const alwaysShown = event.kind === 'notice' && event.level === 'error';
+    if (event.parentToolUseId !== parentToolUseId || (hidden.has(event.category) && !alwaysShown)) {
       continue;
     }
     const key = collapseKey(event);

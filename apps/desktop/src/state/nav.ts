@@ -2,7 +2,7 @@ import { create } from 'zustand';
 
 export type UsageTab = 'figures' | 'tips';
 
-export type RailSection = 'projects' | 'graph' | 'activity' | 'toolkit' | 'usage' | 'concepts' | 'settings';
+export type RailSection = 'projects' | 'graph' | 'stories' | 'activity' | 'toolkit' | 'usage' | 'concepts' | 'settings';
 
 export const SETTINGS_TABS = ['claude', 'team', 'personal', 'workflow', 'memory', 'addons', 'app', 'about'] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];

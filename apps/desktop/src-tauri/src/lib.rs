@@ -1,9 +1,10 @@
 mod agent_engine;
+mod desktop_notify;
 mod rust_pipelines;
 mod sidecar;
 mod toolkit_watch;
 
-use cucicode_core::{activity, checks, claude_cli, error, git_host, git_ops, memory, paths, project_files, projects, scaffold, secrets, settings, stories, system_env, toolkit, usage};
+use cucicode_core::{activity, checks, claude_cli, error, git_host, git_ops, memory, opencode_usage, paths, project_files, projects, scaffold, secrets, settings, stories, system_env, toolkit, usage};
 use cucicode_orchestration as orchestration;
 
 use std::path::PathBuf;
@@ -34,6 +35,9 @@ where
 }
 
 const PROJECT_PIPELINE_METHODS: [&str; 7] = ["pipeline.list", "pipeline.start", "pipeline.answer", "pipeline.stop", "pipeline.dismiss", "pipeline.proposalRespond", "pipeline.resume"];
+/// A Write Stories chat writes plain prose whatever answer style the user picked, so caveman stays off in it.
+const STYLE_MODE_VARIABLE: &str = "CAVEMAN_DEFAULT_MODE";
+const STYLE_MODE_OFF: &str = "off";
 
 async fn orchestration_context(project: PathBuf) -> AppResult<Option<orchestration::SidecarContext>> {
     blocking(move || orchestration::sidecar_context(&project)).await
@@ -59,11 +63,15 @@ async fn sidecar_request(sidecar: State<'_, Sidecar>, engine: State<'_, agent_en
     }
     if method == "chat.open" {
         let cwd = param_path(&params, "cwd");
-        let environment = blocking(|| {
+        let story_writer = params.get(orchestration::story_tools::STORY_WRITER_FLAG).and_then(Value::as_bool).unwrap_or(false);
+        let environment = blocking(move || {
             let mut environment: std::collections::HashMap<String, String> = system_env::current().into_iter().collect();
             environment.extend(secrets::environment());
             if let Some(dir) = orchestration::shim::python_shim_dir() {
                 orchestration::shim::prepend_path(&mut environment, &dir);
+            }
+            if story_writer {
+                environment.insert(STYLE_MODE_VARIABLE.to_owned(), STYLE_MODE_OFF.to_owned());
             }
             Ok(environment)
         })
@@ -111,6 +119,54 @@ struct OrchestrationOverview {
 #[specta::specta]
 async fn ticket_graph(project_path: PathBuf, project: Option<String>) -> AppResult<cucicode_core::tracker::TicketGraph> {
     blocking(move || orchestration::ticket_graph(&project_path, project.as_deref())).await
+}
+
+/// A story document checked and drawn over the project's tickets: its stories, problems and the graph with the
+/// stories as draft nodes.
+#[derive(serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+struct StoriesPreview {
+    draft: cucicode_core::tracker::draft::Draft,
+    graph: cucicode_core::tracker::TicketGraph,
+}
+
+/// Checks the Write Stories document against the tickets in `base` and lays it out over them.
+#[tauri::command]
+#[specta::specta]
+fn stories_preview(base: cucicode_core::tracker::TicketGraph, text: String) -> StoriesPreview {
+    let known = base.nodes.iter().map(|node| node.id.clone()).collect();
+    let draft = cucicode_core::tracker::draft::parse(&text, &known);
+    let graph = cucicode_core::tracker::draft::preview(&base, &draft);
+    StoriesPreview { draft, graph }
+}
+
+/// Creates and updates the document's tickets in the project's tracker, then links them; the outcome carries the
+/// document with the new ids in place of S1, S2.
+#[tauri::command]
+#[specta::specta]
+async fn stories_publish(project_path: PathBuf, project: Option<String>, text: String) -> AppResult<cucicode_core::tracker::publish::PublishOutcome> {
+    blocking(move || orchestration::publish_stories(&project_path, project.as_deref(), &text)).await
+}
+
+/// The given tickets as a story document, ready to edit and publish back.
+#[tauri::command]
+#[specta::specta]
+async fn stories_load(project_path: PathBuf, project: Option<String>, ids: Vec<String>) -> AppResult<String> {
+    blocking(move || orchestration::load_stories(&project_path, project.as_deref(), &ids)).await
+}
+
+/// The project's unpublished story tabs saved by an earlier run, one section each.
+#[tauri::command]
+#[specta::specta]
+async fn stories_saved(project: PathBuf) -> AppResult<Vec<String>> {
+    blocking(move || cucicode_core::tracker::saved_drafts::load(&cucicode_core::tracker::saved_drafts::drafts_file(&project)?)).await
+}
+
+/// Keeps the project's unpublished story tabs outside the repository; an empty list forgets them.
+#[tauri::command]
+#[specta::specta]
+async fn stories_save(project: PathBuf, sections: Vec<String>) -> AppResult<()> {
+    blocking(move || cucicode_core::tracker::saved_drafts::save(&cucicode_core::tracker::saved_drafts::drafts_file(&project)?, &sections)).await
 }
 
 /// The project's orchestration plugin as the UI shows it: commands, settings, keys (names only), repos and pipelines.
@@ -714,6 +770,12 @@ fn live_limits() -> AppResult<Option<usage::ReportedLimits>> {
 
 #[tauri::command]
 #[specta::specta]
+async fn usage_opencode(days: u32) -> AppResult<Option<opencode_usage::OpenCodeUsage>> {
+    blocking(move || opencode_usage::opencode_usage(&cucicode_agent::Launcher::opencode().program, days)).await
+}
+
+#[tauri::command]
+#[specta::specta]
 async fn usage_limits() -> AppResult<Option<usage::ReportedLimits>> {
     blocking(live_limits).await
 }
@@ -864,6 +926,11 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
     tauri_specta::Builder::<tauri::Wry>::new().dangerously_cast_bigints_to_number().disable_serde_phases().commands(tauri_specta::collect_commands![
         sidecar_request,
         ticket_graph,
+        stories_preview,
+        stories_publish,
+        stories_load,
+        stories_saved,
+        stories_save,
         orchestration_view,
         orchestration_set_value,
         orchestration_personal,
@@ -924,6 +991,8 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         activity_append,
         activity_list,
         usage_limits,
+        usage_opencode,
+        desktop_notify::notify_user,
         toolkit_scan,
         toolkit_watch,
         mcp_health,

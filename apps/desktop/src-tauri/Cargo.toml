@@ -34,5 +34,8 @@ specta-typescript.workspace = true
 tauri-specta.workspace = true
 notify = "=8.2.2"
 
+[target.'cfg(windows)'.dependencies]
+tauri-winrt-notification = "=0.8.1"
+
 [lints]
 workspace = true

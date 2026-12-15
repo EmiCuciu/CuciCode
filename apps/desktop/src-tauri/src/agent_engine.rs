@@ -9,6 +9,7 @@ use cucicode_agent::opencode::wants_opencode;
 use cucicode_agent::opencode_sessions::is_opencode_session;
 use cucicode_agent::session::Launcher;
 use cucicode_core::settings;
+use cucicode_orchestration::story_tools::{first_provider, StoryDrafts};
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -22,6 +23,9 @@ const RUST_ENGINE: &str = "rust";
 const SESSIONS_LIST: &str = "sessions.list";
 const PERMISSION_RESPOND: &str = "permission.respond";
 const CHAT_CLOSE: &str = "chat.close";
+const SET_DRAFT: &str = "stories.setDraft";
+const STORY_DRAFT_KIND: &str = "story_draft";
+const STORY_DRAFT_CATEGORY: &str = "system";
 const VERBATIM_PREFIX: &str = r"\\?\";
 const BUNDLED_CLAUDE: &str = if cfg!(windows) { "claude.exe" } else { "claude" };
 const BUNDLED_SDK_SCOPE: &str = "sidecar/node_modules/@anthropic-ai";
@@ -42,6 +46,7 @@ pub struct AgentEngine {
     engine: Mutex<Option<Arc<Engine>>>,
     pipelines: Mutex<Option<Arc<RustPipelines>>>,
     owners: Mutex<HashMap<String, Owner>>,
+    drafts: Arc<StoryDrafts>,
 }
 
 fn platform_package_dir() -> String {
@@ -72,7 +77,15 @@ fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 impl AgentEngine {
     pub fn new(app: AppHandle) -> Self {
-        Self { app, engine: Mutex::new(None), pipelines: Mutex::new(None), owners: Mutex::new(HashMap::new()) }
+        let events = app.clone();
+        let drafts = StoryDrafts::new(Arc::new(move |chat_id: &str, text: &str| {
+            let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|elapsed| elapsed.as_millis() as f64).unwrap_or_default();
+            let event = serde_json::json!({ "kind": STORY_DRAFT_KIND, "id": format!("story:{ts}"), "ts": ts, "category": STORY_DRAFT_CATEGORY, "parentToolUseId": null, "text": text });
+            if let Err(error) = events.emit(SIDECAR_EVENT, serde_json::json!({ "chatId": chat_id, "event": event })) {
+                log::warn!("failed to forward a story draft: {error}");
+            }
+        }));
+        Self { app, engine: Mutex::new(None), pipelines: Mutex::new(None), owners: Mutex::new(HashMap::new()), drafts }
     }
 
     fn pipelines(&self) -> Option<Arc<RustPipelines>> {
@@ -130,10 +143,11 @@ impl AgentEngine {
             },
         });
         let config = EngineConfig { launcher: self.launcher(), host_env: Vec::new(), projects_root: None };
-        let mut engine = Engine::new(config, emit);
+        let mut providers = vec![self.drafts.provider()];
         if let Some(pipelines) = self.pipelines() {
-            engine = engine.with_tools(pipelines.tool_provider());
+            providers.push(pipelines.tool_provider());
         }
+        let engine = Engine::new(config, emit).with_tools(first_provider(providers));
         let engine = Arc::new(engine);
         slot.replace(Arc::clone(&engine));
         engine
@@ -157,6 +171,10 @@ impl AgentEngine {
             if let Some(answer) = self.started_pipelines().and_then(|pipelines| pipelines.respond(params)) {
                 return Some(answer);
             }
+        }
+        if method == SET_DRAFT {
+            self.drafts.set(chat_id(params)?, params.get("text").and_then(Value::as_str).unwrap_or_default());
+            return Self::rust_chosen().await.then_some(Ok(Value::Null));
         }
         if method == CHAT_CLOSE {
             if let (Some(pipelines), Some(id)) = (self.started_pipelines(), chat_id(params)) {

@@ -19,7 +19,8 @@ const CLOSED_STATE_NAME: &str = "Closed";
 const MAX_PAGES: usize = 10;
 const ISSUES_QUERY: &str = "query($owner: String!, $name: String!, $cursor: String) { repository(owner: $owner, name: $name) { nameWithOwner issues(first: 50, after: $cursor, states: [OPEN], orderBy: { field: UPDATED_AT, direction: DESC }) { pageInfo { hasNextPage endCursor } nodes { ...Ticket parent { ...Ticket } subIssues(first: 50) { nodes { ...Ticket } } blockedBy(first: 25) { nodes { ...Ticket } } } } } } fragment Ticket on Issue { number title url state labels(first: 10) { nodes { name } } }";
 
-fn gh(repo: &Path, args: &[&str]) -> AppResult<String> {
+/// Runs `gh` with `args` in `repo` and returns what it printed.
+pub fn gh(repo: &Path, args: &[&str]) -> AppResult<String> {
     let mut command = Command::new("gh");
     command.env_clear().envs(crate::system_env::current()).args(args).current_dir(repo).stdin(Stdio::null());
     #[cfg(windows)]
@@ -80,6 +81,7 @@ pub fn node(issue: &Value) -> TicketNode {
         url: Some(text(issue, "url")).filter(|url| !url.is_empty()),
         labels,
         ready: false,
+        draft: false,
         layer: 0,
         row: 0,
     }
@@ -124,7 +126,8 @@ pub fn read(repo: &Path) -> AppResult<TicketGraph> {
     let mut issues = Vec::new();
     let mut cursor: Option<String> = None;
     for _ in 0..MAX_PAGES {
-        let mut args = vec!["api".to_owned(), "graphql".to_owned(), "-f".to_owned(), format!("query={ISSUES_QUERY}"), "-f".to_owned(), format!("owner={owner}"), "-f".to_owned(), format!("name={name}")];
+        let mut args =
+            vec!["api".to_owned(), "graphql".to_owned(), "-f".to_owned(), format!("query={ISSUES_QUERY}"), "-f".to_owned(), format!("owner={owner}"), "-f".to_owned(), format!("name={name}")];
         if let Some(cursor) = &cursor {
             args.extend(["-f".to_owned(), format!("cursor={cursor}")]);
         }
