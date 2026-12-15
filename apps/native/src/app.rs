@@ -569,7 +569,14 @@ impl AppView {
         let chat = cx.new(|cx| ChatView::new(chat_id.clone(), project.path.clone(), project.name.clone(), bridge, window, cx));
         self.attach_dock(&chat, &chat_id, &project.id, cx);
         self.tabs.open(Tab { chat_id, project_id: project.id.clone(), payload: chat.clone() });
-        chat.update(cx, |chat, cx| chat.set_title(Some(title.to_owned()), cx));
+        let (defaults, prewarm) = (self.defaults.clone(), self.preferences.prewarm);
+        chat.update(cx, |chat, cx| {
+            chat.set_title(Some(title.to_owned()), cx);
+            chat.apply_defaults(&defaults, window, cx);
+            if prewarm {
+                chat.prewarm(window, cx);
+            }
+        });
         Some(chat)
     }
 
