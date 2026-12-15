@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canvasSize, edgeEnds, edgePath, fitting, LAYER_GAP, MARGIN, MAX_SCALE, NODE_HEIGHT, NODE_WIDTH, nodeOrigin, panned, ROW_GAP, wheelFactor, zoomed } from './ticketGraphLogic.ts';
+import { canvasSize, isMouseWheel, midpoint, tone, edgeEnds, edgePath, fitting, LAYER_GAP, MARGIN, MAX_SCALE, NODE_HEIGHT, NODE_WIDTH, nodeOrigin, panned, ROW_GAP, wheelFactor, zoomed } from './ticketGraphLogic.ts';
 
 const node = (id: string, layer: number, row: number) => ({ id, layer, row });
 
@@ -41,5 +41,33 @@ describe('ticket graph camera', () => {
   it('fits the whole graph, centred and never enlarged', () => {
     expect(fitting({ width: 400, height: 100 }, { width: 200, height: 200 })).toEqual({ x: 0, y: 75, scale: 0.5 });
     expect(fitting({ width: 100, height: 100 }, { width: 1000, height: 1000 }).scale).toBe(1);
+  });
+});
+
+describe('ticket tone', () => {
+  it('colours a ticket by what holds it up', () => {
+    const nodes = [
+      { id: 'D', stage: 'done' as const, ready: false },
+      { id: 'R', stage: 'open' as const, ready: true },
+      { id: 'S', stage: 'started' as const, ready: false },
+      { id: 'B', stage: 'open' as const, ready: false },
+      { id: 'X', stage: 'open' as const, ready: false },
+    ];
+    const edges = [
+      { from: 'R', to: 'B', kind: 'blocks' as const },
+      { from: 'D', to: 'X', kind: 'blocks' as const },
+      { from: 'S', to: 'X', kind: 'related' as const },
+    ];
+    expect(nodes.map((node) => tone({ nodes, edges }, node))).toEqual(['done', 'ready', 'related', 'blocked', 'related']);
+    expect(midpoint({ x: 0, y: 0 }, { x: 10, y: 20 })).toEqual({ x: 5, y: 10 });
+  });
+});
+
+describe('wheel source', () => {
+  it('tells a mouse wheel from a touchpad', () => {
+    expect(isMouseWheel({ deltaX: 0, deltaMode: 0, wheelDeltaY: -120 })).toBe(true);
+    expect(isMouseWheel({ deltaX: 0, deltaMode: 1 })).toBe(true);
+    expect(isMouseWheel({ deltaX: 0, deltaMode: 0, wheelDeltaY: -7 })).toBe(false);
+    expect(isMouseWheel({ deltaX: 3, deltaMode: 0, wheelDeltaY: 120 })).toBe(false);
   });
 });

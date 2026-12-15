@@ -1,39 +1,40 @@
 import { type PointerEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { openUrl } from '@tauri-apps/plugin-opener';
-import { commands, type RelationKind, type TicketGraph, type TicketNode, type TicketStage } from '../../bridge/bindings.ts';
+import { commands, type RelationKind, type TicketGraph, type TicketNode } from '../../bridge/bindings.ts';
 import { useApp } from '../../state/store.ts';
-import { type Camera, canvasSize, edgeEnds, edgePath, fitting, NATURAL, NODE_HEIGHT, NODE_WIDTH, nodeOrigin, panned, wheelFactor, ZOOM_STEP, zoomed } from './ticketGraphLogic.ts';
+import { type Camera, canvasSize, EDGE_LABEL, edgeEnds, isMouseWheel, midpoint, type Tone, tone, edgePath, fitting, NATURAL, NODE_HEIGHT, NODE_WIDTH, nodeOrigin, panned, wheelFactor, ZOOM_STEP, zoomed } from './ticketGraphLogic.ts';
 
-const STAGE_TONE: Record<TicketStage, string> = { open: 'var(--color-muted)', started: 'var(--color-warn)', done: 'var(--color-ok)' };
-const EDGE_TONE: Record<RelationKind, string> = { blocks: 'var(--color-fg)', subtask: 'var(--color-accent)', related: 'var(--color-muted)' };
-const LEGEND: [string, string][] = [
-  ['Blocks', 'solid arrow'],
-  ['Sub-task', 'arrow from the parent'],
-  ['Related', 'dashed line'],
-  ['Ready', 'outlined: nothing open blocks it'],
-  ['Move', 'wheel zooms, drag with the wheel held or with Pan on'],
+const TONE_COLOR: Record<Tone, string> = { blocked: 'var(--color-bad)', ready: 'var(--color-ok)', done: 'var(--color-accent)', related: 'var(--color-warn)', settled: 'var(--color-muted)' };
+const EDGE_TONE: Record<RelationKind, string> = { blocks: 'var(--color-bad)', subtask: 'var(--color-fg)', related: 'var(--color-warn)' };
+const TONES: [Tone, string, string][] = [
+  ['blocked', 'Blocked', 'waits for a ticket that is not done'],
+  ['ready', 'Ready', 'open, nothing unfinished blocks it: it can start now'],
+  ['done', 'Done', 'implemented or finished'],
+  ['related', 'Related', 'in progress, linked to others only as related'],
+  ['settled', 'In progress', 'being worked on, nothing blocks it'],
 ];
+const LABEL_MIN_SCALE = 0.45;
 const MIDDLE_BUTTON = 1;
 const LEFT_BUTTON = 0;
 
 type Loaded = { kind: 'loading' } | { kind: 'graph'; graph: TicketGraph } | { kind: 'failed'; error: string };
 
-function TicketBox({ node, clickable }: { node: TicketNode; clickable: boolean }) {
+function TicketBox({ node, kind, clickable }: { node: TicketNode; kind: Tone; clickable: boolean }) {
   const origin = nodeOrigin(node);
-  const tone = STAGE_TONE[node.stage];
+  const color = TONE_COLOR[kind];
   return (
     <button
       type="button"
       title={node.url ? `Open ${node.id}` : node.title}
       disabled={!node.url || !clickable}
       onClick={() => node.url && void openUrl(node.url).catch(() => undefined)}
-      className={`absolute overflow-hidden rounded bg-raised py-1.5 pr-2 pl-3 text-left ${node.ready ? 'border-2 border-accent' : 'border border-line'} enabled:hover:bg-panel ${clickable ? '' : 'pointer-events-none'}`}
-      style={{ left: origin.x, top: origin.y, width: NODE_WIDTH, height: NODE_HEIGHT }}
+      className={`absolute overflow-hidden rounded bg-raised py-1.5 pr-2 pl-3 text-left border-[1.5px] enabled:hover:bg-panel ${clickable ? '' : 'pointer-events-none'}`}
+      style={{ left: origin.x, top: origin.y, width: NODE_WIDTH, height: NODE_HEIGHT, borderColor: color }}
     >
-      <span className="absolute top-0 bottom-0 left-0 w-1" style={{ background: tone }} />
+      <span className="absolute top-0 bottom-0 left-0 w-1" style={{ background: color }} />
       <span className="flex gap-2 text-[11px]">
         <span className="font-semibold">{node.id}</span>
-        <span style={{ color: tone }}>{node.state}</span>
+        <span className="text-muted">{node.state}</span>
       </span>
       <span className="line-clamp-2 text-[12px]">{node.title}</span>
     </button>
@@ -67,9 +68,22 @@ function Graph({ graph, camera, clickable }: { graph: TicketGraph; camera: Camer
             />
           ) : null;
         })}
+        {camera.scale >= LABEL_MIN_SCALE &&
+          graph.edges.map((edge) => {
+            const ends = edgeEnds(graph, edge);
+            if (!ends) {
+              return null;
+            }
+            const at = midpoint(ends.from, ends.to);
+            return (
+              <text key={`label-${edge.from}-${edge.to}-${edge.kind}`} x={at.x} y={at.y} textAnchor="middle" dominantBaseline="middle" fontSize={10} fill={EDGE_TONE[edge.kind]} stroke="var(--color-bg)" strokeWidth={4} paintOrder="stroke">
+                {EDGE_LABEL[edge.kind]}
+              </text>
+            );
+          })}
       </svg>
       {graph.nodes.map((node) => (
-        <TicketBox key={node.id} node={node} clickable={clickable} />
+        <TicketBox key={node.id} node={node} kind={tone(graph, node)} clickable={clickable} />
       ))}
     </div>
   );
@@ -172,8 +186,9 @@ export function TicketGraphView() {
           </div>
         )}
         <div className="flex flex-wrap gap-4 text-[11px]">
-          {LEGEND.map(([name, meaning]) => (
-            <span key={name}>
+          {TONES.map(([kind, name, meaning]) => (
+            <span key={kind} className="flex items-center gap-1">
+              <span className="inline-block size-2.5 rounded-sm" style={{ background: TONE_COLOR[kind] }} />
               <span className="font-semibold">{name}</span> <span className="text-muted">{meaning}</span>
             </span>
           ))}
@@ -184,6 +199,11 @@ export function TicketGraphView() {
         className={`relative min-h-0 flex-1 overflow-hidden ${dragging ? 'cursor-grabbing' : panning ? 'cursor-grab' : ''}`}
         onWheel={(event) => {
           if (!hasGraph) {
+            return;
+          }
+          const native = event.nativeEvent as WheelEvent & { wheelDeltaY?: number };
+          if (!event.ctrlKey && !isMouseWheel({ deltaX: event.deltaX, deltaMode: event.deltaMode, wheelDeltaY: native.wheelDeltaY })) {
+            setCamera((current) => panned(current, -event.deltaX, -event.deltaY));
             return;
           }
           const bounds = event.currentTarget.getBoundingClientRect();
