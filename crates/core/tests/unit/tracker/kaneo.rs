@@ -55,3 +55,15 @@ fn relations_become_edges_by_ticket_id() {
     assert_eq!(found[0], TicketEdge { from: "NEX-1".into(), to: "NEX-2".into(), kind: RelationKind::Blocks });
     assert_eq!(found[1].kind, RelationKind::Subtask);
 }
+
+#[test]
+fn a_column_named_like_a_finished_state_counts_as_done() {
+    let columns = parse_columns(&json!([
+        { "slug": "to-do", "name": "To do", "position": 0 },
+        { "slug": "in-progress", "name": "In progress", "position": 1 },
+        { "slug": "implemented", "name": "Implemented", "position": 2 },
+        { "slug": "archive", "name": "Archive", "position": 3, "isFinal": true }
+    ]));
+    let task = |status: &str| node(&json!({ "id": "t", "number": 1, "title": "T", "status": status }), "nex", &columns, None).stage;
+    assert_eq!((task("in-progress"), task("implemented"), task("archive")), (TicketStage::Started, TicketStage::Done, TicketStage::Done));
+}

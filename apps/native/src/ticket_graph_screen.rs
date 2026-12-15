@@ -1,19 +1,21 @@
 //! The Ticket graph screen: the selected project's tickets from its tracker (Kaneo or GitHub Issues) as boxes in layers,
-//! with arrows for what blocks what, which ticket contains which, and related tickets. Tickets that can start now are
-//! outlined; clicking a box opens the ticket in the browser. The wheel zooms around the pointer; dragging with the
-//! wheel held, or with the left button while Pan is on, moves the graph.
+//! with labelled arrows for what blocks what, which ticket contains which, and related tickets. A ticket is red when
+//! something unfinished blocks it, green when it can start now, blue when it is done and yellow when it is only related
+//! to others; clicking a box opens the ticket in the browser. A mouse wheel zooms around the pointer and a touchpad
+//! scrolls the graph in both directions (pinch or Ctrl zooms); dragging with the wheel held, or with the left button
+//! while Pan is on, moves it too.
 
 use std::path::PathBuf;
 
-use cucicode_core::tracker::{RelationKind, TicketGraph, TicketNode, TicketStage};
+use cucicode_core::tracker::{RelationKind, TicketGraph, TicketNode};
 use gpui_kit::component::button::Button;
 use gpui_kit::component::{h_flex, v_flex, ActiveTheme, Disableable, Selectable, Sizable, StyledExt, Theme};
 use gpui_kit::{
-    canvas, div, point, prelude::*, px, Bounds, Context, CursorStyle, Hsla, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, PathBuilder, Pixels, Point, Render, ScrollEvent,
+    canvas, div, point, prelude::*, px, Bounds, Context, CursorStyle, Hsla, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, PathBuilder, PinchEvent, Pixels, Point, Render, ScrollDelta, ScrollEvent,
     Window,
 };
 
-use crate::ticket_graph::{canvas_size, edge_ends, node_origin, Camera, NODE_HEIGHT, NODE_WIDTH, ZOOM_STEP};
+use crate::ticket_graph::{canvas_size, edge_ends, edge_label, midpoint, node_origin, tone, Camera, Tone, NODE_HEIGHT, NODE_WIDTH, ZOOM_STEP};
 
 const SCREEN_TITLE: &str = "Ticket graph";
 const NO_PROJECT_TEXT: &str = "Select a project to see how its tickets link.";
@@ -23,18 +25,23 @@ const REFRESH_LABEL: &str = "Refresh";
 const PAN_LABEL: &str = "Pan";
 const PAN_TOOLTIP: &str = "Drag the graph with the left button; dragging with the wheel held works without it";
 const FIT_LABEL: &str = "Fit";
-const LEGEND: [(&str, &str); 5] = [
-    ("Blocks", "solid arrow"),
-    ("Sub-task", "arrow from the parent"),
-    ("Related", "dashed line"),
-    ("Ready", "outlined: nothing open blocks it"),
-    ("Move", "wheel zooms, drag with the wheel held or with Pan on"),
+const TONES: [(Tone, &str, &str); 5] = [
+    (Tone::Blocked, "Blocked", "waits for a ticket that is not done"),
+    (Tone::Ready, "Ready", "open, nothing unfinished blocks it: it can start now"),
+    (Tone::Done, "Done", "implemented or finished"),
+    (Tone::Related, "Related", "in progress, linked to others only as related"),
+    (Tone::Settled, "In progress", "being worked on, nothing blocks it"),
 ];
 const EDGE_WIDTH: f32 = 1.6;
 const ARROW_SIZE: f32 = 7.0;
 const DASH: f32 = 5.0;
 const CURVE_PULL: f32 = 0.45;
-const READY_BORDER: f32 = 2.0;
+const TONE_BORDER: f32 = 1.5;
+const SWATCH: f32 = 10.0;
+const LABEL_WIDTH: f32 = 60.0;
+const LABEL_HEIGHT: f32 = 16.0;
+const LABEL_FONT: f32 = 10.0;
+const LABEL_MIN_SCALE: f32 = 0.45;
 const STAGE_STRIPE: f32 = 4.0;
 const BOX_PADDING: f32 = 8.0;
 const ID_FONT: f32 = 11.0;
@@ -137,11 +144,21 @@ impl TicketGraphView {
     }
 
     fn wheel(&mut self, event: &ScrollEvent, cx: &mut Context<Self>) {
-        let delta = f32::from(event.delta.pixel_delta(px(WHEEL_LINE)).y);
-        if delta.abs() <= f32::EPSILON {
+        let delta = event.delta.pixel_delta(px(WHEEL_LINE));
+        let (dx, dy) = (f32::from(delta.x), f32::from(delta.y));
+        let touchpad = matches!(event.delta, ScrollDelta::Pixels(_));
+        if touchpad && !event.modifiers.control {
+            self.camera = self.camera.panned(dx, dy);
+        } else if dy.abs() > f32::EPSILON {
+            self.camera = self.camera.zoomed(ZOOM_STEP.powf(dy / WHEEL_NOTCH), self.viewport_point(event.position));
+        } else {
             return;
         }
-        self.camera = self.camera.zoomed(ZOOM_STEP.powf(delta / WHEEL_NOTCH), self.viewport_point(event.position));
+        cx.notify();
+    }
+
+    fn pinch(&mut self, event: &PinchEvent, cx: &mut Context<Self>) {
+        self.camera = self.camera.zoomed(1.0 + event.delta, self.viewport_point(event.position));
         cx.notify();
     }
 
@@ -189,7 +206,18 @@ impl TicketGraphView {
         };
         let has_graph = matches!(&self.loaded, Loaded::Graph(graph) if !graph.nodes.is_empty());
         let zoom = format!("{:.0}%", self.camera.scale * PERCENT);
-        let legend = LEGEND.iter().map(|(name, meaning)| h_flex().gap_1().child(div().font_semibold().child(*name)).child(div().text_color(muted).child(*meaning)));
+        let theme = cx.theme();
+        let legend: Vec<_> = TONES
+            .iter()
+            .map(|(kind, name, meaning)| {
+                h_flex()
+                    .gap_1()
+                    .items_center()
+                    .child(div().size(px(SWATCH)).rounded_sm().bg(tone_color(*kind, theme)))
+                    .child(div().font_semibold().child(*name))
+                    .child(div().text_color(muted).child(*meaning))
+            })
+            .collect();
         v_flex()
             .gap_2()
             .px_6()
@@ -223,29 +251,64 @@ impl TicketGraphView {
             )
             .child(h_flex().gap_2().flex_wrap().children(projects))
             .child(h_flex().gap_4().flex_wrap().text_xs().children(legend))
+
     }
 }
 
-fn stage_color(stage: TicketStage, theme: &Theme) -> Hsla {
-    match stage {
-        TicketStage::Done => theme.success,
-        TicketStage::Started => theme.warning,
-        TicketStage::Open => theme.muted_foreground,
+fn tone_color(kind: Tone, theme: &Theme) -> Hsla {
+    match kind {
+        Tone::Blocked => theme.danger,
+        Tone::Ready => theme.success,
+        Tone::Done => theme.info,
+        Tone::Related => theme.warning,
+        Tone::Settled => theme.muted_foreground,
     }
 }
 
 fn edge_color(kind: RelationKind, theme: &Theme) -> Hsla {
     match kind {
-        RelationKind::Blocks => theme.foreground.opacity(0.7),
-        RelationKind::Subtask => theme.primary.opacity(0.8),
-        RelationKind::Related => theme.muted_foreground.opacity(0.7),
+        RelationKind::Blocks => theme.danger.opacity(0.75),
+        RelationKind::Subtask => theme.foreground.opacity(0.6),
+        RelationKind::Related => theme.warning.opacity(0.7),
     }
 }
 
-fn node_box(index: usize, node: &TicketNode, camera: Camera, clickable: bool, theme: &Theme) -> impl IntoElement {
+fn edge_labels(graph: &TicketGraph, camera: Camera, theme: &Theme) -> Vec<gpui_kit::AnyElement> {
+    if camera.scale < LABEL_MIN_SCALE {
+        return Vec::new();
+    }
+    let scale = camera.scale;
+    graph
+        .edges
+        .iter()
+        .filter_map(|edge| {
+            let (from, to) = edge_ends(graph, edge)?;
+            let (x, y) = midpoint(camera.to_screen(from), camera.to_screen(to));
+            Some(
+                div()
+                    .absolute()
+                    .left(px(x - LABEL_WIDTH * scale / 2.0))
+                    .top(px(y - LABEL_HEIGHT * scale / 2.0))
+                    .w(px(LABEL_WIDTH * scale))
+                    .h(px(LABEL_HEIGHT * scale))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_sm()
+                    .bg(theme.background)
+                    .text_size(px(LABEL_FONT * scale))
+                    .text_color(edge_color(edge.kind, theme).opacity(1.0))
+                    .child(edge_label(edge.kind))
+                    .into_any_element(),
+            )
+        })
+        .collect()
+}
+
+fn node_box(index: usize, node: &TicketNode, kind: Tone, camera: Camera, clickable: bool, theme: &Theme) -> impl IntoElement {
     let (x, y) = camera.to_screen(node_origin(node));
     let scale = camera.scale;
-    let tone = stage_color(node.stage, theme);
+    let tone = tone_color(kind, theme);
     let url = node.url.clone().filter(|_| clickable);
     let title: String = node.title.lines().next().unwrap_or_default().to_owned();
     div()
@@ -259,13 +322,12 @@ fn node_box(index: usize, node: &TicketNode, camera: Camera, clickable: bool, th
         .pl(px((BOX_PADDING + STAGE_STRIPE) * scale))
         .rounded_md()
         .bg(theme.secondary)
-        .border_color(if node.ready { theme.primary } else { theme.border })
-        .when(node.ready, |card| card.border(px(READY_BORDER)))
-        .when(!node.ready, |card| card.border_1())
+        .border(px(TONE_BORDER))
+        .border_color(tone.opacity(0.8))
         .overflow_hidden()
         .child(div().absolute().left_0().top_0().bottom_0().w(px(STAGE_STRIPE * scale)).bg(tone))
         .when_some(url, |card, url| card.cursor_pointer().on_click(move |_, _, cx| cx.open_url(&url)))
-        .child(h_flex().gap_2().text_size(px(ID_FONT * scale)).child(div().font_semibold().child(node.id.clone())).child(div().text_color(tone).child(node.state.clone())))
+        .child(h_flex().gap_2().text_size(px(ID_FONT * scale)).child(div().font_semibold().child(node.id.clone())).child(div().text_color(theme.muted_foreground).child(node.state.clone())))
         .child(div().text_size(px(TITLE_FONT * scale)).line_clamp(TITLE_LINES).child(title))
 }
 
@@ -356,8 +418,8 @@ impl Render for TicketGraphView {
             Loaded::Failed(error) => div().p_6().text_color(bad).child(error.clone()).into_any_element(),
             Loaded::Graph(graph) if graph.nodes.is_empty() => div().p_6().text_color(muted).child(EMPTY_TEXT).into_any_element(),
             Loaded::Graph(graph) => {
-                let boxes: Vec<_> = graph.nodes.iter().enumerate().map(|(index, node)| node_box(index, node, camera, clickable, theme).into_any_element()).collect();
-                div().absolute().top_0().left_0().size_full().child(arrows(graph, camera, theme)).children(boxes).into_any_element()
+                let boxes: Vec<_> = graph.nodes.iter().enumerate().map(|(index, node)| node_box(index, node, tone(graph, node), camera, clickable, theme).into_any_element()).collect();
+                div().absolute().top_0().left_0().size_full().child(arrows(graph, camera, theme)).children(edge_labels(graph, camera, theme)).children(boxes).into_any_element()
             }
         };
         let grabbing = self.drag.is_some();
@@ -371,6 +433,7 @@ impl Render for TicketGraphView {
             .border_color(theme.border)
             .when(self.panning || grabbing, |body| body.cursor(if grabbing { CursorStyle::ClosedHand } else { CursorStyle::OpenHand }))
             .on_scroll(cx.listener(|view, event: &ScrollEvent, _, cx| view.wheel(event, cx)))
+            .on_pinch(cx.listener(|view, event: &PinchEvent, _, cx| view.pinch(event, cx)))
             .on_mouse_down(MouseButton::Middle, cx.listener(|view, event: &MouseDownEvent, _, cx| view.start_drag(event, cx)))
             .on_mouse_down(
                 MouseButton::Left,

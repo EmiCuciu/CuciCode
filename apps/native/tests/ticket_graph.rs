@@ -38,3 +38,25 @@ fn zooming_keeps_the_point_under_the_cursor_and_fitting_centres_the_graph() {
     assert!((fit.x - 0.0).abs() < f32::EPSILON && (fit.y - 75.0).abs() < f32::EPSILON);
     assert_eq!(Camera::fitting((100.0, 100.0), (1000.0, 1000.0)).scale, 1.0);
 }
+
+#[test]
+fn a_ticket_is_coloured_by_what_holds_it_up() {
+    use cucicode_native::ticket_graph::{tone, Tone};
+    let mut done = node("D", 0, 0);
+    done.stage = TicketStage::Done;
+    let mut ready = node("R", 0, 1);
+    ready.ready = true;
+    let mut started = node("S", 0, 2);
+    started.stage = TicketStage::Started;
+    let graph = TicketGraph {
+        nodes: vec![done, ready, started, node("B", 1, 0), node("X", 1, 1)],
+        edges: vec![
+            TicketEdge { from: "R".into(), to: "B".into(), kind: RelationKind::Blocks },
+            TicketEdge { from: "D".into(), to: "X".into(), kind: RelationKind::Blocks },
+            TicketEdge { from: "S".into(), to: "X".into(), kind: RelationKind::Related },
+        ],
+        ..TicketGraph::default()
+    };
+    let tones: Vec<Tone> = graph.nodes.iter().map(|node| tone(&graph, node)).collect();
+    assert_eq!(tones, vec![Tone::Done, Tone::Ready, Tone::Related, Tone::Blocked, Tone::Related]);
+}
