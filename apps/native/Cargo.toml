@@ -1,6 +1,6 @@
 [package]
 name = "cucicode-native"
-version = "0.3.11"
+version = "0.3.12"
 edition = "2021"
 publish = false
 license = "MIT"
@@ -28,7 +28,7 @@ ureq = "=3.5.2"
 minisign-verify = "=0.3.0"
 
 [target.'cfg(windows)'.dependencies]
-notify-rust = { version = "=4.19.0", default-features = false }
+tauri-winrt-notification = "=0.8.1"
 
 [build-dependencies]
 embed-resource = "=3.0.12"

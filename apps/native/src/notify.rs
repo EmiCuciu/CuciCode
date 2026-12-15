@@ -1,8 +1,11 @@
 //! System notifications for a chat that finished a turn or waits for the person, sent only while the window is not in
-//! front. `notice_for` decides; `send` shows a Windows toast.
+//! front. `notice_for` decides; `send` shows a Windows toast, and a click on it comes back through `clicks`.
+
+use std::sync::OnceLock;
 
 use cucicode_agent::events::TimelineEvent;
 use gpui_kit::{App, Entity, Window};
+use tokio::sync::mpsc;
 
 use crate::chat::ChatView;
 use crate::timeline::RunState;
@@ -33,11 +36,27 @@ pub fn notice_for(before: RunState, after: RunState, window_active: bool, chat_t
     }
 }
 
+static CLICKED: OnceLock<mpsc::UnboundedSender<()>> = OnceLock::new();
+
+/// The clicks on the notifications this process shows, one `()` per click. Only the first caller receives them.
+pub fn clicks() -> mpsc::UnboundedReceiver<()> {
+    let (sender, receiver) = mpsc::unbounded_channel();
+    CLICKED.set(sender).ok();
+    receiver
+}
+
 /// Shows the notification without blocking the caller; a failure is logged, never raised.
 #[cfg(windows)]
 pub fn send(notice: Notice) {
+    use tauri_winrt_notification::Toast;
     std::thread::spawn(move || {
-        if let Err(error) = notify_rust::Notification::new().summary(notice.title).body(&notice.body).show() {
+        let report_click = |_: Option<String>| {
+            if let Some(clicked) = CLICKED.get() {
+                clicked.send(()).ok();
+            }
+            Ok(())
+        };
+        if let Err(error) = Toast::new(Toast::POWERSHELL_APP_ID).title(notice.title).text1(&notice.body).on_activated(report_click).show() {
             log::warn!("showing a notification failed: {error}");
         }
     });

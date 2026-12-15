@@ -14,14 +14,11 @@ use gpui_kit::base::{HandleEdge, TestSupportExt};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{h_flex, resize_handle, v_flex, ActiveTheme, Icon, IconName, Selectable, Sizable, StyledExt, WindowExt};
-use gpui_kit::{div, prelude::*, px, AnimationExt, AnyElement, Axis, Context, DragMoveEvent, Entity, FocusHandle, IntoElement, PathPromptOptions, Render, Window};
+use gpui_kit::{div, prelude::*, px, AnimationExt, AnyElement, App, Axis, Context, DragMoveEvent, Entity, FocusHandle, IntoElement, PathPromptOptions, Render, Window};
 use serde_json::json;
 use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::addons_screen::AddonsView;
-use crate::personal_screen::PersonalView;
-use crate::ticket_graph_screen::TicketGraphView;
-use crate::team_plugin_screen::{TeamPluginEvent, TeamPluginView};
 use crate::bridge::{Bridge, ChatEvent};
 use crate::chat::{ChatRequest, ChatView};
 use crate::inbox::{self, WaitingChat};
@@ -29,10 +26,11 @@ use crate::info::parse_sessions;
 use crate::nav::Screen;
 use crate::notify;
 use crate::panel_edge::PanelEdge;
+use crate::personal_screen::PersonalView;
 use crate::pipelines::bar::PluginBar;
 use crate::pipelines::dock::RunDock;
-use crate::pipelines::drawer::{DRAWER_MAX_WIDTH, DRAWER_MIN_WIDTH, DRAWER_WIDTH};
 use crate::pipelines::drawer::drawer;
+use crate::pipelines::drawer::{DRAWER_MAX_WIDTH, DRAWER_MIN_WIDTH, DRAWER_WIDTH};
 use crate::pipelines::hub::{DrawerTab, Hub, HubEvent, Overlay, ProjectRef};
 use crate::pipelines::logic::is_run_chat;
 use crate::pipelines::report::report_overlay;
@@ -41,9 +39,12 @@ use crate::session_list::{delete_params, rename_params, SESSION_REFRESH_INTERVAL
 use crate::session_panel::{confirm_delete, SessionPanel};
 use crate::settings_screen::{apply_theme, gear_icon, SettingsEvent, SettingsView};
 use crate::shortcuts;
+use crate::stories_screen::StoriesView;
 use crate::tabs::{Tab, Tabs};
 use crate::tasks::TasksPanel;
+use crate::team_plugin_screen::{TeamPluginEvent, TeamPluginView};
 use crate::terminal::{TerminalPanel, ToggleTerminal, PANEL_HEIGHT, PANEL_MAX_HEIGHT, PANEL_MIN_HEIGHT};
+use crate::ticket_graph_screen::TicketGraphView;
 use crate::timeline::{ends_turn, RunState};
 use crate::updater::Updater;
 use crate::usage_screen::UsageView;
@@ -83,6 +84,7 @@ pub struct AppView {
     team_plugin: Option<Entity<TeamPluginView>>,
     personal: Option<Entity<PersonalView>>,
     ticket_graph: Option<Entity<TicketGraphView>>,
+    stories: Option<Entity<StoriesView>>,
     terminal: Entity<TerminalPanel>,
     hub: Entity<Hub>,
     plugin_bar: Entity<PluginBar>,
@@ -102,6 +104,15 @@ fn now_ms() -> f64 {
 impl AppView {
     /// The root view over a running engine; `events` is the engine's event stream, drained by one task for the view's lifetime.
     pub fn new(bridge: Rc<Bridge>, events: UnboundedReceiver<ChatEvent>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut clicks = crate::notify::clicks();
+        cx.spawn_in(window, async move |this, cx| {
+            while clicks.recv().await.is_some() {
+                if this.update_in(cx, |_, window, _| window.activate_window()).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
         let mut events = events;
         cx.spawn_in(window, async move |this, cx| {
             while let Some(first) = events.recv().await {
@@ -166,6 +177,7 @@ impl AppView {
             team_plugin: None,
             personal: None,
             ticket_graph: None,
+            stories: None,
             updater,
             terminal_was_visible: false,
             sidebar_width: SIDEBAR_WIDTH,
@@ -321,6 +333,19 @@ impl AppView {
                 let name = self.selected_project().map(|project| project.name.clone()).unwrap_or_default();
                 let graph = self.ticket_graph.get_or_insert_with(|| cx.new(|_| TicketGraphView::new())).clone();
                 graph.update(cx, |graph, cx| graph.set_project(project_path, name, window, cx));
+            }
+            Screen::Stories => {
+                let (id, name) = self.selected_project().map(|project| (project.id.clone(), project.name.clone())).unwrap_or_default();
+                let stories = match &self.stories {
+                    Some(stories) => stories.clone(),
+                    None => {
+                        let bridge = Rc::clone(&self.bridge);
+                        let stories = cx.new(|cx| StoriesView::new(bridge, window, cx));
+                        self.stories = Some(stories.clone());
+                        stories
+                    }
+                };
+                stories.update(cx, |stories, cx| stories.set_project(project_path, id, name, window, cx));
             }
             Screen::Settings => {
                 let settings = self.settings_view(window, cx);
@@ -830,6 +855,7 @@ impl AppView {
     }
 
     fn without_stage_sessions(&self, sessions: Vec<SessionSummary>) -> Vec<SessionSummary> {
+        let sessions = sessions.into_iter().filter(|session| !crate::stories::is_story_session(session.first_prompt.as_deref(), &session.title)).collect::<Vec<_>>();
         match self.bridge.pipelines() {
             Some(host) => sessions.into_iter().filter(|session| !host.is_stage_session(&session.session_id)).collect(),
             None => sessions,
@@ -873,6 +899,9 @@ impl AppView {
             }
             let ended = ends_turn(&event);
             let Some(tab) = self.tabs.route(&chat_id) else {
+                if let Some(chat) = self.story_chat(&chat_id, cx) {
+                    notify::apply_with_notice(&chat, event, window, cx);
+                }
                 continue;
             };
             turn_ended |= ended && self.selected.as_deref() == Some(tab.project_id.as_str());
@@ -883,6 +912,11 @@ impl AppView {
             self.refresh_sessions(window, cx);
         }
         cx.notify();
+    }
+
+    fn story_chat(&self, chat_id: &str, cx: &App) -> Option<Entity<ChatView>> {
+        let stories = self.stories.as_ref()?.read(cx);
+        (stories.chat_id().as_deref() == Some(chat_id)).then(|| stories.chat()).flatten()
     }
 
     /// Starts a fresh chat of the selected project in a new tab.
@@ -1069,7 +1103,12 @@ impl AppView {
     }
 
     fn layout(&self, panel: AnyElement, cx: &mut Context<Self>) -> impl IntoElement {
-        let sidebar = div().relative().w(px(self.sidebar_width)).flex_shrink_0().h_full().child(self.sidebar(cx)).child(Self::edge_handle("sidebar-edge", PanelEdge::Sidebar, Axis::Horizontal, HandleEdge::Trailing));
+        let sidebar = div().relative().w(px(self.sidebar_width)).flex_shrink_0().h_full().child(self.sidebar(cx)).child(Self::edge_handle(
+            "sidebar-edge",
+            PanelEdge::Sidebar,
+            Axis::Horizontal,
+            HandleEdge::Trailing,
+        ));
         h_flex().flex_1().min_w_0().h_full().child(sidebar).child(div().flex_1().min_w_0().h_full().child(panel))
     }
 
@@ -1082,6 +1121,7 @@ impl AppView {
             Screen::TeamPlugin => self.team_plugin.clone().map(|view| view.into_any_element()),
             Screen::Personal => self.personal.clone().map(|view| view.into_any_element()),
             Screen::Graph => self.ticket_graph.clone().map(|view| view.into_any_element()),
+            Screen::Stories => self.stories.clone().map(|view| view.into_any_element()),
             Screen::Settings => self.settings.clone().map(|view| view.into_any_element()),
         };
         if let Some(screen) = screen {
@@ -1107,7 +1147,12 @@ impl AppView {
             div().relative().w(px(self.drawer_width)).flex_shrink_0().h_full().child(drawer).child(Self::edge_handle("drawer-edge", PanelEdge::Drawer, Axis::Horizontal, HandleEdge::Leading))
         });
         let terminal = self.terminal.read(cx).is_visible().then(|| {
-            div().relative().w_full().h(px(self.terminal_height)).flex_shrink_0().child(self.terminal.clone()).child(Self::edge_handle("terminal-edge", PanelEdge::Terminal, Axis::Vertical, HandleEdge::Leading))
+            div().relative().w_full().h(px(self.terminal_height)).flex_shrink_0().child(self.terminal.clone()).child(Self::edge_handle(
+                "terminal-edge",
+                PanelEdge::Terminal,
+                Axis::Vertical,
+                HandleEdge::Leading,
+            ))
         });
         let body = h_flex().flex_1().min_h_0().child(div().flex_1().min_w_0().h_full().child(chat)).children(drawer);
         v_flex().size_full().child(self.tab_strip(cx)).child(self.plugin_bar.clone()).child(body).children(terminal).into_any_element()
@@ -1124,7 +1169,12 @@ impl Render for AppView {
         let (background, foreground) = (theme.background, theme.foreground);
         let panel = self.main_panel(cx);
         let overlay = self.overlay(cx);
-        let root = h_flex().id("app").relative().track_focus(&self.focus).on_action(cx.listener(|app, _: &ToggleTerminal, window, cx| app.toggle_terminal(window, cx))).on_drag_move(cx.listener(Self::resize_panel));
+        let root = h_flex()
+            .id("app")
+            .relative()
+            .track_focus(&self.focus)
+            .on_action(cx.listener(|app, _: &ToggleTerminal, window, cx| app.toggle_terminal(window, cx)))
+            .on_drag_move(cx.listener(Self::resize_panel));
         shortcuts::handle(root, cx).size_full().bg(background).text_color(foreground).child(self.layout(panel, cx)).children(overlay)
     }
 }

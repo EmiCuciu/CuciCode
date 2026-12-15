@@ -13,6 +13,8 @@ use cucicode_agent::Launcher;
 use serde_json::Value;
 use tokio::sync::mpsc;
 
+use cucicode_orchestration::story_tools::{first_provider, StoryDrafts};
+
 use crate::pipelines::host::{HostConfig, InstalledPlugins, PipelineHost};
 use crate::pipelines::model::PipelineMessage;
 
@@ -46,6 +48,15 @@ pub struct Bridge {
     engine: Arc<Engine>,
     host: Option<Arc<PipelineHost>>,
     pipeline_events: Mutex<Option<mpsc::UnboundedReceiver<PipelineMessage>>>,
+    stories: Arc<StoryDrafts>,
+    story_events: Mutex<Option<mpsc::UnboundedReceiver<StoryDraftWritten>>>,
+}
+
+/// A Write Stories document the agent of a chat replaced.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoryDraftWritten {
+    pub chat_id: String,
+    pub text: String,
 }
 
 impl Bridge {
@@ -95,17 +106,30 @@ impl Bridge {
                 }
             }
         });
-        let mut engine = Engine::new(EngineConfig { launcher, host_env: Vec::new(), projects_root }, emit);
-        if let Some(host) = &host {
-            engine = engine.with_tools(host.tool_provider());
-        }
+        let (story_sender, story_receiver) = mpsc::unbounded_channel();
+        let stories = StoryDrafts::new(Arc::new(move |chat_id: &str, text: &str| {
+            let _ = story_sender.send(StoryDraftWritten { chat_id: chat_id.to_owned(), text: text.to_owned() });
+        }));
+        let mut providers = vec![stories.provider()];
+        providers.extend(host.as_ref().map(|host| host.tool_provider()));
+        let engine = Engine::new(EngineConfig { launcher, host_env: Vec::new(), projects_root }, emit).with_tools(first_provider(providers));
         let pipeline_events = Mutex::new(host.as_ref().map(|_| pipeline_receiver));
-        Ok((Self { runtime: Some(runtime), engine: Arc::new(engine), host, pipeline_events }, receiver))
+        Ok((Self { runtime: Some(runtime), engine: Arc::new(engine), host, pipeline_events, stories, story_events: Mutex::new(Some(story_receiver)) }, receiver))
     }
 
     /// The pipeline host, when pipelines are on.
     pub fn pipelines(&self) -> Option<Arc<PipelineHost>> {
         self.host.clone()
+    }
+
+    /// The Write Stories documents the chats' agents read and replace.
+    pub fn stories(&self) -> Arc<StoryDrafts> {
+        Arc::clone(&self.stories)
+    }
+
+    /// The stream of documents the agents replaced; it can be taken once.
+    pub fn take_story_events(&self) -> Option<mpsc::UnboundedReceiver<StoryDraftWritten>> {
+        self.story_events.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take()
     }
 
     /// The stream of what pipelines tell the screens; it can be taken once.

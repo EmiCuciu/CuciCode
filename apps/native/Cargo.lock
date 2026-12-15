@@ -1724,7 +1724,7 @@ dependencies = [
 
 [[package]]
 name = "cucicode-native"
-version = "0.3.11"
+version = "0.3.12"
 dependencies = [
  "alacritty_terminal",
  "async-trait",
@@ -1740,9 +1740,9 @@ dependencies = [
  "log",
  "minisign",
  "minisign-verify",
- "notify-rust",
  "semver",
  "serde_json",
+ "tauri-winrt-notification",
  "tokio",
  "ureq",
  "uuid",

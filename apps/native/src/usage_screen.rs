@@ -1,9 +1,11 @@
-//! The Usage screen: the 5-hour and weekly limit windows with their pace, and token totals by model, project and agent.
+//! The Usage screen: the 5-hour and weekly limit windows with their pace, token totals by model, project and agent, and OpenCode's usage.
 //! It shows the data of `cucicode_core::usage`, the same the Tauri Usage view reads.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use cucicode_agent::Launcher;
 use cucicode_core::error::AppResult;
+use cucicode_core::opencode_usage::{opencode_usage, OpenCodeUsage};
 use cucicode_core::paths::{claude_config_dir, claude_credentials_file, claude_user_state_file};
 use cucicode_core::usage::{self, ReportedLimits, UsageRow, WindowUsage};
 use gpui_kit::base::TestSupportExt;
@@ -26,23 +28,32 @@ const LOADING_LABEL: &str = "Reading usage…";
 const NO_LIMITS_LABEL: &str = "Claude Code has not reported its limits yet. Start a chat to fill them.";
 const NO_ROWS_LABEL: &str = "No usage in this range.";
 const MAIN_THREAD: &str = "main thread";
+const NO_OPENCODE_LABEL: &str = "OpenCode is not installed.";
 
 /// What one refresh reads.
 #[derive(Debug, Clone, Default)]
 pub struct UsageReport {
     pub limits: Option<ReportedLimits>,
     pub rows: Vec<UsageRow>,
+    /// OpenCode's usage over the same days, when it is installed.
+    pub opencode: Option<OpenCodeUsage>,
+    /// Why OpenCode's usage could not be read.
+    pub opencode_problem: Option<String>,
 }
 
 fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_millis() as u64)
 }
 
-/// Reads the limits and the last thirty days of transcripts; slow, so call it off the UI thread.
+/// Reads the limits, the last thirty days of transcripts and OpenCode's usage over them; slow, so call it off the UI thread.
 pub fn read_report() -> AppResult<UsageReport> {
     let limits = usage::reported_limits(&claude_user_state_file()?, &usage::LiveSource::from_environment(claude_credentials_file()?))?;
     let rows = usage::scan(&claude_config_dir()?.join("projects"), now_ms().saturating_sub(SCAN_DAYS * DAY_MS));
-    Ok(UsageReport { limits, rows })
+    let (opencode, opencode_problem) = match opencode_usage(&Launcher::opencode().program, SCAN_DAYS as u32) {
+        Ok(opencode) => (opencode, None),
+        Err(error) => (None, Some(error.to_string())),
+    };
+    Ok(UsageReport { limits, rows, opencode, opencode_problem })
 }
 
 /// The Usage screen.
@@ -170,6 +181,54 @@ impl UsageView {
     }
 }
 
+impl UsageView {
+    fn opencode_section(&self, report: &UsageReport, cx: &gpui_kit::App) -> AnyElement {
+        let theme = cx.theme();
+        let (muted, border) = (theme.muted_foreground, theme.border);
+        let title = div().font_semibold().child(format!("OpenCode · last {SCAN_DAYS} days"));
+        let Some(opencode) = &report.opencode else {
+            let reason = report.opencode_problem.clone().unwrap_or_else(|| NO_OPENCODE_LABEL.to_owned());
+            return v_flex().gap_1().child(title).child(div().text_sm().text_color(muted).child(reason)).into_any_element();
+        };
+        let tokens = opencode.tokens;
+        let summary = format!(
+            "{} sessions · {} prompts · {} steps · {} in · {} out · {} reasoning · {} cache read · ${:.2}",
+            opencode.sessions,
+            opencode.prompts,
+            opencode.steps,
+            format_tokens(tokens.input as f64),
+            format_tokens(tokens.output as f64),
+            format_tokens(tokens.reasoning as f64),
+            format_tokens(tokens.cache_read as f64),
+            opencode.cost
+        );
+        let rows = opencode.models.iter().take(TABLE_ROWS).enumerate().map(|(index, model)| {
+            h_flex()
+                .id(("opencode-model", index))
+                .gap_3()
+                .px_2()
+                .py_1()
+                .border_b_1()
+                .border_color(border)
+                .text_sm()
+                .child(div().flex_1().min_w_0().truncate().child(model.model.clone()))
+                .child(div().w(px(80.0)).text_right().child(format_tokens((model.tokens.input + model.tokens.output) as f64)))
+                .child(div().w(px(80.0)).text_right().text_color(muted).child(format_tokens(model.tokens.cache_read as f64)))
+                .child(div().w(px(70.0)).text_right().text_color(muted).child(model.steps.to_string()))
+        });
+        let header = h_flex()
+            .gap_3()
+            .px_2()
+            .text_xs()
+            .text_color(muted)
+            .child(div().flex_1().child(""))
+            .child(div().w(px(80.0)).text_right().child("in + out"))
+            .child(div().w(px(80.0)).text_right().child("cache read"))
+            .child(div().w(px(70.0)).text_right().child("steps"));
+        v_flex().id("opencode-usage").gap_1().child(title).child(div().text_sm().text_color(muted).child(summary)).child(header).children(rows).into_any_element()
+    }
+}
+
 impl Default for UsageView {
     fn default() -> Self {
         Self::new()
@@ -222,7 +281,7 @@ impl Render for UsageView {
                         .child(self.table("By agent", sum_by(&in_range, |row| if row.agent == "main" { MAIN_THREAD.to_owned() } else { row.agent.clone() }), cx))
                         .into_any_element()
                 };
-                v_flex().gap_4().child(meters).child(burn).child(tables).into_any_element()
+                v_flex().gap_4().child(meters).child(burn).child(tables).child(self.opencode_section(report, cx)).into_any_element()
             }
         };
         div()

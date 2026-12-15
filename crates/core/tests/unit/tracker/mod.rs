@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use super::*;
 
 fn node(id: &str, stage: TicketStage) -> TicketNode {
-    TicketNode { id: id.into(), title: id.into(), state: String::new(), stage, url: None, labels: Vec::new(), ready: false, layer: 0, row: 0 }
+    TicketNode { id: id.into(), title: id.into(), state: String::new(), stage, url: None, labels: Vec::new(), ready: false, draft: false, layer: 0, row: 0 }
 }
 
 fn edge(from: &str, to: &str, kind: RelationKind) -> TicketEdge {
@@ -50,7 +50,8 @@ fn a_cycle_does_not_loop_forever() {
 
 #[test]
 fn kaneo_is_the_source_only_when_the_settings_choose_it_with_a_key() {
-    let env: BTreeMap<String, String> = [("TRACKER", "kaneo"), ("KANEO_API_URL", "https://kaneo.example.com"), ("KANEO_API_KEY", "k"), ("KANEO_WORKSPACE", "w")].iter().map(|(key, value)| ((*key).into(), (*value).into())).collect();
+    let env: BTreeMap<String, String> =
+        [("TRACKER", "kaneo"), ("KANEO_API_URL", "https://kaneo.example.com"), ("KANEO_API_KEY", "k"), ("KANEO_WORKSPACE", "w")].iter().map(|(key, value)| ((*key).into(), (*value).into())).collect();
     assert!(matches!(TrackerSource::of_project(&env, &[]), Some(TrackerSource::Kaneo(KaneoSource { project: None, .. }))));
     let mut without_key = env.clone();
     without_key.remove("KANEO_API_KEY");

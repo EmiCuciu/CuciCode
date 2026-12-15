@@ -574,7 +574,8 @@ impl OpenCodeChat {
         for problem in &setup.problems {
             emit(EngineMessage::Log { level: "debug".into(), message: format!("[{}] {problem}", open.chat_id) });
         }
-        let style = setup.default_output_style.as_deref().and_then(|wanted| claude_compat::find_style(&setup.output_styles, wanted)).cloned();
+        let chosen_style = open.settings.as_ref().and_then(|settings| settings.get(OUTPUT_STYLE_SETTING)).and_then(Value::as_str).or(setup.default_output_style.as_deref());
+        let style = chosen_style.and_then(|wanted| claude_compat::find_style(&setup.output_styles, wanted)).cloned();
         let source = if open.resume.as_deref().is_some_and(|id| !id.is_empty()) { RESUME_SOURCE } else { STARTUP_SOURCE };
         let session_hint = open.resume.clone().unwrap_or_else(|| open.chat_id.clone());
         let start_payload = claude_hooks::payload(SESSION_START, &session_hint, &open.cwd, json!({ "source": source }));
