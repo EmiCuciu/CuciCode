@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import type { DiffExcerpt, ReviewDraft, RunView } from '@cucicode/protocol';
-import { commentPlace, sentComments, type CardDraft } from './orchestrationLogic.ts';
+import { commentPlace, postedStatus, sentComments, type CardDraft } from './orchestrationLogic.ts';
+
+const STATUS_TONE = { ok: 'text-ok', muted: 'text-muted', bad: 'text-bad' } as const;
 
 const LINE_TONE: Record<'+' | '-' | ' ', string> = { '+': 'bg-ok/10 text-ok', '-': 'bg-bad/10 text-bad', ' ': 'text-muted' };
 
@@ -82,13 +84,13 @@ export function CommentCards({ waiting, onSend }: { waiting: Extract<NonNullable
   );
 }
 
-/** What became of each sent comment: posted with its link, or refused with the reason. */
+/** What became of each sent comment: posted with its link, already on the PR with who said it and their comment's link, or refused with the reason. */
 export function PostedComments({ posted }: { posted: NonNullable<RunView['posted']> }) {
   return (
     <ul className="mt-2 flex flex-col gap-1 text-[12px]">
       {posted.map(({ draft, result }) => (
         <li key={draft.id} className="flex items-baseline gap-2">
-          <span className={result?.ok ? 'text-ok' : result ? 'text-bad' : 'text-muted'}>{result?.ok ? 'posted' : result ? 'refused' : 'no answer'}</span>
+          <span className={STATUS_TONE[postedStatus(result).tone]}>{postedStatus(result).label}</span>
           <span className="font-mono">{commentPlace(draft)}</span>
           {result?.url && (
             <button type="button" className="text-accent hover:underline" onClick={() => void openUrl(result.url ?? '')}>

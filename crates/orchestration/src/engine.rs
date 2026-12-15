@@ -212,6 +212,7 @@ fn posted_comments(run: &RunState, def: Option<&PipelineDef>) -> Option<Vec<Post
                     ok: entry.get("ok") == Some(&Value::Bool(true)),
                     url: entry.get("url").and_then(Value::as_str).map(str::to_owned),
                     error: entry.get("error").and_then(Value::as_str).map(str::to_owned),
+                    duplicate: entry.get("duplicate").and_then(Value::as_str).map(str::to_owned),
                 }),
             });
         }

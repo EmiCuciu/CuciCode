@@ -67,7 +67,7 @@ const REVIEW = parsePipeline({
       script: 'scripts/pr-comment.py',
       args: { comments_file: '{{json_file:review.comments}}' },
       per: 'project',
-      confirm: { text: 'Post these findings on the PRs?', show: 'review', skippable: true },
+      confirm: { text: 'Post these findings on the PRs?', show: 'review', skippable: true, again: 'Post them on the PR now?' },
     },
     { id: 'cleanup', per: 'project', script: 'scripts/pr-cleanup.py' },
   ],
@@ -390,7 +390,7 @@ describe('pipeline engine', () => {
     ]);
     expect(h.agentCalls()[0]?.prompt).toContain('Ticket NEX-142: Move the email field.');
     expect(h.last().stages.find((stage) => stage.id === 'review')).toMatchObject({ status: 'done', note: '2 findings, some blocking' });
-    expect(h.last().waiting).toMatchObject({ kind: 'confirm', stageId: 'comment', skippable: true });
+    expect(h.last().waiting).toMatchObject({ kind: 'confirm', stageId: 'comment', skippable: true, again: 'Post them on the PR now?' });
 
     h.engine.answer(run.id, { kind: 'confirm', yes: false });
     await h.settle();

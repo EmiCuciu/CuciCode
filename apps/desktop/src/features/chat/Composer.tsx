@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from 'react';
 import type { Attachment, Effort, PermissionMode } from '@cucicode/protocol';
 import { useNav } from '../../state/nav.ts';
+import { keepUnsent, unsentText } from './unsentLogic.ts';
 import { settingsApi, sidecar } from '../../bridge/tauri.ts';
 import { useApp, type ChatMode, type ChatState } from '../../state/store.ts';
 import { defaultConfig, modeRoute } from '../workflow/config.ts';
@@ -138,7 +139,8 @@ function VoiceButton({ voice }: { voice: VoiceControls }) {
 }
 
 export function Composer({ projectId, chatId, chat }: { projectId: string; chatId: string; chat: ChatState | null }) {
-  const [text, setText] = useState('');
+  const [text, setText] = useState(() => unsentText(chatId));
+  useEffect(() => keepUnsent(chatId, text), [chatId, text]);
   const [caret, setCaret] = useState(0);
   const textArea = useRef<HTMLTextAreaElement>(null);
   const [attachments, setAttachments] = useState<Attachment[]>([]);

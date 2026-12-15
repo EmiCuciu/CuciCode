@@ -64,13 +64,15 @@ export interface PostedComment {
   ok: boolean;
   url?: string;
   error?: string;
+  /** Not posted, as the PR already says it: who said it first; `url` is their comment. */
+  duplicate?: string;
 }
 
 /** What a run is waiting for from the user. */
 export type RunWaiting =
   | { kind: 'gate'; stageId: string; report: string }
   | { kind: 'ask'; stageId: string; title: string; fields: { name: string; label: string; required: boolean; value: string }[] }
-  | { kind: 'confirm'; stageId: string; text: string; report?: string; skippable?: boolean }
+  | { kind: 'confirm'; stageId: string; text: string; report?: string; skippable?: boolean; again?: string }
   /**
    * Comment cards (a stage's `confirm.edit`): review findings to tick, edit and post, or with `purpose` fix, a PR's
    * comments to pick and edit for an agent to fix (nothing is posted).

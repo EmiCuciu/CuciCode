@@ -1,4 +1,4 @@
-import type { PipelineInput, PipelineSummary, ReviewDraft, RunView, StageView } from '@cucicode/protocol';
+import type { PipelineInput, PipelineSummary, PostedComment, ReviewDraft, RunView, StageView } from '@cucicode/protocol';
 import type { ArgValues, BranchPr, CommandArg, OrchestrationOverview, PickGroup, PluginCommand, PluginSetting, RepoState, SettingOption, TasksSource, TrackerTask } from './types.ts';
 
 /** A field of a command or pipeline form, whichever declared it. */
@@ -360,3 +360,14 @@ export function runChatTabs(runs: RunView[], openChatId: string | null): RunView
 
 /** The plugin whose GitHub workflow a project can use instead of a team plugin (Settings → Personal projects). */
 export const PERSONAL_PLUGIN = 'cucicode-extras';
+
+/** What became of a sent comment, as its card says it: posted, already on the PR (and by whom), refused, or no answer. */
+export function postedStatus(result: PostedComment | null): { label: string; tone: 'ok' | 'muted' | 'bad' } {
+  if (!result) {
+    return { label: 'no answer', tone: 'muted' };
+  }
+  if (result.duplicate) {
+    return { label: `already on the PR (${result.duplicate})`, tone: 'muted' };
+  }
+  return result.ok ? { label: 'posted', tone: 'ok' } : { label: 'refused', tone: 'bad' };
+}
