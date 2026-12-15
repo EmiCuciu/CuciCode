@@ -1,7 +1,7 @@
 //! Where the ticket graph's boxes and arrows go on screen: every layer is a column, every row a box inside it, and an
 //! arrow leaves a box on its right edge and enters the next one on its left edge.
 
-use cucicode_core::tracker::{TicketEdge, TicketGraph, TicketNode};
+use cucicode_core::tracker::{RelationKind, TicketEdge, TicketGraph, TicketNode, TicketStage};
 
 /// The width of a ticket's box.
 pub const NODE_WIDTH: f32 = 230.0;
@@ -96,4 +96,51 @@ impl Camera {
         let scale = (viewport_width / width).min(viewport_height / height).clamp(MIN_SCALE, 1.0);
         Self { x: (viewport_width - width * scale) / 2.0, y: (viewport_height - height * scale) / 2.0, scale }
     }
+}
+
+/// What a ticket's colour says about it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tone {
+    /// Not done, and a ticket that is not done blocks it.
+    Blocked,
+    /// Open, and nothing unfinished blocks it: it can start now.
+    Ready,
+    /// Finished: implemented or done.
+    Done,
+    /// In progress, nothing blocks it, and linked to other tickets as related.
+    Related,
+    /// In progress, with nothing blocking it.
+    Settled,
+}
+
+/// The colour category of `node` within `graph`.
+pub fn tone(graph: &TicketGraph, node: &TicketNode) -> Tone {
+    let done = |id: &str| graph.nodes.iter().any(|other| other.id == id && other.stage == TicketStage::Done);
+    let blocked = node.stage != TicketStage::Done && graph.edges.iter().any(|edge| edge.kind == RelationKind::Blocks && edge.to == node.id && !done(&edge.from));
+    let related = graph.edges.iter().any(|edge| edge.kind == RelationKind::Related && (edge.from == node.id || edge.to == node.id));
+    if blocked {
+        Tone::Blocked
+    } else if node.ready {
+        Tone::Ready
+    } else if node.stage == TicketStage::Done {
+        Tone::Done
+    } else if related {
+        Tone::Related
+    } else {
+        Tone::Settled
+    }
+}
+
+/// The words written on an edge, read from its source to its target.
+pub fn edge_label(kind: RelationKind) -> &'static str {
+    match kind {
+        RelationKind::Blocks => "blocks",
+        RelationKind::Subtask => "contains",
+        RelationKind::Related => "related",
+    }
+}
+
+/// The middle of the line between two points, where its label goes.
+pub fn midpoint((from_x, from_y): (f32, f32), (to_x, to_y): (f32, f32)) -> (f32, f32) {
+    ((from_x + to_x) / 2.0, (from_y + to_y) / 2.0)
 }

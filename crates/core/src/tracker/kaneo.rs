@@ -1,5 +1,6 @@
 //! Reads a Kaneo project's tasks, columns and task relations over its REST API with the personal API key the project's
-//! settings hold. A task's status is its column's slug; a column marked final is a done state.
+//! settings hold. A task's status is its column's slug; a column marked final, or named like a finished state such as
+//! Implemented or Done, is a done state.
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -18,6 +19,7 @@ const PLANNED_STATUS: &str = "planned";
 const PLANNED_STATE: &str = "Planned";
 const START_SLUGS: [&str; 3] = ["in-progress", "doing", "wip"];
 const START_NAMES: [&str; 2] = ["in progress", "doing"];
+const FINISHED_NAMES: [&str; 9] = ["implemented", "done", "closed", "completed", "merged", "released", "deployed", "resolved", "finished"];
 const USER_AGENT: &str = "cucicode";
 
 /// The address of the instance without a trailing `/api`.
@@ -60,6 +62,13 @@ pub struct Column {
     pub is_final: bool,
 }
 
+impl Column {
+    /// Whether a task in this column is finished: the board marks it final, or its name says so.
+    pub fn finished(&self) -> bool {
+        self.is_final || FINISHED_NAMES.contains(&self.name.trim().to_lowercase().as_str())
+    }
+}
+
 /// The columns of a board answer, sorted by position.
 pub fn parse_columns(value: &Value) -> Vec<Column> {
     let mut columns: Vec<Column> = items(value)
@@ -77,7 +86,7 @@ pub fn parse_columns(value: &Value) -> Vec<Column> {
 
 /// Where work starts on a board: a column called In progress or Doing, else the second open column.
 pub fn start_index(columns: &[Column]) -> Option<usize> {
-    let open: Vec<usize> = columns.iter().enumerate().filter(|(_, column)| !column.is_final).map(|(index, _)| index).collect();
+    let open: Vec<usize> = columns.iter().enumerate().filter(|(_, column)| !column.finished()).map(|(index, _)| index).collect();
     let named = open.iter().copied().find(|&index| {
         let column = &columns[index];
         START_SLUGS.contains(&column.slug.replace('_', "-").as_str()) || START_NAMES.contains(&column.name.trim().to_lowercase().as_str())
@@ -106,7 +115,7 @@ pub fn node(task: &Value, project_slug: &str, columns: &[Column], url_base: Opti
     let start = start_index(columns);
     let column = columns.iter().position(|column| column.slug == status);
     let stage = match column {
-        Some(index) if columns[index].is_final => TicketStage::Done,
+        Some(index) if columns[index].finished() => TicketStage::Done,
         Some(index) if start.is_some_and(|start| index >= start) => TicketStage::Started,
         _ => TicketStage::Open,
     };
