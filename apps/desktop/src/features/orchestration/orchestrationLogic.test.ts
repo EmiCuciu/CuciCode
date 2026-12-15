@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { RunView } from '@cucicode/protocol';
 import {
+  postedStatus,
   activitySummary,
   componentIds,
   reportFileName,
@@ -235,5 +236,14 @@ describe('paneHeight', () => {
     expect(paneHeight(10, 1000)).toBe(80);
     expect(paneHeight(990, 1000)).toBe(780);
     expect(paneHeight(500, 200)).toBe(80);
+  });
+});
+
+describe('postedStatus', () => {
+  it('says a skipped duplicate is already on the PR and by whom', () => {
+    expect(postedStatus({ ok: true, url: 'https://x/1', duplicate: 'Ana Pop' })).toEqual({ label: 'already on the PR (Ana Pop)', tone: 'muted' });
+    expect(postedStatus({ ok: true, url: 'https://x/2' })).toEqual({ label: 'posted', tone: 'ok' });
+    expect(postedStatus({ ok: false, error: 'line not in the diff' })).toEqual({ label: 'refused', tone: 'bad' });
+    expect(postedStatus(null)).toEqual({ label: 'no answer', tone: 'muted' });
   });
 });

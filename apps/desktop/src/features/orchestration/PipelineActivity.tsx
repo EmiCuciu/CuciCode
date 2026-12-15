@@ -23,6 +23,7 @@ function Waiting({ projectId, run, waiting }: { projectId: string; run: RunView;
   const exportReport = useOrchestration((state) => state.exportReport);
   const [sent, setSent] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [askingAgain, setAskingAgain] = useState(false);
   const [values, setValues] = useState<Record<string, string>>(() => (waiting.kind === 'ask' ? Object.fromEntries(waiting.fields.map((field) => [field.name, field.value])) : {}));
   const send = (value: Parameters<typeof answer>[2]): void => {
     if (sent) {
@@ -63,12 +64,19 @@ function Waiting({ projectId, run, waiting }: { projectId: string; run: RunView;
       )}
       {waiting.kind === 'confirm' && (
         <>
-          <div className="mb-1 text-warn">{waiting.text}</div>
+          <div className="mb-1 text-warn">{askingAgain && waiting.again ? waiting.again : waiting.text}</div>
           {waiting.report && <div className="max-h-60 overflow-y-auto rounded border border-line bg-bg p-2"><Markdown text={waiting.report} /></div>}
-          <div className="mt-2 flex gap-2">
-            <button type="button" className={`${button} bg-ok/20 text-ok hover:bg-ok/30`} onClick={() => send({ kind: 'confirm', yes: true })}>Yes</button>
-            <button type="button" className={`${button} bg-raised text-fg hover:bg-bg`} onClick={() => send({ kind: 'confirm', yes: false })}>{waiting.skippable ? 'No, skip this step' : 'No, stop the run'}</button>
-          </div>
+          {askingAgain ? (
+            <div className="mt-2 flex gap-2">
+              <button type="button" className={`${button} bg-bad/20 text-bad hover:bg-bad/30`} onClick={() => send({ kind: 'confirm', yes: true })}>Yes, I'm sure</button>
+              <button type="button" className={`${button} bg-raised text-fg hover:bg-bg`} onClick={() => setAskingAgain(false)}>Cancel</button>
+            </div>
+          ) : (
+            <div className="mt-2 flex gap-2">
+              <button type="button" className={`${button} bg-ok/20 text-ok hover:bg-ok/30`} onClick={() => (waiting.again ? setAskingAgain(true) : send({ kind: 'confirm', yes: true }))}>Yes</button>
+              <button type="button" className={`${button} bg-raised text-fg hover:bg-bg`} onClick={() => send({ kind: 'confirm', yes: false })}>{waiting.skippable ? 'No, skip this step' : 'No, stop the run'}</button>
+            </div>
+          )}
         </>
       )}
       {waiting.kind === 'ask' && (

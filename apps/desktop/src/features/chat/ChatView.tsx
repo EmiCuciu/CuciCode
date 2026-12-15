@@ -129,7 +129,7 @@ export function Conversation({ projectId, chatId }: { projectId: string; chatId:
           <div ref={bottom} />
         </div>
       </div>
-      <Composer projectId={projectId} chatId={chatId} chat={chat} />
+      <Composer key={chatId} projectId={projectId} chatId={chatId} chat={chat} />
     </>
   );
 }

@@ -166,7 +166,7 @@ impl PipelineEngine {
         let shown = confirm.show.as_ref().and_then(|show| run.stages.get(show)).map(|state| state.report.clone()).filter(|report| !report.is_empty());
         let skippable = confirm.skippable.then_some(true);
         let Some(edit) = edit else {
-            return Ok(RunWaiting::Confirm { stage_id: stage.id.clone(), text: confirm.text.clone(), report: shown, skippable });
+            return Ok(RunWaiting::Confirm { stage_id: stage.id.clone(), text: confirm.text.clone(), report: shown, skippable, again: confirm.again.clone() });
         };
         let Some(Value::Array(list)) = lookup(scope, edit) else {
             return invalid(format!("{edit} is missing: the stage before didn't return it."));

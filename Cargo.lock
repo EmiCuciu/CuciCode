@@ -952,6 +952,7 @@ dependencies = [
  "tauri-plugin-process",
  "tauri-plugin-updater",
  "tauri-specta",
+ "tauri-winrt-notification",
  "tokio",
 ]
 
