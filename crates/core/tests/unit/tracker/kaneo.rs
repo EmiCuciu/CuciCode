@@ -1,0 +1,57 @@
+use std::collections::HashMap;
+
+use serde_json::json;
+
+use super::*;
+
+fn board() -> Vec<Column> {
+    parse_columns(&json!([
+        { "slug": "done", "name": "Done", "position": 3, "isFinal": true },
+        { "slug": "to-do", "name": "To do", "position": 1 },
+        { "slug": "in-progress", "name": "In progress", "position": 2 },
+        { "slug": "backlog", "name": "Backlog", "position": 0 }
+    ]))
+}
+
+#[test]
+fn the_api_suffix_is_dropped_from_the_address() {
+    assert_eq!(base("https://kaneo.example.com/api/"), "https://kaneo.example.com");
+    assert_eq!(base("https://kaneo.example.com"), "https://kaneo.example.com");
+}
+
+#[test]
+fn columns_give_the_stage_and_state_of_a_task() {
+    let columns = board();
+    assert_eq!(start_index(&columns), Some(2));
+    let task = |status: &str| node(&json!({ "id": "t", "number": 12, "title": "Tabs", "status": status, "labels": [{ "name": "FE" }] }), "nex", &columns, Some("https://kaneo.example.com/nexttech"));
+    assert_eq!(task("to-do").stage, TicketStage::Open);
+    assert_eq!(task("in-progress").stage, TicketStage::Started);
+    let done = task("done");
+    assert_eq!((done.stage, done.state.as_str(), done.id.as_str()), (TicketStage::Done, "Done", "NEX-12"));
+    assert_eq!(done.url.as_deref(), Some("https://kaneo.example.com/nexttech/task/NEX-12"));
+    assert_eq!(done.labels, vec!["FE".to_owned()]);
+    assert_eq!(task("planned").state, "Planned");
+}
+
+#[test]
+fn a_board_page_lists_the_tasks_of_every_column_and_the_planned_ones() {
+    let (tasks, pages) = parse_task_page(&json!({ "data": { "columns": [{ "tasks": [{ "id": "a" }] }, { "tasks": [{ "id": "b" }] }], "plannedTasks": [{ "id": "c" }] }, "pagination": { "totalPages": 3 } }));
+    assert_eq!((tasks.len(), pages), (3, 3));
+}
+
+#[test]
+fn relations_become_edges_by_ticket_id() {
+    let tickets: HashMap<String, String> = [("a", "NEX-1"), ("b", "NEX-2")].iter().map(|(task, ticket)| ((*task).into(), (*ticket).into())).collect();
+    let found = edges(
+        &json!([
+            { "sourceTaskId": "a", "targetTaskId": "b", "relationType": "blocks" },
+            { "sourceTaskId": "a", "targetTaskId": "b", "relationType": "subtask" },
+            { "sourceTaskId": "a", "targetTaskId": "zz", "relationType": "related" },
+            { "sourceTaskId": "a", "targetTaskId": "b", "relationType": "duplicates" }
+        ]),
+        &tickets,
+    );
+    assert_eq!(found.len(), 2);
+    assert_eq!(found[0], TicketEdge { from: "NEX-1".into(), to: "NEX-2".into(), kind: RelationKind::Blocks });
+    assert_eq!(found[1].kind, RelationKind::Subtask);
+}

@@ -12,6 +12,7 @@ import { SettingsView } from './features/settings/SettingsView.tsx';
 import { ToolkitView } from './features/toolkit/ToolkitView.tsx';
 import { NewProjectWizard } from './features/projects/NewProjectWizard.tsx';
 import { UsageScreen } from './features/usage/UsageScreen.tsx';
+import { TicketGraphView } from './features/graph/TicketGraphView.tsx';
 import { ConceptsView } from './features/learn/ConceptsView.tsx';
 import { ActivityView } from './features/activity/ActivityView.tsx';
 import { useActivity } from './features/activity/activityStore.ts';
@@ -189,9 +190,10 @@ export function App() {
         {section === 'toolkit' && <ToolkitView />}
         <CommandForm />
         {section === 'usage' && <UsageScreen />}
+        {section === 'graph' && <TicketGraphView />}
         {section === 'concepts' && <ConceptsView />}
         {section === 'activity' && <ActivityView />}
-        {section !== 'projects' && section !== 'settings' && section !== 'toolkit' && section !== 'usage' && section !== 'concepts' && section !== 'activity' && (
+        {section !== 'projects' && section !== 'graph' && section !== 'settings' && section !== 'toolkit' && section !== 'usage' && section !== 'concepts' && section !== 'activity' && (
           <div className="flex flex-1 items-center justify-center text-muted">This section arrives in Phase {sectionPhase(section)}.</div>
         )}
       </div>

@@ -105,6 +105,14 @@ struct OrchestrationOverview {
     catalog: Value,
 }
 
+/// The project's tickets and their links from its tracker (Kaneo through the plugin's stored keys, or GitHub Issues),
+/// laid out for the Ticket graph; `project` picks one of the tracker's projects.
+#[tauri::command]
+#[specta::specta]
+async fn ticket_graph(project_path: PathBuf, project: Option<String>) -> AppResult<cucicode_core::tracker::TicketGraph> {
+    blocking(move || orchestration::ticket_graph(&project_path, project.as_deref())).await
+}
+
 /// The project's orchestration plugin as the UI shows it: commands, settings, keys (names only), repos and pipelines.
 #[tauri::command]
 #[specta::specta]
@@ -855,6 +863,7 @@ async fn voice_stop(voice: State<'_, Arc<Voice>>) -> AppResult<String> {
 fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
     tauri_specta::Builder::<tauri::Wry>::new().dangerously_cast_bigints_to_number().disable_serde_phases().commands(tauri_specta::collect_commands![
         sidecar_request,
+        ticket_graph,
         orchestration_view,
         orchestration_set_value,
         orchestration_personal,

@@ -19,4 +19,5 @@ pub mod settings;
 pub mod stories;
 pub mod system_env;
 pub mod toolkit;
+pub mod tracker;
 pub mod usage;
