@@ -14,6 +14,7 @@ export interface ConfirmRule {
   edit: string | null;
   skippable: boolean;
   purpose: 'post' | 'fix';
+  again: string | null;
 }
 
 interface StageBase {
@@ -166,6 +167,7 @@ export function parseStage(raw: unknown): Stage {
           edit: str(confirm.edit),
           skippable: confirm.skippable === true,
           purpose: confirm.purpose === 'fix' ? 'fix' : 'post',
+          again: str(confirm.again),
         }
       : null,
     targets: str(record.targets),

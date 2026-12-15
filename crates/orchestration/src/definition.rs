@@ -107,6 +107,7 @@ pub struct ConfirmRule {
     pub edit: Option<String>,
     pub skippable: bool,
     pub purpose: ConfirmPurpose,
+    pub again: Option<String>,
 }
 
 /// Whether an agent stage works in a component's folder or on the whole product, read-only.
@@ -327,6 +328,7 @@ fn confirm_rule(raw: Option<&Value>) -> Option<ConfirmRule> {
         edit: str_of(confirm.get("edit")),
         skippable: confirm.get("skippable") == Some(&Value::Bool(true)),
         purpose: if confirm.get("purpose").and_then(Value::as_str) == Some("fix") { ConfirmPurpose::Fix } else { ConfirmPurpose::Post },
+        again: str_of(confirm.get("again")),
     })
 }
 

@@ -122,6 +122,8 @@ pub struct PostedComment {
     pub url: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub duplicate: Option<String>,
 }
 
 /// A comment sent for posting and what became of it.
@@ -160,6 +162,8 @@ pub enum RunWaiting {
         report: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none", default)]
         skippable: Option<bool>,
+        #[serde(skip_serializing_if = "Option::is_none", default)]
+        again: Option<String>,
     },
     Edit {
         stage_id: String,

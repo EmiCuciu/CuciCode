@@ -42,6 +42,7 @@ struct WaitingUi {
     comments: HashMap<String, Entity<TextareaState>>,
     drafts: HashMap<String, CardDraft>,
     whole_hunks: HashSet<String>,
+    asking_again: bool,
 }
 
 /// The cards of one chat's pipeline runs, proposals and questions.
@@ -128,7 +129,7 @@ impl RunDock {
         if self.waiting.get(&run.id).is_some_and(|ui| ui.key == key) {
             return;
         }
-        let mut ui = WaitingUi { key, sent: false, asks: Vec::new(), comments: HashMap::new(), drafts: HashMap::new(), whole_hunks: HashSet::new() };
+        let mut ui = WaitingUi { key, sent: false, asks: Vec::new(), comments: HashMap::new(), drafts: HashMap::new(), whole_hunks: HashSet::new(), asking_again: false };
         match waiting {
             RunWaiting::Ask { fields, .. } => {
                 for field in fields {
@@ -193,6 +194,13 @@ impl RunDock {
         h_flex().gap_2().flex_wrap().pt_2()
     }
 
+    fn ask_again(&mut self, run_id: &str, asking: bool, cx: &mut Context<Self>) {
+        if let Some(ui) = self.waiting.get_mut(run_id) {
+            ui.asking_again = asking;
+            cx.notify();
+        }
+    }
+
     fn answer_button(&self, id: ElementId, label: &str, run_id: &str, answer: RunAnswer, kind: ButtonKind, cx: &mut Context<Self>) -> AnyElement {
         let run_id = run_id.to_owned();
         let button = Button::new(id).small().label(label.to_owned());
@@ -205,7 +213,19 @@ impl RunDock {
     }
 
     fn report_view(&self, id: (&'static str, usize), text: &str, max: f32, theme: &Theme) -> AnyElement {
-        div().id(id).w_full().max_h(px(max)).overflow_y_scroll().on_scroll(|_, _, cx| cx.stop_propagation()).p_2().rounded_md().border_1().border_color(theme.border).bg(theme.background).child(TextView::markdown(id, text.to_owned())).into_any_element()
+        div()
+            .id(id)
+            .w_full()
+            .max_h(px(max))
+            .overflow_y_scroll()
+            .on_scroll(|_, _, cx| cx.stop_propagation())
+            .p_2()
+            .rounded_md()
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.background)
+            .child(TextView::markdown(id, text.to_owned()))
+            .into_any_element()
     }
 
     fn waiting_block(&mut self, index: usize, run: &RunView, waiting: &RunWaiting, cx: &mut Context<Self>) -> AnyElement {
@@ -237,16 +257,34 @@ impl RunDock {
                             .child(self.answer_button(("reject", index).into(), "Stop the run", &run.id, RunAnswer::Gate { approve: false }, ButtonKind::Danger, cx)),
                     );
             }
-            RunWaiting::Confirm { text, report, skippable, .. } => {
+            RunWaiting::Confirm { text, report, skippable, again, .. } => {
                 let no_label = if skippable.unwrap_or(false) { "No, skip this step" } else { "No, stop the run" };
+                let asking_again = again.is_some() && self.waiting.get(&run.id).is_some_and(|ui| ui.asking_again);
+                let question = if asking_again { again.clone().unwrap_or_default() } else { text.clone() };
+                let buttons = if asking_again {
+                    let run_id = run.id.clone();
+                    self.button_row()
+                        .child(self.answer_button(("confirm-sure", index).into(), "Yes, I'm sure", &run.id, RunAnswer::Confirm { yes: true }, ButtonKind::Danger, cx))
+                        .child(Button::new(("confirm-cancel", index)).small().label("Cancel").on_click(cx.listener(move |dock, _, _, cx| dock.ask_again(&run_id, false, cx))))
+                } else if again.is_some() {
+                    let run_id = run.id.clone();
+                    self.button_row()
+                        .child(Button::new(("confirm-yes", index)).small().primary().label("Yes").on_click(cx.listener(move |dock, _, _, cx| dock.ask_again(&run_id, true, cx))))
+                        .child(self.answer_button(("confirm-no", index).into(), no_label, &run.id, RunAnswer::Confirm { yes: false }, ButtonKind::Plain, cx))
+                } else {
+                    self.button_row().child(self.answer_button(("confirm-yes", index).into(), "Yes", &run.id, RunAnswer::Confirm { yes: true }, ButtonKind::Primary, cx)).child(self.answer_button(
+                        ("confirm-no", index).into(),
+                        no_label,
+                        &run.id,
+                        RunAnswer::Confirm { yes: false },
+                        ButtonKind::Plain,
+                        cx,
+                    ))
+                };
                 block = block
-                    .child(heading(text.clone()))
+                    .child(heading(question))
                     .children(report.as_ref().filter(|report| !report.is_empty()).map(|report| self.report_view(("confirm-report", index), report, REPORT_MAX_HEIGHT, &theme)))
-                    .child(
-                        self.button_row()
-                            .child(self.answer_button(("confirm-yes", index).into(), "Yes", &run.id, RunAnswer::Confirm { yes: true }, ButtonKind::Primary, cx))
-                            .child(self.answer_button(("confirm-no", index).into(), no_label, &run.id, RunAnswer::Confirm { yes: false }, ButtonKind::Plain, cx)),
-                    );
+                    .child(buttons);
             }
             RunWaiting::Ask { title, fields, .. } => {
                 let inputs = self.waiting.get(&run.id).map(|ui| ui.asks.clone()).unwrap_or_default();
@@ -488,9 +526,10 @@ impl RunDock {
         let posted = run.posted.as_ref().filter(|posted| !posted.is_empty())?;
         let rows = posted.iter().enumerate().map(|(position, entry)| {
             let (label, tone) = match &entry.result {
-                Some(result) if result.ok => ("posted", theme.success),
-                Some(_) => ("refused", theme.danger),
-                None => ("no answer", theme.muted_foreground),
+                Some(result) if result.duplicate.is_some() => (format!("already on the PR ({})", result.duplicate.clone().unwrap_or_default()), theme.muted_foreground),
+                Some(result) if result.ok => ("posted".to_owned(), theme.success),
+                Some(_) => ("refused".to_owned(), theme.danger),
+                None => ("no answer".to_owned(), theme.muted_foreground),
             };
             let url = entry.result.as_ref().and_then(|result| result.url.clone());
             h_flex()

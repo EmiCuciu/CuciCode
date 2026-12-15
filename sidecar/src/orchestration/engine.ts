@@ -796,7 +796,7 @@ export class PipelineEngine {
     const shown = confirm.show ? run.stages[confirm.show]?.report : '';
     const common = { stageId: stage.id, text: confirm.text, ...(shown ? { report: shown } : {}), ...(confirm.skippable ? { skippable: true } : {}) };
     if (!confirm.edit) {
-      return { kind: 'confirm', ...common };
+      return { kind: 'confirm', ...common, ...(confirm.again ? { again: confirm.again } : {}) };
     }
     const list = lookup(scope, confirm.edit);
     if (!Array.isArray(list)) {
@@ -1597,7 +1597,7 @@ export class PipelineEngine {
         out.push({
           draft: draft(comment),
           result: result
-            ? { ok: result.ok === true, ...(typeof result.url === 'string' ? { url: result.url } : {}), ...(typeof result.error === 'string' ? { error: result.error } : {}) }
+            ? { ok: result.ok === true, ...(typeof result.url === 'string' ? { url: result.url } : {}), ...(typeof result.error === 'string' ? { error: result.error } : {}), ...(typeof result.duplicate === 'string' ? { duplicate: result.duplicate } : {}) }
             : null,
         });
       }

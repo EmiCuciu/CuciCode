@@ -63,7 +63,7 @@ fn review() -> cucicode_orchestration::definition::PipelineDef {
                 "script": "scripts/pr-comment.py",
                 "args": { "comments_file": "{{json_file:review.comments}}" },
                 "per": "project",
-                "confirm": { "text": "Post these findings on the PRs?", "show": "review", "skippable": true }
+                "confirm": { "text": "Post these findings on the PRs?", "show": "review", "skippable": true, "again": "Post them on the PR now?" }
             },
             { "id": "cleanup", "per": "project", "script": "scripts/pr-cleanup.py" }
         ]
@@ -348,7 +348,7 @@ async fn reviews_a_pr_in_its_worktree_reports_findings_without_failing_and_posts
     assert!(calls[0].prompt.contains("Ticket NEX-142: Move the email field."));
     let reviewed = h.last().stages.into_iter().find(|stage| stage.id == "review").unwrap();
     assert_eq!((reviewed.status, reviewed.note.as_deref()), (StageStatus::Done, Some("2 findings, some blocking")));
-    assert!(matches!(&h.last().waiting, Some(RunWaiting::Confirm { stage_id, skippable: Some(true), .. }) if stage_id == "comment"));
+    assert!(matches!(&h.last().waiting, Some(RunWaiting::Confirm { stage_id, skippable: Some(true), again: Some(again), .. }) if stage_id == "comment" && again == "Post them on the PR now?"));
 
     h.engine.answer(&run.id, RunAnswer::Confirm { yes: false }).unwrap();
     h.settle().await;
