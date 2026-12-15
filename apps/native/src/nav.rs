@@ -10,12 +10,13 @@ pub enum Screen {
     TeamPlugin,
     Personal,
     Graph,
+    Stories,
     Settings,
 }
 
 impl Screen {
     /// The screens that have their own sidebar entry besides the chat, in the order they are listed.
-    pub const ENTRIES: [Screen; 5] = [Screen::Graph, Screen::Usage, Screen::Addons, Screen::TeamPlugin, Screen::Personal];
+    pub const ENTRIES: [Screen; 6] = [Screen::Stories, Screen::Graph, Screen::Usage, Screen::Addons, Screen::TeamPlugin, Screen::Personal];
 
     /// The name on the sidebar entry.
     pub fn label(self) -> &'static str {
@@ -26,6 +27,7 @@ impl Screen {
             Self::TeamPlugin => "Team plugin",
             Self::Personal => "Personal projects",
             Self::Graph => "Ticket graph",
+            Self::Stories => "Write Stories",
             Self::Settings => "Settings",
         }
     }
@@ -39,6 +41,7 @@ impl Screen {
             Self::TeamPlugin => "nav-team-plugin",
             Self::Personal => "nav-personal",
             Self::Graph => "nav-ticket-graph",
+            Self::Stories => "nav-stories",
             Self::Settings => "nav-settings",
         }
     }

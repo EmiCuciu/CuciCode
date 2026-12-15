@@ -35,6 +35,8 @@ pub mod session_list;
 pub mod session_panel;
 pub mod settings_screen;
 pub mod shortcuts;
+pub mod stories;
+pub mod stories_screen;
 pub mod tabs;
 pub mod tasks;
 pub mod team_plugin;

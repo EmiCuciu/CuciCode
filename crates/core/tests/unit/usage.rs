@@ -89,3 +89,15 @@ fn reads_the_limits_claude_code_cached() {
     assert_eq!(limits.seven_day, Some(WindowUsage { utilization: 44.5, resets_at: None }));
     assert_eq!(parse_limits(&json!({})), None);
 }
+
+#[test]
+fn recently_shared_limits_are_used_without_asking_anthropic() {
+    let folder = std::env::temp_dir().join(format!("cucicode-shared-limits-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let shared_file = folder.join("limits.json");
+    let limits = ReportedLimits { fetched_at_ms: 1, five_hour: Some(WindowUsage { utilization: 42.0, resets_at: None }), seven_day: None };
+    std::fs::write(&shared_file, json!({ "attemptedAtMs": now_ms(), "limits": limits }).to_string()).unwrap();
+    let source = LiveSource { credentials_file: folder.join("missing.json"), endpoint: "http://127.0.0.1:9/unreachable".into(), beta_header: String::new(), shared_file };
+    assert_eq!(reported_limits(&folder.join("missing-state.json"), &source).unwrap(), Some(limits));
+    std::fs::remove_dir_all(&folder).unwrap();
+}

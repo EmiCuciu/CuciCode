@@ -11,8 +11,8 @@ use cucicode_core::tracker::{RelationKind, TicketGraph, TicketNode};
 use gpui_kit::component::button::Button;
 use gpui_kit::component::{h_flex, v_flex, ActiveTheme, Disableable, Selectable, Sizable, StyledExt, Theme};
 use gpui_kit::{
-    canvas, div, point, prelude::*, px, Bounds, Context, CursorStyle, Hsla, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, PathBuilder, PinchEvent, Pixels, Point, Render, ScrollDelta, ScrollEvent,
-    Window,
+    canvas, div, point, prelude::*, px, Bounds, Context, CursorStyle, Hsla, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, PathBuilder, PinchEvent, Pixels, Point, Render, ScrollDelta,
+    ScrollEvent, Window,
 };
 
 use crate::ticket_graph::{canvas_size, edge_ends, edge_label, midpoint, node_origin, tone, Camera, Tone, NODE_HEIGHT, NODE_WIDTH, ZOOM_STEP};
@@ -51,6 +51,8 @@ const WHEEL_LINE: f32 = 20.0;
 const WHEEL_NOTCH: f32 = 60.0;
 const PERCENT: f32 = 100.0;
 const ZOOM_LABEL_WIDTH: f32 = 44.0;
+const SCREEN_PADDING: f32 = 24.0;
+const EMBEDDED_PADDING: f32 = 8.0;
 
 enum Loaded {
     Nothing,
@@ -70,6 +72,7 @@ pub struct TicketGraphView {
     fit_pending: bool,
     panning: bool,
     drag: Option<Point<Pixels>>,
+    embedded: bool,
 }
 
 impl Default for TicketGraphView {
@@ -81,7 +84,41 @@ impl Default for TicketGraphView {
 impl TicketGraphView {
     /// A screen with no project yet.
     pub fn new() -> Self {
-        Self { project: None, project_name: String::new(), chosen: None, loaded: Loaded::Nothing, camera: Camera::default(), viewport: None, fit_pending: false, panning: false, drag: None }
+        Self {
+            project: None,
+            project_name: String::new(),
+            chosen: None,
+            loaded: Loaded::Nothing,
+            camera: Camera::default(),
+            viewport: None,
+            fit_pending: false,
+            panning: false,
+            drag: None,
+            embedded: false,
+        }
+    }
+
+    /// A graph another screen feeds with [`Self::show_graph`]: only the zoom controls and the legend, no title,
+    /// project buttons or refresh.
+    pub fn embedded() -> Self {
+        Self { embedded: true, ..Self::new() }
+    }
+
+    /// Shows `graph`, fitting it the first time a graph appears and keeping where the user moved it after that.
+    pub fn show_graph(&mut self, graph: TicketGraph, cx: &mut Context<Self>) {
+        let first = !matches!(self.loaded, Loaded::Graph(_));
+        self.loaded = Loaded::Graph(graph);
+        if first {
+            self.fit_pending = true;
+            self.fit();
+        }
+        cx.notify();
+    }
+
+    /// Shows a message instead of a graph, such as why the tracker could not be read.
+    pub fn show_problem(&mut self, problem: String, cx: &mut Context<Self>) {
+        self.loaded = Loaded::Failed(problem);
+        cx.notify();
     }
 
     /// Shows the graph of `project`, reading it again.
@@ -199,7 +236,12 @@ impl TicketGraphView {
                 .map(|(index, project)| {
                     let selected = graph.project.as_ref().is_some_and(|current| current.id == project.id);
                     let id = project.id.clone();
-                    Button::new(("graph-project", index)).small().label(project.name.clone()).selected(selected).on_click(cx.listener(move |view, _, window, cx| view.choose(id.clone(), window, cx))).into_any_element()
+                    Button::new(("graph-project", index))
+                        .small()
+                        .label(project.name.clone())
+                        .selected(selected)
+                        .on_click(cx.listener(move |view, _, window, cx| view.choose(id.clone(), window, cx)))
+                        .into_any_element()
                 })
                 .collect(),
             _ => Vec::new(),
@@ -220,15 +262,14 @@ impl TicketGraphView {
             .collect();
         v_flex()
             .gap_2()
-            .px_6()
-            .pt_6()
+            .px(px(if self.embedded { EMBEDDED_PADDING } else { SCREEN_PADDING }))
+            .pt(px(if self.embedded { EMBEDDED_PADDING } else { SCREEN_PADDING }))
             .pb_2()
             .child(
                 h_flex()
                     .gap_2()
                     .items_center()
-                    .child(div().text_xl().font_semibold().child(SCREEN_TITLE))
-                    .child(div().text_sm().text_color(muted).child(subtitle))
+                    .when(!self.embedded, |row| row.child(div().text_xl().font_semibold().child(SCREEN_TITLE)).child(div().text_sm().text_color(muted).child(subtitle)))
                     .child(div().flex_1())
                     .child(Button::new("graph-pan").small().label(PAN_LABEL).tooltip(PAN_TOOLTIP).selected(self.panning).disabled(!has_graph).on_click(cx.listener(|view, _, _, cx| {
                         view.panning = !view.panning;
@@ -241,17 +282,18 @@ impl TicketGraphView {
                         view.fit();
                         cx.notify();
                     })))
-                    .child(
-                        Button::new("graph-refresh")
-                            .small()
-                            .label(REFRESH_LABEL)
-                            .disabled(self.project.is_none() || matches!(self.loaded, Loaded::Loading))
-                            .on_click(cx.listener(|view, _, window, cx| view.reload(window, cx))),
-                    ),
+                    .when(!self.embedded, |row| {
+                        row.child(
+                            Button::new("graph-refresh")
+                                .small()
+                                .label(REFRESH_LABEL)
+                                .disabled(self.project.is_none() || matches!(self.loaded, Loaded::Loading))
+                                .on_click(cx.listener(|view, _, window, cx| view.reload(window, cx))),
+                        )
+                    }),
             )
             .child(h_flex().gap_2().flex_wrap().children(projects))
-            .child(h_flex().gap_4().flex_wrap().text_xs().children(legend))
-
+            .when(!self.embedded, |header| header.child(h_flex().gap_4().flex_wrap().text_xs().children(legend)))
     }
 }
 
@@ -324,6 +366,7 @@ fn node_box(index: usize, node: &TicketNode, kind: Tone, camera: Camera, clickab
         .bg(theme.secondary)
         .border(px(TONE_BORDER))
         .border_color(tone.opacity(0.8))
+        .when(node.draft, |card| card.border_dashed())
         .overflow_hidden()
         .child(div().absolute().left_0().top_0().bottom_0().w(px(STAGE_STRIPE * scale)).bg(tone))
         .when_some(url, |card, url| card.cursor_pointer().on_click(move |_, _, cx| cx.open_url(&url)))
@@ -332,11 +375,8 @@ fn node_box(index: usize, node: &TicketNode, kind: Tone, camera: Camera, clickab
 }
 
 fn arrows(graph: &TicketGraph, camera: Camera, theme: &Theme) -> impl IntoElement {
-    let lines: Vec<_> = graph
-        .edges
-        .iter()
-        .filter_map(|edge| edge_ends(graph, edge).map(|(from, to)| ((camera.to_screen(from), camera.to_screen(to)), edge.kind, edge_color(edge.kind, theme))))
-        .collect();
+    let lines: Vec<_> =
+        graph.edges.iter().filter_map(|edge| edge_ends(graph, edge).map(|(from, to)| ((camera.to_screen(from), camera.to_screen(to)), edge.kind, edge_color(edge.kind, theme)))).collect();
     let scale = camera.scale;
     canvas(
         |_, _, _| (),

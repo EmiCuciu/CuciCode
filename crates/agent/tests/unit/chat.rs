@@ -46,6 +46,16 @@ fn the_plugin_is_not_passed_when_claude_code_loads_it_itself() {
 }
 
 #[test]
+fn chat_settings_are_passed_only_when_given() {
+    let mut chat = open();
+    assert!(!chat_args(&chat, &[]).iter().any(|arg| arg == "--settings"));
+    chat.settings = Some(json!({ "outputStyle": "default" }));
+    let args = chat_args(&chat, &[]);
+    let at = args.iter().position(|arg| arg == "--settings");
+    assert_eq!(at.and_then(|at| args.get(at + 1)).map(String::as_str), Some(r#"{"outputStyle":"default"}"#));
+}
+
+#[test]
 fn the_environment_drops_credential_overrides_and_keeps_user_choices() {
     let mut chat = open();
     chat.env = HashMap::from([("CUCICODE_SECRET".into(), "s".into())]);

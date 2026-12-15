@@ -20,6 +20,7 @@ pub mod scripts;
 pub mod shim;
 pub mod state;
 pub mod step_line;
+pub mod story_tools;
 pub mod template;
 
 mod stages;
@@ -512,18 +513,31 @@ pub fn sidecar_context(project: &Path) -> AppResult<Option<SidecarContext>> {
     }))
 }
 
-/// The project's tickets and their links from its tracker: Kaneo through the keys and settings the project's plugin
-/// already holds, otherwise the GitHub repository among its repos. `chosen` picks one of the tracker's projects.
-pub fn ticket_graph(project: &Path, chosen: Option<&str>) -> AppResult<cucicode_core::tracker::TicketGraph> {
-    use cucicode_core::tracker::{graph, TrackerSource};
+/// Where the project's tickets live: Kaneo through the keys and settings the project's plugin already holds,
+/// otherwise the GitHub repository among its repos.
+pub fn ticket_source(project: &Path) -> AppResult<cucicode_core::tracker::TrackerSource> {
     let env: BTreeMap<String, String> = sidecar_context(project)?.map(|context| context.env.into_iter().collect()).unwrap_or_default();
     let mut project_repos = repos(project);
     if project_repos.is_empty() {
         project_repos.push(project.to_path_buf());
     }
-    let source = TrackerSource::of_project(&env, &project_repos)
-        .ok_or_else(|| AppError::Invalid("This project has no tracker CuciCode can read: choose Kaneo with its key in the project's plugin settings, or use a GitHub repository.".to_owned()))?;
-    graph(&source, chosen)
+    cucicode_core::tracker::TrackerSource::of_project(&env, &project_repos)
+        .ok_or_else(|| AppError::Invalid("This project has no tracker CuciCode can read: choose Kaneo with its key in the project's plugin settings, or use a GitHub repository.".to_owned()))
+}
+
+/// The project's tickets and their links from its tracker. `chosen` picks one of the tracker's projects.
+pub fn ticket_graph(project: &Path, chosen: Option<&str>) -> AppResult<cucicode_core::tracker::TicketGraph> {
+    cucicode_core::tracker::graph(&ticket_source(project)?, chosen)
+}
+
+/// Publishes a Write Stories document to the project's tracker and returns what was done, with the document to keep.
+pub fn publish_stories(project: &Path, chosen: Option<&str>, text: &str) -> AppResult<cucicode_core::tracker::publish::PublishOutcome> {
+    cucicode_core::tracker::publish::publish(&ticket_source(project)?, chosen, text)
+}
+
+/// Existing tickets of the project's tracker as Write Stories sections to edit.
+pub fn load_stories(project: &Path, chosen: Option<&str>, ids: &[String]) -> AppResult<String> {
+    cucicode_core::tracker::publish::load(&ticket_source(project)?, chosen, ids)
 }
 
 /// Scripts the plugin itself names as a select's options or a picker's source; only these answer the UI with JSON.

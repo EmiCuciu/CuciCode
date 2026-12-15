@@ -2,7 +2,7 @@ use cucicode_core::tracker::{RelationKind, TicketEdge, TicketGraph, TicketNode, 
 use cucicode_native::ticket_graph::{canvas_size, edge_ends, node_origin, LAYER_GAP, MARGIN, NODE_HEIGHT, NODE_WIDTH, ROW_GAP};
 
 fn node(id: &str, layer: u32, row: u32) -> TicketNode {
-    TicketNode { id: id.into(), title: id.into(), state: String::new(), stage: TicketStage::Open, url: None, labels: Vec::new(), ready: false, layer, row }
+    TicketNode { id: id.into(), title: id.into(), state: String::new(), stage: TicketStage::Open, url: None, labels: Vec::new(), ready: false, draft: false, layer, row }
 }
 
 #[test]

@@ -163,6 +163,7 @@ pub struct ChatView {
     provider_pinned: bool,
     pending_open: Option<Option<String>>,
     pending_handoff: Option<String>,
+    open_extras: Option<Value>,
     claude_model: Option<String>,
     opencode_model: Option<String>,
     requested_effort: Option<String>,
@@ -301,6 +302,7 @@ impl ChatView {
             provider_pinned: false,
             pending_open: None,
             pending_handoff: None,
+            open_extras: None,
             claude_model: None,
             opencode_model: None,
             permission_mode: DEFAULT_PERMISSION_MODE.to_owned(),
@@ -638,6 +640,12 @@ impl ChatView {
         });
     }
 
+    /// Adds fields to every `chat.open` of this chat, such as the Write Stories flag and settings for this chat only.
+    pub fn with_open_extras(mut self, extras: Value) -> Self {
+        self.open_extras = Some(extras);
+        self
+    }
+
     /// Starts the project's Claude Code session unless it is already starting or running, so the first message does not wait for it.
     pub fn prewarm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(self.link, Link::Closed | Link::Failed) {
@@ -727,6 +735,9 @@ impl ChatView {
             }
             if let Some(conversation) = self.pending_handoff.take() {
                 object.insert("handoff".into(), json!(conversation));
+            }
+            if let Some(Value::Object(extras)) = &self.open_extras {
+                object.extend(extras.clone());
             }
         }
         cx.notify();
