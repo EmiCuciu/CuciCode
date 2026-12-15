@@ -20,6 +20,7 @@ use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::addons_screen::AddonsView;
 use crate::personal_screen::PersonalView;
+use crate::ticket_graph_screen::TicketGraphView;
 use crate::team_plugin_screen::{TeamPluginEvent, TeamPluginView};
 use crate::bridge::{Bridge, ChatEvent};
 use crate::chat::{ChatRequest, ChatView};
@@ -81,6 +82,7 @@ pub struct AppView {
     addons: Option<Entity<AddonsView>>,
     team_plugin: Option<Entity<TeamPluginView>>,
     personal: Option<Entity<PersonalView>>,
+    ticket_graph: Option<Entity<TicketGraphView>>,
     terminal: Entity<TerminalPanel>,
     hub: Entity<Hub>,
     plugin_bar: Entity<PluginBar>,
@@ -163,6 +165,7 @@ impl AppView {
             addons: None,
             team_plugin: None,
             personal: None,
+            ticket_graph: None,
             updater,
             terminal_was_visible: false,
             sidebar_width: SIDEBAR_WIDTH,
@@ -313,6 +316,11 @@ impl AppView {
                     }
                 };
                 personal.update(cx, |personal, cx| personal.set_project(project_path, name, window, cx));
+            }
+            Screen::Graph => {
+                let name = self.selected_project().map(|project| project.name.clone()).unwrap_or_default();
+                let graph = self.ticket_graph.get_or_insert_with(|| cx.new(|_| TicketGraphView::new())).clone();
+                graph.update(cx, |graph, cx| graph.set_project(project_path, name, window, cx));
             }
             Screen::Settings => {
                 let settings = self.settings_view(window, cx);
@@ -1073,6 +1081,7 @@ impl AppView {
             Screen::Addons => self.addons.clone().map(|view| view.into_any_element()),
             Screen::TeamPlugin => self.team_plugin.clone().map(|view| view.into_any_element()),
             Screen::Personal => self.personal.clone().map(|view| view.into_any_element()),
+            Screen::Graph => self.ticket_graph.clone().map(|view| view.into_any_element()),
             Screen::Settings => self.settings.clone().map(|view| view.into_any_element()),
         };
         if let Some(screen) = screen {

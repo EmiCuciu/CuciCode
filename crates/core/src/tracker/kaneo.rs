@@ -1,0 +1,189 @@
+//! Reads a Kaneo project's tasks, columns and task relations over its REST API with the personal API key the project's
+//! settings hold. A task's status is its column's slug; a column marked final is a done state.
+
+use std::collections::HashMap;
+use std::time::Duration;
+
+use serde_json::Value;
+
+use super::{invalid, KaneoSource, RelationKind, TicketEdge, TicketGraph, TicketNode, TicketStage, TrackerProject};
+use crate::error::{AppError, AppResult};
+
+const API_SUFFIX: &str = "/api";
+const TRACKER_NAME: &str = "Kaneo";
+const REQUEST_TIMEOUT_SECONDS: u64 = 30;
+const PAGE_SIZE: u32 = 100;
+const MAX_PAGES: u32 = 10;
+const PLANNED_STATUS: &str = "planned";
+const PLANNED_STATE: &str = "Planned";
+const START_SLUGS: [&str; 3] = ["in-progress", "doing", "wip"];
+const START_NAMES: [&str; 2] = ["in progress", "doing"];
+const USER_AGENT: &str = "cucicode";
+
+/// The address of the instance without a trailing `/api`.
+pub fn base(url: &str) -> String {
+    let trimmed = url.trim().trim_end_matches('/');
+    trimmed.strip_suffix(API_SUFFIX).unwrap_or(trimmed).to_owned()
+}
+
+fn get(source: &KaneoSource, path: &str) -> AppResult<Value> {
+    let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(REQUEST_TIMEOUT_SECONDS))).build().into();
+    let url = format!("{}{path}", base(&source.url));
+    let mut response = agent
+        .get(&url)
+        .header("Authorization", &format!("Bearer {}", source.key.trim()))
+        .header("Accept", "application/json")
+        .header("User-Agent", USER_AGENT)
+        .call()
+        .map_err(|error| AppError::Invalid(format!("Kaneo did not answer {path}: {error}")))?;
+    let text = response.body_mut().read_to_string().map_err(|error| AppError::Invalid(format!("cannot read Kaneo's answer to {path}: {error}")))?;
+    if text.trim().is_empty() {
+        return Ok(Value::Null);
+    }
+    serde_json::from_str(&text).map_err(|source| AppError::Json { path: path.to_owned(), source })
+}
+
+fn text(value: &Value, key: &str) -> String {
+    value.get(key).and_then(Value::as_str).unwrap_or_default().to_owned()
+}
+
+fn items(value: &Value) -> Vec<Value> {
+    value.as_array().cloned().unwrap_or_default()
+}
+
+/// A column of a board, in board order.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Column {
+    pub slug: String,
+    pub name: String,
+    pub position: i64,
+    pub is_final: bool,
+}
+
+/// The columns of a board answer, sorted by position.
+pub fn parse_columns(value: &Value) -> Vec<Column> {
+    let mut columns: Vec<Column> = items(value)
+        .iter()
+        .map(|column| Column {
+            slug: text(column, "slug"),
+            name: text(column, "name"),
+            position: column.get("position").and_then(Value::as_i64).unwrap_or_default(),
+            is_final: column.get("isFinal").and_then(Value::as_bool).unwrap_or(false),
+        })
+        .collect();
+    columns.sort_by_key(|column| column.position);
+    columns
+}
+
+/// Where work starts on a board: a column called In progress or Doing, else the second open column.
+pub fn start_index(columns: &[Column]) -> Option<usize> {
+    let open: Vec<usize> = columns.iter().enumerate().filter(|(_, column)| !column.is_final).map(|(index, _)| index).collect();
+    let named = open.iter().copied().find(|&index| {
+        let column = &columns[index];
+        START_SLUGS.contains(&column.slug.replace('_', "-").as_str()) || START_NAMES.contains(&column.name.trim().to_lowercase().as_str())
+    });
+    named.or_else(|| open.get(1).or_else(|| open.first()).copied())
+}
+
+/// The ticket id Kaneo shows for a task: the project's key and the task's number, e.g. NEX-12.
+pub fn ticket_id(project_slug: &str, task: &Value) -> String {
+    let number = task.get("number").map(|number| number.as_i64().map_or_else(|| number.as_str().unwrap_or_default().to_owned(), |number| number.to_string())).unwrap_or_default();
+    format!("{}-{number}", project_slug.to_uppercase())
+}
+
+/// The tasks of a board answer page: every column's tasks and the planned ones, with the number of pages.
+pub fn parse_task_page(value: &Value) -> (Vec<Value>, u32) {
+    let board = value.get("data").cloned().unwrap_or(Value::Null);
+    let mut tasks: Vec<Value> = board.get("columns").map(items).unwrap_or_default().iter().flat_map(|column| column.get("tasks").map(items).unwrap_or_default()).collect();
+    tasks.extend(board.get("plannedTasks").map(items).unwrap_or_default());
+    let pages = value.get("pagination").and_then(|pagination| pagination.get("totalPages")).and_then(Value::as_u64).and_then(|pages| u32::try_from(pages).ok()).unwrap_or(1);
+    (tasks, pages)
+}
+
+/// A task as a node of the graph, with its column's name as its state.
+pub fn node(task: &Value, project_slug: &str, columns: &[Column], url_base: Option<&str>) -> TicketNode {
+    let status = text(task, "status");
+    let start = start_index(columns);
+    let column = columns.iter().position(|column| column.slug == status);
+    let stage = match column {
+        Some(index) if columns[index].is_final => TicketStage::Done,
+        Some(index) if start.is_some_and(|start| index >= start) => TicketStage::Started,
+        _ => TicketStage::Open,
+    };
+    let state = column.map(|index| columns[index].name.clone()).unwrap_or_else(|| if status == PLANNED_STATUS { PLANNED_STATE.to_owned() } else { status.clone() });
+    let id = ticket_id(project_slug, task);
+    TicketNode {
+        url: url_base.map(|base| format!("{base}/task/{id}")),
+        id,
+        title: text(task, "title"),
+        state,
+        stage,
+        labels: task.get("labels").map(items).unwrap_or_default().iter().map(|label| text(label, "name")).filter(|name| !name.is_empty()).collect(),
+        ready: false,
+        layer: 0,
+        row: 0,
+    }
+}
+
+/// The relations of a project answer as edges between ticket ids; a subtask link points from the parent to the child.
+pub fn edges(value: &Value, ticket_of_task: &HashMap<String, String>) -> Vec<TicketEdge> {
+    items(value)
+        .iter()
+        .filter_map(|relation| {
+            let kind = match text(relation, "relationType").as_str() {
+                "blocks" => RelationKind::Blocks,
+                "subtask" => RelationKind::Subtask,
+                "related" => RelationKind::Related,
+                _ => return None,
+            };
+            let from = ticket_of_task.get(&text(relation, "sourceTaskId"))?.clone();
+            let to = ticket_of_task.get(&text(relation, "targetTaskId"))?.clone();
+            Some(TicketEdge { from, to, kind })
+        })
+        .collect()
+}
+
+fn encode(value: &str) -> String {
+    value.chars().filter(|character| character.is_ascii_alphanumeric() || matches!(character, '-' | '_' | '.' | '~')).collect()
+}
+
+/// Reads the tasks and relations of the Kaneo project `chosen`, else the one the settings name, else the workspace's first.
+pub fn read(source: &KaneoSource, chosen: Option<&str>) -> AppResult<TicketGraph> {
+    let workspace = encode(&source.workspace);
+    let projects = items(&get(source, &format!("/api/project?workspaceId={workspace}"))?);
+    let listed: Vec<TrackerProject> = projects.iter().map(|project| TrackerProject { id: text(project, "id"), name: text(project, "name") }).collect();
+    let wanted = chosen.map(str::to_owned).or_else(|| source.project.clone());
+    let project = match &wanted {
+        Some(id) => projects.iter().find(|project| text(project, "id") == *id),
+        None => projects.first(),
+    };
+    let Some(project) = project else {
+        return invalid(if wanted.is_some() { "The Kaneo project is gone or not visible to this key." } else { "The Kaneo workspace has no projects this key can see." });
+    };
+    let project_id = text(project, "id");
+    let project_slug = text(project, "slug");
+    let columns = parse_columns(&get(source, &format!("/api/column/{}", encode(&project_id)))?);
+    let workspace_slug = items(&get(source, "/api/auth/organization/list")?).iter().find(|entry| text(entry, "id") == source.workspace).map(|entry| text(entry, "slug"));
+    let url_base = workspace_slug.map(|slug| format!("{}/{slug}", base(&source.url)));
+    let mut tasks = Vec::new();
+    for page in 1..=MAX_PAGES {
+        let (found, pages) = parse_task_page(&get(source, &format!("/api/task/tasks/{}?limit={PAGE_SIZE}&page={page}&sortBy=createdAt&sortOrder=desc", encode(&project_id)))?);
+        tasks.extend(found);
+        if page >= pages {
+            break;
+        }
+    }
+    let ticket_of_task: HashMap<String, String> = tasks.iter().map(|task| (text(task, "id"), ticket_id(&project_slug, task))).collect();
+    let relations = get(source, &format!("/api/task-relation/project/{}", encode(&project_id)))?;
+    Ok(TicketGraph {
+        tracker: TRACKER_NAME.to_owned(),
+        project: Some(TrackerProject { id: project_id, name: text(project, "name") }),
+        projects: listed,
+        nodes: tasks.iter().map(|task| node(task, &project_slug, &columns, url_base.as_deref())).collect(),
+        edges: edges(&relations, &ticket_of_task),
+    })
+}
+
+#[cfg(test)]
+#[path = "../../tests/unit/tracker/kaneo.rs"]
+mod tests;

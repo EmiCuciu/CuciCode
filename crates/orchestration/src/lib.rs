@@ -512,6 +512,20 @@ pub fn sidecar_context(project: &Path) -> AppResult<Option<SidecarContext>> {
     }))
 }
 
+/// The project's tickets and their links from its tracker: Kaneo through the keys and settings the project's plugin
+/// already holds, otherwise the GitHub repository among its repos. `chosen` picks one of the tracker's projects.
+pub fn ticket_graph(project: &Path, chosen: Option<&str>) -> AppResult<cucicode_core::tracker::TicketGraph> {
+    use cucicode_core::tracker::{graph, TrackerSource};
+    let env: BTreeMap<String, String> = sidecar_context(project)?.map(|context| context.env.into_iter().collect()).unwrap_or_default();
+    let mut project_repos = repos(project);
+    if project_repos.is_empty() {
+        project_repos.push(project.to_path_buf());
+    }
+    let source = TrackerSource::of_project(&env, &project_repos)
+        .ok_or_else(|| AppError::Invalid("This project has no tracker CuciCode can read: choose Kaneo with its key in the project's plugin settings, or use a GitHub repository.".to_owned()))?;
+    graph(&source, chosen)
+}
+
 /// Scripts the plugin itself names as a select's options or a picker's source; only these answer the UI with JSON.
 pub fn declared_json_scripts(project: &Path) -> AppResult<Vec<String>> {
     let Some(plugin) = locate(Some(project))? else {
