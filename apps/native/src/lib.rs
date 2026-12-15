@@ -40,6 +40,8 @@ pub mod tasks;
 pub mod team_plugin;
 pub mod team_plugin_screen;
 pub mod terminal;
+pub mod ticket_graph;
+pub mod ticket_graph_screen;
 pub mod timeline;
 pub mod transcript;
 pub mod update;
