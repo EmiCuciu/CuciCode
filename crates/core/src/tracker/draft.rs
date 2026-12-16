@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
-use super::{finish, RelationKind, TicketEdge, TicketGraph, TicketNode, TicketStage};
+use super::{finish, open_part, RelationKind, TicketEdge, TicketGraph, TicketNode, TicketStage};
 
 const HEADING: &str = "## ";
 const NEW_PREFIX: char = 'S';
@@ -284,6 +284,8 @@ pub fn preview(base: &TicketGraph, draft: &Draft) -> TicketGraph {
                 labels: story.labels.clone(),
                 ready: false,
                 draft: true,
+                assignees: Vec::new(),
+                assignee_names: Vec::new(),
                 layer: 0,
                 row: 0,
             }),
@@ -291,7 +293,7 @@ pub fn preview(base: &TicketGraph, draft: &Draft) -> TicketGraph {
     }
     let present: HashSet<String> = graph.nodes.iter().map(|node| node.id.clone()).collect();
     graph.edges.extend(draft.edges.iter().filter(|edge| present.contains(&edge.from) && present.contains(&edge.to)).cloned());
-    finish(graph)
+    finish(open_part(graph))
 }
 
 /// The text of a story section, as the document holds it.

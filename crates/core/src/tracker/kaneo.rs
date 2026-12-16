@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use super::{invalid, KaneoSource, RelationKind, TicketEdge, TicketGraph, TicketNode, TicketStage, TrackerProject};
+use super::{invalid, BoardState, KaneoSource, RelationKind, TicketEdge, TicketGraph, TicketNode, TicketStage, TrackerProject};
 use crate::error::{AppError, AppResult};
 
 const API_SUFFIX: &str = "/api";
@@ -17,6 +17,8 @@ const PAGE_SIZE: u32 = 100;
 const MAX_PAGES: u32 = 10;
 const PLANNED_STATUS: &str = "planned";
 const PLANNED_STATE: &str = "Planned";
+const ASSIGNEE_NAME: &str = "assigneeName";
+const ASSIGNEE_EMAIL: &str = "assigneeEmail";
 const START_SLUGS: [&str; 3] = ["in-progress", "doing", "wip"];
 const START_NAMES: [&str; 2] = ["in progress", "doing"];
 const FINISHED_NAMES: [&str; 9] = ["implemented", "done", "closed", "completed", "merged", "released", "deployed", "resolved", "finished"];
@@ -70,6 +72,22 @@ pub fn send(source: &KaneoSource, write: Write, path: &str, body: &Value) -> App
         .header("User-Agent", USER_AGENT)
         .send(body.to_string());
     answer(result, path)
+}
+
+/// Gives each task the labels the workspace's label list links to it, since the task list can leave them out.
+pub fn attach_labels(tasks: &mut [Value], workspace_labels: &Value) {
+    let mut by_task: HashMap<String, Vec<Value>> = HashMap::new();
+    for label in items(workspace_labels) {
+        let task = text(&label, "taskId");
+        if !task.is_empty() {
+            by_task.entry(task).or_default().push(label);
+        }
+    }
+    for task in tasks {
+        if let (Some(labels), Some(fields)) = (by_task.remove(&text(task, "id")), task.as_object_mut()) {
+            fields.insert("labels".to_owned(), Value::Array(labels));
+        }
+    }
 }
 
 fn text(value: &Value, key: &str) -> String {
@@ -157,6 +175,8 @@ pub fn node(task: &Value, project_slug: &str, columns: &[Column], url_base: Opti
         labels: task.get("labels").map(items).unwrap_or_default().iter().map(|label| text(label, "name")).filter(|name| !name.is_empty()).collect(),
         ready: false,
         draft: false,
+        assignees: [ASSIGNEE_NAME, ASSIGNEE_EMAIL].iter().map(|key| text(task, key)).find(|name| !name.is_empty()).into_iter().collect(),
+        assignee_names: Vec::new(),
         layer: 0,
         row: 0,
     }
@@ -244,6 +264,9 @@ pub fn board(source: &KaneoSource, chosen: Option<&str>) -> AppResult<Board> {
             break;
         }
     }
+    if let Ok(labels) = get(source, &format!("/api/label/workspace/{workspace}")) {
+        attach_labels(&mut tasks, &labels);
+    }
     let relations = get(source, &format!("/api/task-relation/project/{}", encode(&project_id)))?;
     Ok(Board { project: TrackerProject { id: project_id, name: text(project, "name") }, projects: listed, project_slug, columns, url_base, tasks, relations })
 }
@@ -254,6 +277,15 @@ pub fn read(source: &KaneoSource, chosen: Option<&str>) -> AppResult<TicketGraph
     Ok(graph_of(&board))
 }
 
+/// The board's columns in order as states, with Planned after them when some tasks are planned.
+pub fn board_states(board: &Board) -> Vec<BoardState> {
+    let mut states: Vec<BoardState> = board.columns.iter().map(|column| BoardState { name: column.name.clone(), finished: column.finished() }).collect();
+    if board.tasks.iter().any(|task| text(task, "status") == PLANNED_STATUS) {
+        states.push(BoardState { name: PLANNED_STATE.to_owned(), finished: false });
+    }
+    states
+}
+
 /// The graph of a board, before the open tickets are picked and laid out.
 pub fn graph_of(board: &Board) -> TicketGraph {
     TicketGraph {
@@ -262,6 +294,7 @@ pub fn graph_of(board: &Board) -> TicketGraph {
         projects: board.projects.clone(),
         nodes: board.tasks.iter().map(|task| node(task, &board.project_slug, &board.columns, board.url_base.as_deref())).collect(),
         edges: edges(&board.relations, &board.ticket_of_task()),
+        states: board_states(board),
     }
 }
 
