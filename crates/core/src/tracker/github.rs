@@ -6,7 +6,7 @@ use std::process::{Command, Stdio};
 
 use serde_json::{json, Value};
 
-use super::{invalid, RelationKind, TicketEdge, TicketGraph, TicketNode, TicketStage, TrackerProject};
+use super::{invalid, BoardState, RelationKind, TicketEdge, TicketGraph, TicketNode, TicketStage, TrackerProject};
 use crate::error::{AppError, AppResult};
 
 const TRACKER_NAME: &str = "GitHub";
@@ -17,7 +17,7 @@ const OPEN_STATE_NAME: &str = "Open";
 const STARTED_STATE_NAME: &str = "In progress";
 const CLOSED_STATE_NAME: &str = "Closed";
 const MAX_PAGES: usize = 10;
-const ISSUES_QUERY: &str = "query($owner: String!, $name: String!, $cursor: String) { repository(owner: $owner, name: $name) { nameWithOwner issues(first: 50, after: $cursor, states: [OPEN], orderBy: { field: UPDATED_AT, direction: DESC }) { pageInfo { hasNextPage endCursor } nodes { ...Ticket parent { ...Ticket } subIssues(first: 50) { nodes { ...Ticket } } blockedBy(first: 25) { nodes { ...Ticket } } } } } } fragment Ticket on Issue { number title url state labels(first: 10) { nodes { name } } }";
+const ISSUES_QUERY: &str = "query($owner: String!, $name: String!, $cursor: String) { repository(owner: $owner, name: $name) { nameWithOwner issues(first: 50, after: $cursor, states: [OPEN], orderBy: { field: UPDATED_AT, direction: DESC }) { pageInfo { hasNextPage endCursor } nodes { ...Ticket parent { ...Ticket } subIssues(first: 50) { nodes { ...Ticket } } blockedBy(first: 25) { nodes { ...Ticket } } } } } } fragment Ticket on Issue { number title url state labels(first: 10) { nodes { name } } assignees(first: 10) { nodes { login } } }";
 
 /// Runs `gh` with `args` in `repo` and returns what it printed.
 pub fn gh(repo: &Path, args: &[&str]) -> AppResult<String> {
@@ -82,6 +82,8 @@ pub fn node(issue: &Value) -> TicketNode {
         labels,
         ready: false,
         draft: false,
+        assignees: nodes_of(issue, "assignees").iter().map(|user| text(user, "login")).filter(|login| !login.is_empty()).collect(),
+        assignee_names: Vec::new(),
         layer: 0,
         row: 0,
     }
@@ -142,7 +144,14 @@ pub fn read(repo: &Path) -> AppResult<TicketGraph> {
         cursor = page.get("endCursor").and_then(Value::as_str).map(str::to_owned);
     }
     let (nodes, edges) = parse_issues(&issues);
-    Ok(TicketGraph { tracker: TRACKER_NAME.to_owned(), project: Some(TrackerProject { id: name_with_owner.clone(), name: name_with_owner }), projects: Vec::new(), nodes, edges })
+    Ok(TicketGraph {
+        tracker: TRACKER_NAME.to_owned(),
+        project: Some(TrackerProject { id: name_with_owner.clone(), name: name_with_owner }),
+        projects: Vec::new(),
+        nodes,
+        edges,
+        states: vec![BoardState { name: OPEN_STATE_NAME.to_owned(), finished: false }, BoardState { name: CLOSED_STATE_NAME.to_owned(), finished: true }],
+    })
 }
 
 #[cfg(test)]
