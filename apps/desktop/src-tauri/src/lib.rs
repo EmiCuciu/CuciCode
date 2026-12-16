@@ -121,6 +121,14 @@ async fn ticket_graph(project_path: PathBuf, project: Option<String>) -> AppResu
     blocking(move || orchestration::ticket_graph(&project_path, project.as_deref())).await
 }
 
+/// The tickets of `graph` that `filter` keeps and the links between them, laid out again so hidden tickets leave no
+/// gaps.
+#[tauri::command]
+#[specta::specta]
+fn filter_ticket_graph(graph: cucicode_core::tracker::TicketGraph, filter: cucicode_core::tracker::TicketFilter) -> cucicode_core::tracker::TicketGraph {
+    cucicode_core::tracker::filtered(&graph, &filter)
+}
+
 /// A story document checked and drawn over the project's tickets: its stories, problems and the graph with the
 /// stories as draft nodes.
 #[derive(serde::Serialize, specta::Type)]
@@ -926,6 +934,7 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
     tauri_specta::Builder::<tauri::Wry>::new().dangerously_cast_bigints_to_number().disable_serde_phases().commands(tauri_specta::collect_commands![
         sidecar_request,
         ticket_graph,
+        filter_ticket_graph,
         stories_preview,
         stories_publish,
         stories_load,

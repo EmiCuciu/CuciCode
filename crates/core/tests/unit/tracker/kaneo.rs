@@ -31,11 +31,15 @@ fn columns_give_the_stage_and_state_of_a_task() {
     assert_eq!(done.url.as_deref(), Some("https://kaneo.example.com/nexttech/task/NEX-12"));
     assert_eq!(done.labels, vec!["FE".to_owned()]);
     assert_eq!(task("planned").state, "Planned");
+    assert!(done.assignees.is_empty());
+    let assigned = node(&json!({ "id": "t", "number": 13, "title": "T", "status": "to-do", "assigneeName": "Emilian" }), "nex", &columns, None);
+    assert_eq!(assigned.status_line(), "To do · Emilian");
 }
 
 #[test]
 fn a_board_page_lists_the_tasks_of_every_column_and_the_planned_ones() {
-    let (tasks, pages) = parse_task_page(&json!({ "data": { "columns": [{ "tasks": [{ "id": "a" }] }, { "tasks": [{ "id": "b" }] }], "plannedTasks": [{ "id": "c" }] }, "pagination": { "totalPages": 3 } }));
+    let (tasks, pages) =
+        parse_task_page(&json!({ "data": { "columns": [{ "tasks": [{ "id": "a" }] }, { "tasks": [{ "id": "b" }] }], "plannedTasks": [{ "id": "c" }] }, "pagination": { "totalPages": 3 } }));
     assert_eq!((tasks.len(), pages), (3, 3));
 }
 
@@ -66,4 +70,18 @@ fn a_column_named_like_a_finished_state_counts_as_done() {
     ]));
     let task = |status: &str| node(&json!({ "id": "t", "number": 1, "title": "T", "status": status }), "nex", &columns, None).stage;
     assert_eq!((task("in-progress"), task("implemented"), task("archive")), (TicketStage::Started, TicketStage::Done, TicketStage::Done));
+}
+
+#[test]
+fn workspace_labels_fill_in_labels_the_task_list_left_out() {
+    let mut tasks = vec![json!({"id": "a", "labels": []}), json!({"id": "b", "labels": [{"name": "Kept"}]})];
+    let labels = json!([
+        {"name": "AuthorizationRework", "taskId": "a"},
+        {"name": "Release 27/3", "taskId": "a"},
+        {"name": "Unused", "taskId": null}
+    ]);
+    attach_labels(&mut tasks, &labels);
+    assert_eq!(tasks[0]["labels"].as_array().map(Vec::len), Some(2));
+    assert_eq!(tasks[0]["labels"][1]["name"], "Release 27/3");
+    assert_eq!(tasks[1]["labels"][0]["name"], "Kept");
 }

@@ -15,6 +15,11 @@ export const commands = {
 	 *  laid out for the Ticket graph; `project` picks one of the tracker's projects.
 	 */
 	ticketGraph: (projectPath: string, project: string | null, options?: InvokeOptions) => __TAURI_INVOKE<TicketGraph>("ticket_graph", { projectPath, project }, options),
+	/**
+	 *  The tickets of `graph` that `filter` keeps and the links between them, laid out again so hidden tickets leave no
+	 *  gaps.
+	 */
+	filterTicketGraph: (graph: TicketGraph, filter: TicketFilter, options?: InvokeOptions) => __TAURI_INVOKE<TicketGraph>("filter_ticket_graph", { graph, filter }, options),
 	/**  Checks the Write Stories document against the tickets in `base` and lays it out over them. */
 	storiesPreview: (base: TicketGraph, text: string, options?: InvokeOptions) => __TAURI_INVOKE<StoriesPreview>("stories_preview", { base, text }, options),
 	/**
@@ -166,6 +171,12 @@ export type ArgKind = "line" | "text" | "component" | "toggle";
 export type AvailablePlugin = {
 	name: string,
 	description: string | null,
+};
+
+/**  A state of the tracker's board and whether a ticket in it is finished. */
+export type BoardState = {
+	name: string,
+	finished: boolean,
 };
 
 export type CheckResult = {
@@ -642,6 +653,15 @@ export type TicketEdge = {
 	kind: RelationKind,
 };
 
+/**
+ *  Which tickets a graph shows: those whose state is one of `states`, and, when `labels` is not empty, that carry at
+ *  least one of `labels`.
+ */
+export type TicketFilter = {
+	states: string[],
+	labels: string[],
+};
+
 /**  The tickets of one project and their links, laid out in layers from left to right. */
 export type TicketGraph = {
 	tracker: string,
@@ -649,6 +669,8 @@ export type TicketGraph = {
 	projects: TrackerProject[],
 	nodes: TicketNode[],
 	edges: TicketEdge[],
+	/**  The tracker's states in board order, so a state with no ticket loaded can still be picked in the filter. */
+	states?: BoardState[],
 };
 
 /**  One ticket of the graph and where the layout puts it. */
@@ -661,6 +683,10 @@ export type TicketNode = {
 	labels: string[],
 	ready: boolean,
 	draft?: boolean,
+	/**  Who the ticket is assigned to, by the short name the card shows ("Tudor I"); empty when nobody is. */
+	assignees?: string[],
+	/**  The same people by the full name (or login) the tracker gives, for searching. */
+	assigneeNames?: string[],
 	layer: number,
 	row: number,
 };
