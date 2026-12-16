@@ -6,7 +6,20 @@ use cucicode_native::stories::{appended, chat_id, insert_suggestion, is_story_se
 use cucicode_orchestration::story_tools::STORY_BRIEF;
 
 fn ticket(id: &str, title: &str) -> TicketNode {
-    TicketNode { id: id.into(), title: title.into(), state: String::new(), stage: TicketStage::Open, url: None, labels: Vec::new(), ready: false, draft: false, layer: 0, row: 0 }
+    TicketNode {
+        id: id.into(),
+        title: title.into(),
+        state: String::new(),
+        stage: TicketStage::Open,
+        url: None,
+        labels: Vec::new(),
+        ready: false,
+        draft: false,
+        assignees: Vec::new(),
+        assignee_names: Vec::new(),
+        layer: 0,
+        row: 0,
+    }
 }
 
 #[test]

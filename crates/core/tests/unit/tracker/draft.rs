@@ -82,6 +82,8 @@ fn the_preview_puts_drafts_on_the_tracker_graph() {
             labels: Vec::new(),
             ready: true,
             draft: false,
+            assignees: vec!["Ana".into()],
+            assignee_names: vec!["Ana".into()],
             layer: 0,
             row: 0,
         }],
