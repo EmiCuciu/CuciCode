@@ -6,6 +6,7 @@ mod toolkit_watch;
 
 use cucicode_core::{activity, checks, claude_cli, error, git_host, git_ops, memory, opencode_usage, paths, project_files, projects, scaffold, secrets, settings, stories, system_env, toolkit, usage};
 use cucicode_orchestration as orchestration;
+use cucicode_orchestration::mockups;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -52,6 +53,19 @@ fn param_path(params: &Value, key: &str) -> Option<PathBuf> {
     params.get(key).and_then(Value::as_str).map(PathBuf::from)
 }
 
+/// Adds a folder to a chat's `permissions.additionalDirectories`, kept beside any settings the chat already has.
+fn add_directory(params: &mut Value, dir: &std::path::Path) {
+    let Some(object) = params.as_object_mut() else { return };
+    let settings = object.entry("settings").or_insert_with(|| serde_json::json!({}));
+    let Some(settings) = settings.as_object_mut() else { return };
+    let permissions = settings.entry("permissions").or_insert_with(|| serde_json::json!({}));
+    let Some(permissions) = permissions.as_object_mut() else { return };
+    let directories = permissions.entry("additionalDirectories").or_insert_with(|| serde_json::json!([]));
+    if let Some(directories) = directories.as_array_mut() {
+        directories.push(Value::String(dir.display().to_string()));
+    }
+}
+
 /// Adds what only the core may add to a sidecar request: the environment with stored keys and, for a project
 /// that uses an orchestration plugin, its context. The UI never sees either.
 #[tauri::command]
@@ -76,6 +90,16 @@ async fn sidecar_request(sidecar: State<'_, Sidecar>, engine: State<'_, agent_en
             Ok(environment)
         })
         .await?;
+        let extra_directory = match cwd.clone() {
+            Some(cwd) => blocking(move || mockups::extra_directory(&cwd)).await.unwrap_or_else(|error| {
+                log::warn!("no mockups folder for the chat: {error}");
+                None
+            }),
+            None => None,
+        };
+        if let Some(dir) = extra_directory {
+            add_directory(&mut params, &dir);
+        }
         let context = match cwd {
             Some(cwd) => orchestration_context(cwd).await.unwrap_or_else(|error| {
                 log::warn!("no orchestration context for the chat: {error}");
@@ -357,6 +381,122 @@ async fn orchestration_run_command(sidecar: State<'_, Sidecar>, project_path: Pa
     let known_repo = repo.filter(|repo| context.get("repos").and_then(Value::as_array).is_some_and(|repos| repos.iter().any(|known| known.as_str() == Some(repo))));
     let cwd = known_repo.unwrap_or_else(|| first_repo(&context, &project_path));
     sidecar.request("orchestration.script", serde_json::json!({ "orchestration": context, "script": command.target, "cwd": cwd, "args": args })).await
+}
+
+fn listed_mockup(project: &std::path::Path, file: &std::path::Path) -> AppResult<PathBuf> {
+    let listed = mockups::list(project)?.into_iter().flat_map(|section| section.mockups).any(|mockup| mockup.file == file);
+    if listed {
+        Ok(file.to_path_buf())
+    } else {
+        Err(AppError::Invalid("That mockup is not one of the project's.".into()))
+    }
+}
+
+/// The project's mockup folders: its mockups location and its import location.
+#[tauri::command]
+#[specta::specta]
+async fn mockups_settings(project_path: PathBuf) -> AppResult<mockups::MockupSettings> {
+    blocking(move || mockups::settings(&project_path)).await
+}
+
+/// Saves the project's mockups location and import location, each a local folder or a Bitbucket folder link.
+#[tauri::command]
+#[specta::specta]
+async fn mockups_save_settings(project_path: PathBuf, settings: mockups::MockupSettings) -> AppResult<()> {
+    blocking(move || mockups::save_settings(&project_path, &settings)).await
+}
+
+/// The project's mockups, one section per folder, newest first; linked folders as last downloaded.
+#[tauri::command]
+#[specta::specta]
+async fn mockups_list(project_path: PathBuf) -> AppResult<Vec<mockups::MockupSection>> {
+    blocking(move || mockups::list(&project_path)).await
+}
+
+/// Puts back the version of a mockup before its last change and returns how many earlier versions are left.
+#[tauri::command]
+#[specta::specta]
+async fn mockups_undo(project_path: PathBuf, file: PathBuf) -> AppResult<u32> {
+    blocking(move || Ok(u32::try_from(mockups::undo(&project_path, &file)?).unwrap_or(u32::MAX))).await
+}
+
+/// Imports an HTML file, or a folder with an index.html, picked in a native dialog, as a new mockup. None when cancelled.
+#[tauri::command]
+#[specta::specta]
+async fn mockups_import(app: AppHandle, project_path: PathBuf, folder: bool) -> AppResult<Option<mockups::Mockup>> {
+    use tauri_plugin_dialog::DialogExt;
+    blocking(move || {
+        let dialog = app.dialog().file().set_directory(&project_path);
+        let picked = if folder {
+            dialog.set_title("Choose a mockup folder (the one with index.html)").blocking_pick_folder()
+        } else {
+            dialog.set_title("Choose a mockup").add_filter("HTML", &["html", "htm"]).blocking_pick_file()
+        };
+        let Some(picked) = picked else { return Ok(None) };
+        let source = picked.into_path().map_err(|error| AppError::Invalid(format!("cannot use that: {error}")))?;
+        mockups::import(&project_path, &source, None).map(Some)
+    })
+    .await
+}
+
+/// Saves a copy of one of the project's mockups where the user chooses in a native save dialog. False when cancelled.
+#[tauri::command]
+#[specta::specta]
+async fn mockups_save_copy(app: AppHandle, project_path: PathBuf, file: PathBuf) -> AppResult<bool> {
+    use tauri_plugin_dialog::DialogExt;
+    blocking(move || {
+        let file = listed_mockup(&project_path, &file)?;
+        let name = file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+        let Some(picked) = app.dialog().file().set_title("Save a copy of the mockup").set_file_name(&name).add_filter("HTML", &["html", "htm"]).blocking_save_file() else {
+            return Ok(false);
+        };
+        let target = picked.into_path().map_err(|error| AppError::Invalid(format!("cannot save there: {error}")))?;
+        mockups::save_copy(&file, &target)?;
+        Ok(true)
+    })
+    .await
+}
+
+/// Opens one of the project's mockups in the default browser.
+#[tauri::command]
+#[specta::specta]
+async fn mockups_open(app: AppHandle, project_path: PathBuf, file: PathBuf) -> AppResult<()> {
+    use tauri_plugin_opener::OpenerExt;
+    blocking(move || {
+        let file = listed_mockup(&project_path, &file)?;
+        app.opener().open_path(file.display().to_string(), None::<&str>).map_err(|error| AppError::Invalid(format!("cannot open the mockup: {error}")))
+    })
+    .await
+}
+
+/// Brings the project's linked mockup folders up to date from Bitbucket; each status carries its failure.
+#[tauri::command]
+#[specta::specta]
+async fn mockups_update(project_path: PathBuf) -> AppResult<Vec<mockups::remote::RemoteStatus>> {
+    blocking(move || mockups::update(&project_path)).await
+}
+
+/// Commits and pushes the linked mockups location's changes with the user's message.
+#[tauri::command]
+#[specta::specta]
+async fn mockups_publish(project_path: PathBuf, message: String) -> AppResult<mockups::remote::RemoteStatus> {
+    blocking(move || mockups::publish(&project_path, &message)).await
+}
+
+/// Downloads a ticket's HTML mockups with the plugin's pull script.
+#[tauri::command]
+#[specta::specta]
+async fn mockups_pull(project_path: PathBuf, ticket: String) -> AppResult<mockups::PullOutcome> {
+    mockups::pull(&project_path, &ticket, None).await
+}
+
+/// Attaches one of the project's mockups to a ticket with the plugin's attach script.
+#[tauri::command]
+#[specta::specta]
+async fn mockups_attach(project_path: PathBuf, file: PathBuf, ticket: String) -> AppResult<mockups::AttachOutcome> {
+    let lookup = project_path.clone();
+    let file = blocking(move || listed_mockup(&lookup, &file)).await?;
+    mockups::attach(&project_path, &file, &ticket).await
 }
 
 #[tauri::command]
@@ -957,6 +1097,17 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         orchestration_export_report,
         orchestration_json_script,
         orchestration_run_command,
+        mockups_settings,
+        mockups_save_settings,
+        mockups_list,
+        mockups_undo,
+        mockups_import,
+        mockups_save_copy,
+        mockups_open,
+        mockups_update,
+        mockups_publish,
+        mockups_pull,
+        mockups_attach,
         projects_list,
         projects_add,
         projects_remove,
@@ -1061,3 +1212,7 @@ pub fn run() {
         std::process::exit(1);
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/lib.rs"]
+mod tests;

@@ -1,6 +1,6 @@
 {
   "name": "cucicode",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "description": "The CuciCode workflow for projects without a team plugin: pipeline roles (planner, story writer, workers, reviewers) and stages (brainstorm, plan, stories, build, review)",
   "author": {
     "name": "CuciCode"
