@@ -72,6 +72,28 @@ export const commands = {
 	orchestrationJsonScript: (projectPath: string, script: string, args: Value, options?: InvokeOptions) => __TAURI_INVOKE<Value>("orchestration_json_script", { projectPath, script, args }, options),
 	/**  Runs one of the plugin's script commands directly, without a model, in the chosen repo (default: the first). */
 	orchestrationRunCommand: (projectPath: string, commandId: string, args: Value, repo: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Value>("orchestration_run_command", { projectPath, commandId, args, repo }, options),
+	/**  The project's mockup folders: its mockups location and its import location. */
+	mockupsSettings: (projectPath: string, options?: InvokeOptions) => __TAURI_INVOKE<MockupSettings>("mockups_settings", { projectPath }, options),
+	/**  Saves the project's mockups location and import location, each a local folder or a Bitbucket folder link. */
+	mockupsSaveSettings: (projectPath: string, settings: MockupSettings, options?: InvokeOptions) => __TAURI_INVOKE<null>("mockups_save_settings", { projectPath, settings }, options),
+	/**  The project's mockups, one section per folder, newest first; linked folders as last downloaded. */
+	mockupsList: (projectPath: string, options?: InvokeOptions) => __TAURI_INVOKE<MockupSection[]>("mockups_list", { projectPath }, options),
+	/**  Puts back the version of a mockup before its last change and returns how many earlier versions are left. */
+	mockupsUndo: (projectPath: string, file: string, options?: InvokeOptions) => __TAURI_INVOKE<number>("mockups_undo", { projectPath, file }, options),
+	/**  Imports an HTML file, or a folder with an index.html, picked in a native dialog, as a new mockup. None when cancelled. */
+	mockupsImport: (projectPath: string, folder: boolean, options?: InvokeOptions) => __TAURI_INVOKE<Mockup | null>("mockups_import", { projectPath, folder }, options),
+	/**  Saves a copy of one of the project's mockups where the user chooses in a native save dialog. False when cancelled. */
+	mockupsSaveCopy: (projectPath: string, file: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("mockups_save_copy", { projectPath, file }, options),
+	/**  Opens one of the project's mockups in the default browser. */
+	mockupsOpen: (projectPath: string, file: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("mockups_open", { projectPath, file }, options),
+	/**  Brings the project's linked mockup folders up to date from Bitbucket; each status carries its failure. */
+	mockupsUpdate: (projectPath: string, options?: InvokeOptions) => __TAURI_INVOKE<RemoteStatus[]>("mockups_update", { projectPath }, options),
+	/**  Commits and pushes the linked mockups location's changes with the user's message. */
+	mockupsPublish: (projectPath: string, message: string, options?: InvokeOptions) => __TAURI_INVOKE<RemoteStatus>("mockups_publish", { projectPath, message }, options),
+	/**  Downloads a ticket's HTML mockups with the plugin's pull script. */
+	mockupsPull: (projectPath: string, ticket: string, options?: InvokeOptions) => __TAURI_INVOKE<PullOutcome>("mockups_pull", { projectPath, ticket }, options),
+	/**  Attaches one of the project's mockups to a ticket with the plugin's attach script. */
+	mockupsAttach: (projectPath: string, file: string, ticket: string, options?: InvokeOptions) => __TAURI_INVOKE<AttachOutcome>("mockups_attach", { projectPath, file, ticket }, options),
 	projectsList: (options?: InvokeOptions) => __TAURI_INVOKE<Project[]>("projects_list", undefined, options),
 	projectsAdd: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Project>("projects_add", { path }, options),
 	projectsRemove: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("projects_remove", { id }, options),
@@ -167,6 +189,13 @@ export type ActivityKind = "run" | "stage" | "approval" | "merge" | "error" | "p
 
 /**  How a command argument is entered in the command form. */
 export type ArgKind = "line" | "text" | "component" | "toggle";
+
+/**  What attaching a mockup to a ticket did. */
+export type AttachOutcome = {
+	attached: boolean,
+	url: string | null,
+	error: string | null,
+};
 
 export type AvailablePlugin = {
 	name: string,
@@ -277,6 +306,9 @@ export type FinishedStory = {
 	warnings: string[],
 };
 
+/**  Which mockups folder a link stands for: they never share a checkout, one keeps local changes, the other is reset. */
+export type FolderKind = "location" | "import";
+
 export type GitHostInfo = {
 	remote: Remote | null,
 	tokenName: string | null,
@@ -350,6 +382,38 @@ export type MemoryFile = {
 export type MemoryOverview = {
 	memoryDir: string | null,
 	files: MemoryFile[],
+};
+
+/**  One mockup as listed. */
+export type Mockup = {
+	name: string,
+	title: string,
+	file: string,
+	modifiedMs: number,
+	size: number,
+	/**  Earlier versions Undo can go back to; none in the import location. */
+	undoCount: number,
+	/**  Changed here and not on Bitbucket yet (a linked mockups location only). */
+	unpublished: boolean,
+};
+
+/**  One folder of the project's mockups, newest first. `remote` is None for a folder on this computer. */
+export type MockupSection = {
+	dir: string,
+	label: string,
+	source: SectionSource,
+	readOnly: boolean,
+	remote: RemoteStatus | null,
+	mockups: Mockup[],
+};
+
+/**
+ *  The project's mockup folders (personal, not committed): the mockups location, a folder inside one of its repos or a
+ *  Bitbucket folder link, and the import location, any folder or a Bitbucket folder link.
+ */
+export type MockupSettings = {
+	location: string | null,
+	import: string | null,
 };
 
 export type Mockups = {
@@ -461,6 +525,20 @@ export type PublishOutcome = {
 	error: string | null,
 };
 
+/**  What pulling a ticket's mockups did. */
+export type PullOutcome = {
+	mockups: PulledMockup[],
+	error: string | null,
+};
+
+/**  A mockup the plugin's pull script downloaded from a ticket. */
+export type PulledMockup = {
+	name?: string,
+	title?: string,
+	file?: string,
+	status?: string,
+};
+
 /**  How two tickets are linked; `from` blocks `to`, is the parent of `to`, or is related to it. */
 export type RelationKind = "blocks" | "subtask" | "related";
 
@@ -469,6 +547,19 @@ export type Remote = {
 	domain: string,
 	owner: string,
 	repo: string,
+};
+
+/**  Where a link stands: the branch checked out, what is not published yet, and the last update or its failure. */
+export type RemoteStatus = {
+	kind: FolderKind,
+	link: string,
+	label: string,
+	/**  None before the first download. */
+	branch: string | null,
+	/**  Paths inside the folder changed here and not on the remote yet (the mockups location only). */
+	unpublished: string[],
+	updatedAtMs: number | null,
+	error: string | null,
 };
 
 export type RepoState = {
@@ -559,6 +650,9 @@ export type Secret = {
 	url: string | null,
 	masked: boolean,
 };
+
+/**  Which of the project's folders a section is. */
+export type SectionSource = "location" | "repo" | "import";
 
 export type Setting = {
 	id: string,

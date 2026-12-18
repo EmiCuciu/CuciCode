@@ -1,5 +1,5 @@
 import { isTauri } from '@tauri-apps/api/core';
-import { commands, type Value } from './bindings.ts';
+import { commands, type AttachOutcome, type Mockup, type MockupSection, type MockupSettings, type PullOutcome, type RemoteStatus, type Value } from './bindings.ts';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { open } from '@tauri-apps/plugin-dialog';
 import type { OpenCodeUsage, ReportedLimits, UsageRow } from '../features/usage/usageMath.ts';
@@ -283,6 +283,20 @@ export const orchestrationApi = {
     narrowed<JsonScriptResult>(commands.orchestrationJsonScript(projectPath, script, args)),
   runCommand: (projectPath: string, commandId: string, args: ArgValues, repo: string | null): Promise<ScriptResult> =>
     narrowed<ScriptResult>(commands.orchestrationRunCommand(projectPath, commandId, args, repo)),
+};
+
+export const mockupsApi = {
+  settings: (projectPath: string): Promise<MockupSettings> => commands.mockupsSettings(projectPath),
+  saveSettings: (projectPath: string, settings: MockupSettings): Promise<void> => done(commands.mockupsSaveSettings(projectPath, settings)),
+  list: (projectPath: string): Promise<MockupSection[]> => commands.mockupsList(projectPath),
+  undo: (projectPath: string, file: string): Promise<number> => commands.mockupsUndo(projectPath, file),
+  importFrom: (projectPath: string, folder: boolean): Promise<Mockup | null> => commands.mockupsImport(projectPath, folder),
+  saveCopy: (projectPath: string, file: string): Promise<boolean> => commands.mockupsSaveCopy(projectPath, file),
+  open: (projectPath: string, file: string): Promise<void> => done(commands.mockupsOpen(projectPath, file)),
+  update: (projectPath: string): Promise<RemoteStatus[]> => commands.mockupsUpdate(projectPath),
+  publish: (projectPath: string, message: string): Promise<RemoteStatus> => commands.mockupsPublish(projectPath, message),
+  pull: (projectPath: string, ticket: string): Promise<PullOutcome> => commands.mockupsPull(projectPath, ticket),
+  attach: (projectPath: string, file: string, ticket: string): Promise<AttachOutcome> => commands.mockupsAttach(projectPath, file, ticket),
 };
 
 export const secretsApi = {

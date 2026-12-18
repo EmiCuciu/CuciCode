@@ -282,6 +282,7 @@ A plugin that ships `orchestration.json` drives the workflow of the projects tha
 | Project settings | `.claude/cucicode/settings.local.json` under `orchestration`; each reaches sessions and scripts as its `env` variable, and those marked `context` are appended to the chat's system prompt and to each stage's task |
 | Repos | The project folder if it is a git repo, otherwise the repos up to two levels inside it; passed as `ORCH_REPOS` |
 | Runs | `~/.claude/cucicode/runs/project-<hash>.json` (newest 30), with summaries and files for scripts next to it |
+| Mockups | Settings → Team plugin → Mockups (`cucicode_orchestration::mockups`): the mockups location and the import location (a local folder or a Bitbucket folder link) under `mockups` in `.claude/cucicode/settings.local.json`; sections for the location, each repo's `.mockups/` (hidden while empty) and the import location, newest first, re-read every 2 s while shown, linked folders updated once when the card opens; a mockup opens in the default browser (Open in browser, or a double-click on it), as in CuciCode Native. Sessions get `ORCH_MOCKUPS_DIR`; a location outside the project's repos (a link's checkout) is added to a chat's `permissions.additionalDirectories` |
 
 Command kinds: `pipeline` opens the start form and runs on the engine; `skill` and `agent` send a message to the chat; `script` runs the plugin script directly (`py -3` / `node` / Git Bash) with `ARG_*` variables and shows its output (on Windows the Microsoft Store's python stub counts as no Python, so the next launcher is tried). Stopping a run ends its agent sessions and its scripts together with every process a script started. A run creates its branch only in a repo with no uncommitted changes besides onboarding's `.claude/repo.json` and `.claude/rules/`; otherwise the stage stops and lists the files. Commands with a `confirm` text, arguments or several repos open a form first.
 
@@ -396,6 +397,7 @@ A session is opened lazily: viewing an old session only loads its history; the C
 | `orchestration_set_repo`, `orchestration_add_repo`, `orchestration_repo_status` | Which repos of a parent folder the project uses; each repo's branch and uncommitted changes |
 | `orchestration_export_report(fileName, text)` | Saves a stage's report as Markdown where the user picks in a save dialog the core opens; false when cancelled |
 | `orchestration_json_script`, `orchestration_run_command` | A plugin script that answers with JSON (setting options, pickers); a plugin script command |
+| `mockups_settings`, `mockups_save_settings`, `mockups_list`, `mockups_undo`, `mockups_import`, `mockups_save_copy`, `mockups_open`, `mockups_update`, `mockups_publish`, `mockups_pull`, `mockups_attach` | Settings → Team plugin → Mockups: the folders, the list, undo, import and save a copy through dialogs the core opens, open in the browser, update and publish linked folders, the plugin's pull and attach scripts |
 | `voice_status`, `voice_download_model`, `voice_start`, `voice_stop` | Push-to-talk; `voice_stop` returns the transcript; event `voice://download` reports model download progress |
 
 ## Running it

@@ -57,6 +57,11 @@ fn put(env: &mut HashMap<String, String>, name: &str, value: &str) {
 /// The environment of every process and session a pipeline starts: the host's variables, the plugin's settings and keys,
 /// answer styles that keep stages in plain prose, and no credential overrides.
 pub fn plugin_environment(context: &OrchestrationContext, extra: &BTreeMap<String, String>) -> HashMap<String, String> {
+    process_environment(&context.env, extra)
+}
+
+/// [`plugin_environment`] from the plugin context's variables alone.
+pub fn process_environment(plugin_env: &BTreeMap<String, String>, extra: &BTreeMap<String, String>) -> HashMap<String, String> {
     let mut env: HashMap<String, String> = HashMap::new();
     for (name, value) in [(CAVEMAN_SUBAGENT_MATCHER, TEAM_AGENTS_KEEP_THEIR_VOICE), (PONYTAIL_SUBAGENT_MATCHER, TEAM_AGENTS_KEEP_THEIR_VOICE), (CAVEMAN_DEFAULT_MODE, STAGES_STAY_IN_PROSE)] {
         env.insert(name.to_owned(), value.to_owned());
@@ -64,7 +69,7 @@ pub fn plugin_environment(context: &OrchestrationContext, extra: &BTreeMap<Strin
     for (name, value) in std::env::vars() {
         put(&mut env, &name, &value);
     }
-    let plugin_env = allowed_plugin_env(&context.env);
+    let plugin_env = allowed_plugin_env(plugin_env);
     for (name, value) in plugin_env.iter().chain(extra) {
         put(&mut env, name, value);
     }

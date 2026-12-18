@@ -3,6 +3,7 @@ import { openUrl } from '@tauri-apps/plugin-opener';
 import { orchestrationApi, secretsApi } from '../../bridge/tauri.ts';
 import type { Project } from '../../bridge/types.ts';
 import { useNav } from '../../state/nav.ts';
+import { MockupsCard } from './MockupsCard.tsx';
 import { parseOptions, repoDetails, visibleSettings } from './orchestrationLogic.ts';
 import { useOrchestration } from './orchestrationStore.ts';
 import type { OrchestrationOverview, PluginSecret, PluginSetting, RepoState, SettingOption } from './types.ts';
@@ -268,7 +269,7 @@ function PluginSource({ overview, onChanged }: { overview: OrchestrationOverview
   );
 }
 
-/** Settings → Team plugin: where the plugin comes from, its keys (same for every project) and the project's plugin settings. */
+/** Settings → Team plugin: where the plugin comes from, its keys (same for every project), the project's plugin settings, repos and mockups. */
 export function TeamPluginSettings({ project }: { project: Project | null }) {
   const projectOverview = useOrchestration((state) => (project ? (state.projects[project.id]?.overview ?? null) : null));
   const load = useOrchestration((state) => state.load);
@@ -306,6 +307,7 @@ export function TeamPluginSettings({ project }: { project: Project | null }) {
           </Card>
         )}
         {overview && project && <ReposCard project={project} overview={overview} onChanged={refresh} />}
+        {overview && project && <MockupsCard project={project} overview={overview} />}
         {!project && overview && <p className="text-muted">Select a project to change its plugin settings.</p>}
       </div>
     </div>
