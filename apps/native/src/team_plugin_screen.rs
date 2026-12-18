@@ -20,6 +20,7 @@ use serde_json::Value;
 
 use crate::bridge::Bridge;
 use crate::chat::Choice;
+use crate::mockups_screen::MockupsView;
 use crate::pipelines::host::args_of;
 use crate::team_plugin::{
     current_text, current_value, declared_options, derived_line, kept_count, parse_options, repo_details, repo_status, select_choices, typed_value, visible_settings, OptionEntry, RepoTone,
@@ -102,6 +103,7 @@ pub struct TeamPluginView {
     secrets: Vec<SecretUi>,
     notes: BTreeMap<String, (bool, String)>,
     title: &'static str,
+    mockups: Option<Entity<MockupsView>>,
 }
 
 impl EventEmitter<TeamPluginEvent> for TeamPluginView {}
@@ -109,7 +111,7 @@ impl EventEmitter<TeamPluginEvent> for TeamPluginView {}
 impl TeamPluginView {
     /// An empty screen over the engine's script host; call [`TeamPluginView::set_project`] to read the plugin.
     pub fn new(bridge: Rc<Bridge>) -> Self {
-        Self { bridge, project: None, project_name: String::new(), view: None, loaded: false, settings: Vec::new(), secrets: Vec::new(), notes: BTreeMap::new(), title: SCREEN_TITLE }
+        Self { bridge, project: None, project_name: String::new(), view: None, loaded: false, settings: Vec::new(), secrets: Vec::new(), notes: BTreeMap::new(), title: SCREEN_TITLE, mockups: None }
     }
 
     /// The same screen under another title, for a screen that embeds it.
@@ -120,6 +122,11 @@ impl TeamPluginView {
     /// The plugin and project state as last read.
     pub fn orchestration(&self) -> Option<&OrchestrationView> {
         self.view.as_ref()
+    }
+
+    /// The Mockups part, once a project was set.
+    pub fn mockups(&self) -> Option<&Entity<MockupsView>> {
+        self.mockups.as_ref()
     }
 
     /// The note shown under a row, with whether it reports success.
@@ -136,6 +143,10 @@ impl TeamPluginView {
             self.notes.clear();
         }
         self.project_name = name;
+        let bridge = Rc::clone(&self.bridge);
+        let mockups = self.mockups.get_or_insert_with(|| cx.new(|cx| MockupsView::new(bridge, window, cx))).clone();
+        let project = self.project.clone();
+        mockups.update(cx, |mockups, cx| mockups.set_project(project, window, cx));
         self.reload(window, cx);
     }
 
@@ -155,6 +166,10 @@ impl TeamPluginView {
                 self.notes.remove(GENERAL_KEY);
                 self.sync_secrets(view.as_ref(), window, cx);
                 self.sync_settings(view.as_ref(), window, cx);
+                if let Some(mockups) = &self.mockups {
+                    let scripts = view.as_ref().and_then(|view| view.manifest.mockups.clone());
+                    mockups.update(cx, |mockups, cx| mockups.set_scripts(scripts.as_ref(), cx));
+                }
                 self.view = view;
             }
             Err(error) => {
@@ -605,7 +620,8 @@ impl TeamPluginView {
     }
 }
 
-fn card(title: impl Into<SharedString>, note: &'static str, muted: Hsla, border: Hsla) -> Div {
+/// A titled card with a note under its title, as every part of the screen is drawn.
+pub(crate) fn card(title: impl Into<SharedString>, note: &'static str, muted: Hsla, border: Hsla) -> Div {
     v_flex().gap_2().p_3().rounded_md().border_1().border_color(border).child(div().font_semibold().child(title.into())).child(div().text_sm().text_color(muted).child(note))
 }
 
@@ -627,6 +643,9 @@ impl Render for TeamPluginView {
             } else {
                 cards.push(div().text_sm().text_color(muted).child(NO_PROJECT_TEXT).into_any_element());
             }
+        }
+        if let Some(mockups) = self.mockups.clone().filter(|_| self.project.is_some()) {
+            cards.push(mockups.into_any_element());
         }
         let loading = (!self.loaded).then(|| div().text_sm().text_color(muted).child(LOADING_TEXT));
         div().id("team-plugin").size_full().bg(background).overflow_y_scroll().flex().flex_col().items_center().child(

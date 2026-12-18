@@ -18,6 +18,8 @@ pub mod inbox;
 pub mod info;
 pub mod logging;
 pub mod mcp;
+pub mod mockups;
+pub mod mockups_screen;
 pub mod motion;
 pub mod nav;
 pub mod notify;

@@ -29,7 +29,12 @@ fn command(dir: &Path, args: &[&str]) -> Command {
 
 /// Runs git and returns stdout, or the error text git printed.
 pub fn git(dir: &Path, args: &[&str]) -> AppResult<String> {
-    let output = command(dir, args).output().map_err(|error| invalid(format!("cannot run git: {error}")))?;
+    git_with_env(dir, args, &[])
+}
+
+/// Like [`git`], with extra environment variables for this one call.
+pub fn git_with_env(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> AppResult<String> {
+    let output = command(dir, args).envs(env.iter().copied()).output().map_err(|error| invalid(format!("cannot run git: {error}")))?;
     if output.status.success() {
         return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
     }

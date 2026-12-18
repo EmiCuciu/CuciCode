@@ -5,6 +5,7 @@ pub mod diff_excerpt;
 pub mod engine;
 pub mod executors;
 pub mod manifest;
+pub mod mockups;
 pub mod naming;
 pub mod orchestrator;
 pub mod ordered;
@@ -496,6 +497,9 @@ pub fn sidecar_context(project: &Path) -> AppResult<Option<SidecarContext>> {
     let values = chosen(project)?;
     let project_repos = repos(project);
     let mut env = environment(&manifest, &values, plugin_secret, &project_repos, &claude_env(project));
+    if let Some(dir) = mockups::mockups_dir(project)? {
+        env.insert(mockups::MOCKUPS_ENV.to_owned(), dir.display().to_string());
+    }
     if let Some(dir) = shim::python_shim_dir() {
         let mut path_env: HashMap<String, String> = cucicode_core::system_env::current().into_iter().filter(|(key, _)| key.eq_ignore_ascii_case("PATH")).collect();
         shim::prepend_path(&mut path_env, &dir);

@@ -85,3 +85,16 @@ fn workspace_labels_fill_in_labels_the_task_list_left_out() {
     assert_eq!(tasks[0]["labels"][1]["name"], "Release 27/3");
     assert_eq!(tasks[1]["labels"][0]["name"], "Kept");
 }
+
+#[test]
+fn new_stories_go_to_the_named_column_else_backlog_else_the_first() {
+    let columns = board();
+    assert_eq!(stories_column(&columns, Some("to do")).unwrap(), "to-do");
+    assert_eq!(stories_column(&columns, Some("in-progress")).unwrap(), "in-progress");
+    assert_eq!(stories_column(&columns, None).unwrap(), "backlog");
+    assert_eq!(stories_column(&columns, Some("  ")).unwrap(), "backlog");
+    assert!(stories_column(&columns, Some("Review")).is_err());
+    let without_backlog: Vec<Column> = columns.into_iter().filter(|column| column.slug != "backlog").collect();
+    assert_eq!(stories_column(&without_backlog, None).unwrap(), "to-do");
+    assert!(stories_column(&[], None).is_err());
+}
