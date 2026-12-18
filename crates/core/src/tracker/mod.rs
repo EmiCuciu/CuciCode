@@ -22,6 +22,7 @@ const KANEO_URL_VARIABLE: &str = "KANEO_API_URL";
 const KANEO_KEY_VARIABLE: &str = "KANEO_API_KEY";
 const KANEO_WORKSPACE_VARIABLE: &str = "KANEO_WORKSPACE";
 const KANEO_PROJECT_VARIABLE: &str = "KANEO_PROJECT";
+const KANEO_STORIES_STATUS_VARIABLE: &str = "KANEO_STATUS_STORIES";
 const UNASSIGNED: &str = "Unassigned";
 const STATUS_SEPARATOR: &str = " · ";
 
@@ -124,6 +125,8 @@ pub struct KaneoSource {
     pub key: String,
     pub workspace: String,
     pub project: Option<String>,
+    /// The column new stories go to, by name or slug, as the plugin's Column for new stories setting names it.
+    pub stories_status: Option<String>,
 }
 
 /// Where a project's tickets live.
@@ -140,7 +143,7 @@ impl TrackerSource {
         let value = |name: &str| env.get(name).map(|value| value.trim().to_owned()).filter(|value| !value.is_empty());
         if value(TRACKER_VARIABLE).is_some_and(|tracker| tracker.eq_ignore_ascii_case(KANEO_TRACKER)) {
             if let (Some(url), Some(key), Some(workspace)) = (value(KANEO_URL_VARIABLE), value(KANEO_KEY_VARIABLE), value(KANEO_WORKSPACE_VARIABLE)) {
-                return Some(Self::Kaneo(KaneoSource { url, key, workspace, project: value(KANEO_PROJECT_VARIABLE) }));
+                return Some(Self::Kaneo(KaneoSource { url, key, workspace, project: value(KANEO_PROJECT_VARIABLE), stories_status: value(KANEO_STORIES_STATUS_VARIABLE) }));
             }
         }
         repos.iter().find(|repo| github::is_github_repo(repo)).map(|repo| Self::GitHub { repo: repo.clone() })

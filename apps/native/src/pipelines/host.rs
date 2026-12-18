@@ -9,6 +9,7 @@ use cucicode_agent::tools::ToolProvider;
 use cucicode_agent::Launcher;
 use cucicode_core::error::{AppError, AppResult};
 use cucicode_orchestration::definition::catalog;
+use cucicode_orchestration::mockups::extra_directory;
 use cucicode_orchestration::orchestrator::{ExecutorsFactory, Orchestrator, OrchestratorDeps, UserQuestion, METHODS, PROPOSAL_METHOD};
 use cucicode_orchestration::pipeline_tools::{ChatContexts, PipelineTools};
 use cucicode_orchestration::protocol::{JsonScriptResult, OrchestrationContext, ScriptResult};
@@ -16,7 +17,7 @@ use cucicode_orchestration::RepoStatus;
 use serde_json::{json, Map, Value};
 use tokio::sync::{mpsc, oneshot};
 
-use super::logic::{declared_scripts, ArgValues};
+use super::logic::{add_chat_directory, declared_scripts, ArgValues};
 use super::model::{tool_summary, AskPrompt, PermissionPrompt, PipelineMessage, PluginOverview};
 
 const CHAT_OPEN_METHOD: &str = "chat.open";
@@ -208,6 +209,12 @@ impl PipelineHost {
             Ok(Some(overview)) => {
                 if let (Some(object), Ok(context)) = (params.as_object_mut(), serde_json::to_value(&overview.context)) {
                     object.insert("orchestration".into(), context);
+                }
+                let project = PathBuf::from(&cwd);
+                match Self::blocking(move || extra_directory(&project).map_err(|error| error.to_string())).await.and_then(|found| found) {
+                    Ok(Some(dir)) => add_chat_directory(&mut params, &dir.display().to_string()),
+                    Ok(None) => {}
+                    Err(error) => log::warn!("no mockups folder for the chat: {error}"),
                 }
             }
             Ok(None) => {}

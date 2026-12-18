@@ -1724,7 +1724,7 @@ dependencies = [
 
 [[package]]
 name = "cucicode-native"
-version = "0.3.14"
+version = "0.3.15"
 dependencies = [
  "alacritty_terminal",
  "async-trait",
@@ -1763,6 +1763,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "specta",
+ "time",
  "tokio",
  "uuid",
  "yaml-rust2",

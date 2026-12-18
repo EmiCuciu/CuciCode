@@ -132,7 +132,7 @@ impl StoryWriter for KaneoWriter<'_> {
     }
 
     fn create(&mut self, story: &DraftStory) -> AppResult<String> {
-        let status = self.board.first_open_status().ok_or_else(|| AppError::Invalid("The Kaneo board has no open column for new tasks.".to_owned()))?;
+        let status = self.board.stories_status(self.source.stories_status.as_deref())?;
         let body = json!({ "title": story.title, "description": story.body, "priority": KANEO_PRIORITY, "status": status });
         let task = kaneo::send(self.source, Write::Create, &format!("/api/task/{}", kaneo::encode(&self.board.project.id)), &body)?;
         let ticket = kaneo::ticket_id(&self.board.project_slug, &task);

@@ -306,6 +306,29 @@ pub fn ordered_commands(commands: &[Command]) -> Vec<&Command> {
     ordered
 }
 
+const SETTINGS_FIELD: &str = "settings";
+const PERMISSIONS_FIELD: &str = "permissions";
+const DIRECTORIES_FIELD: &str = "additionalDirectories";
+
+/// Adds a folder the chat may work in to the settings a `chat.open` carries for that chat only, once.
+pub fn add_chat_directory(params: &mut Value, dir: &str) {
+    let Some(object) = params.as_object_mut() else {
+        return;
+    };
+    let Some(settings) = object.entry(SETTINGS_FIELD).or_insert_with(|| Value::Object(Map::new())).as_object_mut() else {
+        return;
+    };
+    let Some(permissions) = settings.entry(PERMISSIONS_FIELD).or_insert_with(|| Value::Object(Map::new())).as_object_mut() else {
+        return;
+    };
+    let Some(directories) = permissions.entry(DIRECTORIES_FIELD).or_insert_with(|| Value::Array(Vec::new())).as_array_mut() else {
+        return;
+    };
+    if !directories.iter().any(|known| known.as_str() == Some(dir)) {
+        directories.push(Value::String(dir.to_owned()));
+    }
+}
+
 /// A path as a lookup key: the same folder written with either slash or case matches.
 pub fn path_key(path: &str) -> String {
     path.replace('\\', "/").trim_end_matches('/').to_lowercase()

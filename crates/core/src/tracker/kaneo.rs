@@ -23,6 +23,7 @@ const START_SLUGS: [&str; 3] = ["in-progress", "doing", "wip"];
 const START_NAMES: [&str; 2] = ["in progress", "doing"];
 const FINISHED_NAMES: [&str; 9] = ["implemented", "done", "closed", "completed", "merged", "released", "deployed", "resolved", "finished"];
 const USER_AGENT: &str = "cucicode";
+const BACKLOG: &str = "backlog";
 
 /// The address of the instance without a trailing `/api`.
 pub fn base(url: &str) -> String {
@@ -227,10 +228,20 @@ impl Board {
         self.tasks.iter().find(|task| ticket_id(&self.project_slug, task) == ticket)
     }
 
-    /// The column new tasks go to: the board's first column that is not finished.
-    pub fn first_open_status(&self) -> Option<String> {
-        self.columns.iter().find(|column| !column.finished()).map(|column| column.slug.clone())
+    /// The column new stories go to, as [`stories_column`] picks it.
+    pub fn stories_status(&self, wanted: Option<&str>) -> AppResult<String> {
+        stories_column(&self.columns, wanted)
     }
+}
+
+/// The slug of the column new stories go to, as the plugin's write-stories skill picks it: the column `wanted` names
+/// by name (ignoring case) or slug, else the one called Backlog, else the board's first column.
+pub fn stories_column(columns: &[Column], wanted: Option<&str>) -> AppResult<String> {
+    let named = |name: &str| columns.iter().find(|column| column.name.trim().eq_ignore_ascii_case(name) || column.slug == name);
+    if let Some(wanted) = wanted.map(str::trim).filter(|wanted| !wanted.is_empty()) {
+        return named(wanted).map(|column| column.slug.clone()).ok_or_else(|| AppError::Invalid(format!("The Kaneo board has no column {wanted}, which the project's settings name for new stories.")));
+    }
+    named(BACKLOG).or_else(|| columns.first()).map(|column| column.slug.clone()).ok_or_else(|| AppError::Invalid("The Kaneo board has no column for new stories.".to_owned()))
 }
 
 /// The value of `key` in a Kaneo answer, as text.
