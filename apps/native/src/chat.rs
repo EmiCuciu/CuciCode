@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use cucicode_agent::events::TimelineEvent;
 use cucicode_core::project_files;
-use cucicode_core::settings::cucicode::{read_chat_provider, write_chat_provider, ChatProviderChoice};
+use cucicode_core::settings::cucicode::{read_chat_provider, write_chat_provider, ChatProviderChoice, ModelPick};
 use gpui_kit::assets::IconName as AssetIcon;
 use gpui_kit::base::TestSupportExt;
 use gpui_kit::component::button::{Button, ButtonVariants};
@@ -161,6 +161,7 @@ pub struct ChatView {
     provider: String,
     provider_loaded: bool,
     provider_pinned: bool,
+    default_pick: Option<ModelPick>,
     pending_open: Option<Option<String>>,
     pending_handoff: Option<String>,
     open_extras: Option<Value>,
@@ -300,6 +301,7 @@ impl ChatView {
             provider: CLAUDE.to_owned(),
             provider_loaded: false,
             provider_pinned: false,
+            default_pick: None,
             pending_open: None,
             pending_handoff: None,
             open_extras: None,
@@ -328,6 +330,7 @@ impl ChatView {
 
     /// Starts this chat with the user's defaults: model, effort and permission mode. Call before the session opens.
     pub fn apply_defaults(&mut self, defaults: &ChatDefaults, window: &mut Window, cx: &mut Context<Self>) {
+        self.default_pick.clone_from(&defaults.chat_default);
         if let Some(model) = &defaults.model {
             if is_opencode(&self.provider) {
                 self.claude_model = Some(model.clone());
@@ -380,10 +383,11 @@ impl ChatView {
         self.provider_loaded = true;
         match choice {
             Ok(choice) => {
+                let fallback = self.default_pick.clone().filter(|_| choice.provider.is_none());
                 if self.opencode_model.is_none() {
-                    self.opencode_model = choice.model;
+                    self.opencode_model = choice.model.or_else(|| fallback.as_ref().filter(|pick| is_opencode(&pick.provider)).and_then(|pick| pick.model.clone()));
                 }
-                let provider = provider_or_default(choice.provider.as_deref());
+                let provider = provider_or_default(choice.provider.as_deref().or(fallback.as_ref().map(|pick| pick.provider.as_str())));
                 if !self.provider_pinned && provider != self.provider {
                     self.use_provider(provider.to_owned(), window, cx);
                 }

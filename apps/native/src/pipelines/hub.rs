@@ -6,6 +6,7 @@ use std::rc::Rc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use cucicode_agent::events::TimelineEvent;
+use cucicode_core::settings::cucicode::ModelPick;
 use cucicode_orchestration::manifest::{Command, CommandKind};
 use cucicode_orchestration::protocol::{RunAnswer, RunView};
 use gpui_kit::{AppContext, Context, Entity, EventEmitter, Window};
@@ -423,6 +424,11 @@ impl Hub {
 
     /// Starts a pipeline in a chat of its own, named after the run, and opens that chat as a tab.
     pub fn start_pipeline(&mut self, project_id: &str, pipeline: &str, inputs: ArgValues, repo: Option<String>, cx: &mut Context<Self>) {
+        self.start_pipeline_with(project_id, pipeline, inputs, repo, None, cx);
+    }
+
+    /// Like [`Hub::start_pipeline`], with the provider and model for this run only (`None`: the pipeline's setting).
+    pub fn start_pipeline_with(&mut self, project_id: &str, pipeline: &str, inputs: ArgValues, repo: Option<String>, model: Option<ModelPick>, cx: &mut Context<Self>) {
         let Some(path) = self.path_of(project_id) else {
             self.fail(STARTING, NO_PROJECT.to_owned(), cx);
             return;
@@ -431,6 +437,9 @@ impl Hub {
         let mut params = json!({ "projectPath": path, "chatId": chat_id, "pipeline": pipeline, "inputs": inputs });
         if let (Some(object), Some(repo)) = (params.as_object_mut(), repo) {
             object.insert("repo".into(), json!(repo));
+        }
+        if let (Some(object), Some(model)) = (params.as_object_mut(), model) {
+            object.insert("model".into(), json!(model));
         }
         let id = project_id.to_owned();
         self.call(STARTING, "pipeline.start", params, cx, move |hub, value, cx| match serde_json::from_value::<RunView>(value) {
@@ -456,6 +465,11 @@ impl Hub {
 
     /// Starts or declines a pipeline a chat proposed; `inputs` are what the user edited in the form.
     pub fn respond_proposal(&mut self, proposal_id: &str, accept: bool, inputs: Option<ArgValues>, cx: &mut Context<Self>) {
+        self.respond_proposal_with(proposal_id, accept, inputs, None, cx);
+    }
+
+    /// Like [`Hub::respond_proposal`], with the provider and model for the run only (`None`: the pipeline's setting).
+    pub fn respond_proposal_with(&mut self, proposal_id: &str, accept: bool, inputs: Option<ArgValues>, model: Option<ModelPick>, cx: &mut Context<Self>) {
         let Some(chat_id) = self.state.proposals.get(proposal_id).map(|entry| entry.chat_id.clone()) else {
             self.fail(DECIDING, "That proposal is no longer open.".to_owned(), cx);
             return;
@@ -470,6 +484,9 @@ impl Hub {
         let mut params = json!({ "projectPath": path, "proposalId": proposal_id, "accept": accept });
         if let (Some(object), Some(inputs)) = (params.as_object_mut(), inputs) {
             object.insert("inputs".into(), Value::Object(inputs));
+        }
+        if let (Some(object), Some(model)) = (params.as_object_mut(), model) {
+            object.insert("model".into(), json!(model));
         }
         let id = proposal_id.to_owned();
         self.call(DECIDING, "pipeline.proposalRespond", params, cx, move |hub, value, cx| {

@@ -19,6 +19,11 @@ use super::logic::{
 };
 use super::model::PluginOverview;
 use crate::bridge::Bridge;
+use crate::chat::Choice;
+use cucicode_agent::model_catalog::{model_entries, stored_model_groups};
+use cucicode_core::settings::cucicode::{read_pipeline_model, user_settings_path, ModelPick};
+use gpui_kit::component::select::{Select, SelectState};
+use gpui_kit::component::IndexPath;
 
 const FORM_WIDTH: f32 = 576.0;
 const FORM_MAX_HEIGHT: f32 = 640.0;
@@ -34,6 +39,10 @@ const PICK_EMPTY: &str = "Nothing here.";
 const SEARCH_PLACEHOLDER: &str = "Search";
 const SEARCH_ROWS_ID: usize = 1_000;
 const CHOICE_ID_SPAN: usize = 1_000;
+const MODEL_LABEL: &str = "Model";
+const MODEL_WIDTH: f32 = 320.0;
+const SETTING_MODEL_PREFIX: &str = "As set for this pipeline";
+const NO_SETTING_MODEL: &str = "Each stage's own model";
 
 /// What a form asks for.
 #[derive(Debug, Clone, PartialEq)]
@@ -68,6 +77,7 @@ pub struct StartForm {
     fields: Vec<FieldUi>,
     repo: String,
     problem: Option<String>,
+    model_select: Option<Entity<SelectState<Vec<Choice>>>>,
 }
 
 fn label_of(text: &str, required: bool, danger: Hsla) -> AnyElement {
@@ -100,9 +110,28 @@ impl StartForm {
     /// A form for `target` over the project's plugin; it fills its fields from what the target was given.
     pub fn new(hub: Entity<Hub>, bridge: Rc<Bridge>, project_id: String, overview: PluginOverview, target: FormTarget, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let repo = initial_repo(&overview, &target);
-        let mut form = Self { hub, bridge, project_id, overview, target, fields: Vec::new(), repo, problem: None };
+        let model_select = Self::model_picker(&target, window, cx);
+        let mut form = Self { hub, bridge, project_id, overview, target, fields: Vec::new(), repo, problem: None, model_select };
         form.build_fields(&ArgValues::new(), window, cx);
         form
+    }
+
+    fn model_picker(target: &FormTarget, window: &mut Window, cx: &mut Context<Self>) -> Option<Entity<SelectState<Vec<Choice>>>> {
+        let FormTarget::Pipeline { pipeline, .. } = target else {
+            return None;
+        };
+        let groups = stored_model_groups();
+        let entries = model_entries(&groups);
+        let set = user_settings_path().and_then(|path| read_pipeline_model(&path, pipeline)).ok().flatten();
+        let setting = set.as_ref().map_or_else(|| NO_SETTING_MODEL.to_owned(), |pick| cucicode_agent::model_catalog::model_name(&groups, pick));
+        let items: Vec<Choice> = std::iter::once(Choice { value: String::new(), title: format!("{SETTING_MODEL_PREFIX}: {setting}").into() })
+            .chain(entries.iter().map(|entry| Choice { value: entry.key.clone(), title: entry.name.clone().into() }))
+            .collect();
+        Some(cx.new(|cx| SelectState::new(items, Some(IndexPath::new(0)), window, cx)))
+    }
+
+    fn picked_model(&self, cx: &gpui_kit::App) -> Option<ModelPick> {
+        self.model_select.as_ref().and_then(|select| select.read(cx).selected_value().cloned()).and_then(|key| ModelPick::from_key(&key))
     }
 
     fn build_fields(&mut self, carried: &ArgValues, window: &mut Window, cx: &mut Context<Self>) {
@@ -233,6 +262,7 @@ impl StartForm {
         if let FormTarget::Pipeline { pipeline, .. } = &mut self.target {
             *pipeline = name.to_owned();
         }
+        self.model_select = Self::model_picker(&self.target, window, cx);
         self.build_fields(&carried, window, cx);
     }
 
@@ -291,13 +321,14 @@ impl StartForm {
             return;
         }
         let repo = Some(self.repo.clone()).filter(|repo| !repo.is_empty());
+        let model = self.picked_model(cx);
         let (project_id, target) = (self.project_id.clone(), self.target.clone());
         self.hub.update(cx, |hub, cx| {
             hub.close_overlay(cx);
             match target {
                 FormTarget::Command(command) => hub.run_command(&project_id, &command, values, repo, cx),
-                FormTarget::Pipeline { proposal_id: Some(id), .. } => hub.respond_proposal(&id, true, Some(values), cx),
-                FormTarget::Pipeline { pipeline, .. } => hub.start_pipeline(&project_id, &pipeline, values, repo, cx),
+                FormTarget::Pipeline { proposal_id: Some(id), .. } => hub.respond_proposal_with(&id, true, Some(values), model, cx),
+                FormTarget::Pipeline { pipeline, .. } => hub.start_pipeline_with(&project_id, &pipeline, values, repo, model, cx),
             }
         });
     }
@@ -496,6 +527,11 @@ impl Render for StartForm {
             .children(stages.map(|text| div().text_xs().text_color(muted).child(text)))
             .children(missing)
             .children(fields)
+            .children(
+                self.model_select
+                    .as_ref()
+                    .map(|select| v_flex().gap_1().child(label_of(MODEL_LABEL, false, danger)).child(Select::new(select).id("form-model").small().w(px(MODEL_WIDTH)).menu_width(px(MODEL_WIDTH)))),
+            )
             .children(self.repo_picker(cx))
             .children(confirm)
             .children(problem)

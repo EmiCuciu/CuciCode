@@ -1,6 +1,7 @@
 //! The settings screen: the project list (add, remove, reorder), prewarm, the defaults new chats start with and the theme.
 //! Settings are stored where the Tauri app stores them, through `crates/core`, so both apps share them.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use cucicode_core::projects::Project;
@@ -14,21 +15,24 @@ use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{h_flex, v_flex, ActiveTheme, Disableable, Icon, IconName, IndexPath, Sizable, StyledExt, Theme, ThemeMode, WindowExt};
 use gpui_kit::{div, prelude::*, px, Context, Entity, EventEmitter, IntoElement, Render, Window};
 
-use cucicode_agent::opencode::{NIM_KEY_VARIABLE, NIM_MODELS};
-use cucicode_core::secrets;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
 use crate::appearance::{install_rust_theme, save_fonts, stored_fonts, Fonts, FONT_CHOICES};
 use crate::chat::{Choice, PERMISSION_MODES};
 use crate::pickers::{style_choices, DEFAULT_EFFORTS};
 use crate::preferences::{load_defaults, load_preferences, save_default, save_prewarm, save_theme, AppPreferences, ChatDefaults, DefaultKind, ThemeChoice};
+use cucicode_agent::model_catalog::{model_entries, stored_model_groups, CLAUDE_PROVIDER};
+use cucicode_agent::opencode::{NIM_KEY_VARIABLE, NIM_MODELS};
+use cucicode_core::secrets;
+use cucicode_core::settings::cucicode::{read_pipeline_models, user_settings_path, write_chat_default, write_pipeline_model, ModelEntry, ModelGroup, ModelPick};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 
 const CONTENT_WIDTH: f32 = 720.0;
 const SELECT_WIDTH: f32 = 240.0;
 const PROJECT_LIST_HEIGHT: f32 = 260.0;
 const UNSET_LABEL: &str = "Claude Code's choice";
-const MODEL_ALIASES: [&str; 5] = ["default", "sonnet", "opus", "haiku", "opusplan"];
+const PIPELINE_UNSET_LABEL: &str = "The plugin's and the project's choice";
 const SETTINGS_TITLE: &str = "Settings";
-const APPEARANCE_NOTE: &str = "Light, dark, or the operating system's choice, and the fonts of the interface and of code. A font must be installed on the system; one that is not falls back to the default.";
+const APPEARANCE_NOTE: &str =
+    "Light, dark, or the operating system's choice, and the fonts of the interface and of code. A font must be installed on the system; one that is not falls back to the default.";
 const THEME_FONT_LABEL: &str = "Theme default";
 const NIM_NOTE: &str = "OpenCode chats offer the NVIDIA NIM models when a key is stored. Kept in the OS keychain.";
 const NIM_KEYS_URL: &str = "https://build.nvidia.com/settings/api-keys";
@@ -45,7 +49,10 @@ const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 const APP_REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
 const PROJECTS_NOTE: &str = "The projects of the sidebar. The Tauri app lists the same ones.";
 const PREWARM_NOTE: &str = "Start a project's Claude Code session when the project is selected, so the first message does not wait for it.";
-const DEFAULTS_NOTE: &str = "What a new chat starts with. They are stored in Claude Code's user settings, so Claude Code and the Tauri app see them too.";
+const DEFAULTS_NOTE: &str = "What a new chat starts with. A Claude model, the effort, the permission mode and the output style are stored in Claude Code's user settings, so Claude Code and the Tauri app see them too. An OpenCode or NVIDIA NIM model is kept in CuciCode's settings and starts new chats in OpenCode, unless the project already picked a provider in its chat. The free OpenCode models are the ones the last OpenCode chat listed.";
+const PIPELINES_TITLE: &str = "Pipeline models";
+const PIPELINES_NOTE: &str = "The provider and model every agent stage of a pipeline runs with, in every project, so a pipeline that ships a ticket can use a strong model and one that reviews a pull request a lighter one. The start form can pick another model for one run. Unset, each stage uses its own model on the project's chat provider. The list shows the pipelines of the selected project's plugin and those already set.";
+const NO_PIPELINES_NOTE: &str = "Select a project whose plugin has pipelines to set their models.";
 
 /// What the settings screen asks of the app, or tells it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -84,6 +91,9 @@ pub struct SettingsView {
     nim_key: Entity<InputState>,
     nim_stored: bool,
     styles: Vec<String>,
+    model_groups: Vec<ModelGroup>,
+    pipelines: Vec<(String, String)>,
+    pipeline_selects: Vec<(String, Entity<SelectState<Vec<Choice>>>)>,
 }
 
 impl EventEmitter<SettingsEvent> for SettingsView {}
@@ -96,6 +106,20 @@ fn choices<'a>(values: impl IntoIterator<Item = (&'a str, &'a str)>) -> Vec<Choi
     std::iter::once(unset_choice()).chain(values.into_iter().map(|(value, title)| Choice { value: value.to_owned(), title: title.to_owned().into() })).collect()
 }
 
+fn model_choices(unset: &str, entries: &[ModelEntry], current: Option<&ModelPick>) -> Vec<Choice> {
+    let mut items: Vec<Choice> = std::iter::once(Choice { value: String::new(), title: unset.to_owned().into() })
+        .chain(entries.iter().map(|entry| Choice { value: entry.key.clone(), title: entry.name.clone().into() }))
+        .collect();
+    if let Some(current) = current.filter(|current| !entries.iter().any(|entry| entry.pick == **current)) {
+        items.push(Choice { value: current.key(), title: current.model.clone().unwrap_or_else(|| current.provider.clone()).into() });
+    }
+    items
+}
+
+fn shown_model(defaults: &ChatDefaults) -> Option<ModelPick> {
+    defaults.chat_default.clone().or_else(|| defaults.model.clone().map(|model| ModelPick { provider: CLAUDE_PROVIDER.to_owned(), model: Some(model) }))
+}
+
 fn picker(items: Vec<Choice>, selected: &str, window: &mut Window, cx: &mut Context<SettingsView>) -> Entity<SelectState<Vec<Choice>>> {
     let index = items.iter().position(|item| item.value == selected).unwrap_or(0);
     cx.new(|cx| SelectState::new(items, Some(IndexPath::new(index)), window, cx))
@@ -106,7 +130,8 @@ impl SettingsView {
     pub fn new(path: Option<PathBuf>, locations: Option<SettingsLocations>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let themes = ThemeChoice::ALL.iter().map(|choice| Choice { value: choice.as_str().to_owned(), title: choice.label().into() }).collect();
         let theme_select = picker(themes, ThemeChoice::default().as_str(), window, cx);
-        let model_select = picker(choices(MODEL_ALIASES.iter().map(|alias| (*alias, *alias))), "", window, cx);
+        let model_groups = stored_model_groups();
+        let model_select = picker(model_choices(UNSET_LABEL, &model_entries(&model_groups), None), "", window, cx);
         let effort_select = picker(choices(DEFAULT_EFFORTS.iter().map(|effort| (*effort, *effort))), "", window, cx);
         let mode_select = picker(choices(PERMISSION_MODES.iter().copied()), "", window, cx);
         let styles = style_choices(None, None);
@@ -120,7 +145,11 @@ impl SettingsView {
         })
         .detach();
         let fonts = stored_fonts();
-        let font_choices = || std::iter::once(Choice { value: String::new(), title: THEME_FONT_LABEL.into() }).chain(FONT_CHOICES.iter().map(|name| Choice { value: (*name).to_owned(), title: (*name).into() })).collect::<Vec<_>>();
+        let font_choices = || {
+            std::iter::once(Choice { value: String::new(), title: THEME_FONT_LABEL.into() })
+                .chain(FONT_CHOICES.iter().map(|name| Choice { value: (*name).to_owned(), title: (*name).into() }))
+                .collect::<Vec<_>>()
+        };
         let font_select = picker(font_choices(), fonts.ui.as_deref().unwrap_or_default(), window, cx);
         let code_font_select = picker(font_choices(), fonts.code.as_deref().unwrap_or_default(), window, cx);
         for (code, select) in [(false, &font_select), (true, &code_font_select)] {
@@ -137,7 +166,13 @@ impl SettingsView {
             }
         })
         .detach();
-        for (kind, select) in [(DefaultKind::Model, &model_select), (DefaultKind::Effort, &effort_select), (DefaultKind::PermissionMode, &mode_select), (DefaultKind::OutputStyle, &style_select)] {
+        cx.subscribe_in(&model_select, window, |view: &mut Self, _, event: &SelectEvent<Vec<Choice>>, window, cx| {
+            if let SelectEvent::Confirm(Some(value)) = event {
+                view.set_model_default(value, window, cx);
+            }
+        })
+        .detach();
+        for (kind, select) in [(DefaultKind::Effort, &effort_select), (DefaultKind::PermissionMode, &mode_select), (DefaultKind::OutputStyle, &style_select)] {
             cx.subscribe_in(select, window, move |view: &mut Self, _, event: &SelectEvent<Vec<Choice>>, window, cx| {
                 if let SelectEvent::Confirm(Some(value)) = event {
                     view.set_default(kind, value.clone(), window, cx);
@@ -145,7 +180,27 @@ impl SettingsView {
             })
             .detach();
         }
-        Self { path, locations, projects: Vec::new(), preferences: AppPreferences::default(), defaults: ChatDefaults::default(), theme_select, model_select, effort_select, mode_select, style_select, font_select, code_font_select, fonts, nim_key, nim_stored, styles }
+        Self {
+            path,
+            locations,
+            projects: Vec::new(),
+            preferences: AppPreferences::default(),
+            defaults: ChatDefaults::default(),
+            theme_select,
+            model_select,
+            effort_select,
+            mode_select,
+            style_select,
+            font_select,
+            code_font_select,
+            fonts,
+            nim_key,
+            nim_stored,
+            styles,
+            model_groups,
+            pipelines: Vec::new(),
+            pipeline_selects: Vec::new(),
+        }
     }
 
     /// The preferences shown.
@@ -212,11 +267,95 @@ impl SettingsView {
             state.update(cx, |state, cx| state.set_selected_value(&value.to_owned(), window, cx));
         };
         select(&self.theme_select, preferences.theme.as_str(), window, cx);
-        select(&self.model_select, defaults.model.as_deref().unwrap_or_default(), window, cx);
+        self.offer_models(window, cx);
         select(&self.effort_select, defaults.effort.as_deref().unwrap_or_default(), window, cx);
         select(&self.mode_select, defaults.permission_mode.as_deref().unwrap_or_default(), window, cx);
         self.offer_styles(self.styles.clone(), window, cx);
         cx.notify();
+    }
+
+    fn offer_models(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let current = shown_model(&self.defaults);
+        let items = model_choices(UNSET_LABEL, &model_entries(&self.model_groups), current.as_ref());
+        let selected = current.map(|pick| pick.key()).unwrap_or_default();
+        self.model_select.update(cx, |select, cx| {
+            select.set_items(items, window, cx);
+            select.set_selected_value(&selected, window, cx);
+        });
+    }
+
+    /// Lists `pipelines` (name and title) with a model picker each, beside those that already have a model stored, and
+    /// reads the stored models off the UI thread.
+    pub fn set_pipelines(&mut self, pipelines: Vec<(String, String)>, window: &mut Window, cx: &mut Context<Self>) {
+        self.pipelines = pipelines;
+        cx.spawn_in(window, async move |this, cx| {
+            let loaded = cx.background_spawn(async move { (stored_model_groups(), user_settings_path().and_then(|path| read_pipeline_models(&path))) }).await;
+            this.update_in(cx, |view, window, cx| {
+                let (groups, stored) = loaded;
+                view.model_groups = groups;
+                match stored {
+                    Ok(stored) => view.show_pipelines(&stored, window, cx),
+                    Err(error) => view.fail("Reading the pipeline models", error.to_string(), window, cx),
+                }
+                view.offer_models(window, cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn show_pipelines(&mut self, stored: &BTreeMap<String, ModelPick>, window: &mut Window, cx: &mut Context<Self>) {
+        let mut listed = self.pipelines.clone();
+        for name in stored.keys() {
+            if !listed.iter().any(|(listed_name, _)| listed_name == name) {
+                listed.push((name.clone(), name.clone()));
+            }
+        }
+        self.pipelines = listed;
+        let entries = model_entries(&self.model_groups);
+        self.pipeline_selects = self
+            .pipelines
+            .iter()
+            .map(|(name, _)| {
+                let current = stored.get(name);
+                let select = picker(model_choices(PIPELINE_UNSET_LABEL, &entries, current), &current.map(ModelPick::key).unwrap_or_default(), window, cx);
+                let pipeline = name.clone();
+                cx.subscribe_in(&select, window, move |view: &mut Self, _, event: &SelectEvent<Vec<Choice>>, window, cx| {
+                    if let SelectEvent::Confirm(Some(value)) = event {
+                        view.set_pipeline_model(&pipeline, value, window, cx);
+                    }
+                })
+                .detach();
+                (name.clone(), select)
+            })
+            .collect();
+        cx.notify();
+    }
+
+    /// Stores the model a pipeline runs with; an empty value goes back to the plugin's and the project's choice.
+    pub fn set_pipeline_model(&mut self, pipeline: &str, value: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let pick = ModelPick::from_key(value);
+        let pipeline = pipeline.to_owned();
+        self.store("Saving the pipeline model", move || write_pipeline_model(&user_settings_path()?, &pipeline, pick.as_ref()), window, cx);
+    }
+
+    /// Stores the model new chats start with: a Claude model in Claude Code's settings, an OpenCode one in CuciCode's;
+    /// an empty value goes back to Claude Code's own choice.
+    pub fn set_model_default(&mut self, value: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let pick = ModelPick::from_key(value);
+        if pick == shown_model(&self.defaults) {
+            return;
+        }
+        let opencode = pick.clone().filter(|pick| pick.provider != CLAUDE_PROVIDER);
+        let claude_model = match &pick {
+            Some(pick) if pick.provider == CLAUDE_PROVIDER => pick.model.clone(),
+            Some(_) => self.defaults.model.clone(),
+            None => None,
+        };
+        self.defaults.chat_default.clone_from(&opencode);
+        self.store("Saving the default chat model", move || write_chat_default(&user_settings_path()?, opencode.as_ref()), window, cx);
+        self.set_default(DefaultKind::Model, claude_model.unwrap_or_default(), window, cx);
+        cx.emit(SettingsEvent::DefaultsChanged(self.defaults.clone()));
     }
 
     fn fail(&mut self, doing: &str, error: String, window: &mut Window, cx: &mut Context<Self>) {
@@ -396,7 +535,17 @@ impl Render for SettingsView {
         let projects = v_flex()
             .gap_2()
             .child(section("Projects", PROJECTS_NOTE, muted))
-            .child(v_flex().id("settings-projects").max_h(px(PROJECT_LIST_HEIGHT)).overflow_y_scroll().on_scroll(|_, _, cx| cx.stop_propagation()).rounded_md().border_1().border_color(border).children(rows))
+            .child(
+                v_flex()
+                    .id("settings-projects")
+                    .max_h(px(PROJECT_LIST_HEIGHT))
+                    .overflow_y_scroll()
+                    .on_scroll(|_, _, cx| cx.stop_propagation())
+                    .rounded_md()
+                    .border_1()
+                    .border_color(border)
+                    .children(rows),
+            )
             .child(Button::new("settings-add-project").small().icon(Icon::new(IconName::Plus)).label("Add project").on_click(cx.listener(|_, _, _, cx| cx.emit(SettingsEvent::AddProject))));
         let chat = v_flex().gap_2().child(section("Chats", PREWARM_NOTE, muted)).child(labelled(
             "Prewarm",
@@ -410,6 +559,19 @@ impl Render for SettingsView {
             .child(labelled("Effort", select(&self.effort_select, "settings-effort")))
             .child(labelled("Permission mode", select(&self.mode_select, "settings-mode")))
             .child(labelled("Output style", select(&self.style_select, "settings-output-style")));
+        let pipeline_rows = self.pipeline_selects.iter().enumerate().map(|(index, (name, state))| {
+            let title = self.pipelines.iter().find(|(listed, _)| listed == name).map_or_else(|| name.clone(), |(_, title)| title.clone());
+            h_flex()
+                .gap_3()
+                .items_center()
+                .child(div().w(px(160.0)).text_sm().truncate().child(title))
+                .child(Select::new(state).id(("settings-pipeline-model", index)).small().w(px(SELECT_WIDTH)).menu_width(px(SELECT_WIDTH)))
+        });
+        let pipelines = v_flex()
+            .gap_2()
+            .child(section(PIPELINES_TITLE, PIPELINES_NOTE, muted))
+            .when(self.pipeline_selects.is_empty(), |column| column.child(div().text_sm().text_color(muted).child(NO_PIPELINES_NOTE)))
+            .children(pipeline_rows);
         let look = v_flex()
             .gap_2()
             .child(section("Appearance", APPEARANCE_NOTE, muted))
@@ -417,19 +579,16 @@ impl Render for SettingsView {
             .child(labelled("Font", select(&self.font_select, "settings-font")))
             .child(labelled("Code font", select(&self.code_font_select, "settings-code-font")));
         let nim_status = if self.nim_stored { "set" } else { "not set" };
-        let providers = v_flex()
-            .gap_2()
-            .child(section("Model providers", NIM_NOTE, muted))
-            .child(labelled(
-                "NVIDIA NIM API key",
-                h_flex()
-                    .gap_2()
-                    .child(div().w(px(SELECT_WIDTH)).child(Input::new(&self.nim_key).small()))
-                    .child(Button::new("settings-nim-save").small().label("Save").on_click(cx.listener(|view, _, window, cx| view.save_nim_key(window, cx))))
-                    .when(self.nim_stored, |row| row.child(Button::new("settings-nim-remove").small().ghost().label("Remove").on_click(cx.listener(|view, _, window, cx| view.remove_nim_key(window, cx)))))
-                    .child(div().text_xs().text_color(muted).child(nim_status))
-                    .child(Button::new("settings-nim-link").small().ghost().label("where to get it").on_click(|_, _, cx| cx.open_url(NIM_KEYS_URL))),
-            ));
+        let providers = v_flex().gap_2().child(section("Model providers", NIM_NOTE, muted)).child(labelled(
+            "NVIDIA NIM API key",
+            h_flex()
+                .gap_2()
+                .child(div().w(px(SELECT_WIDTH)).child(Input::new(&self.nim_key).small()))
+                .child(Button::new("settings-nim-save").small().label("Save").on_click(cx.listener(|view, _, window, cx| view.save_nim_key(window, cx))))
+                .when(self.nim_stored, |row| row.child(Button::new("settings-nim-remove").small().ghost().label("Remove").on_click(cx.listener(|view, _, window, cx| view.remove_nim_key(window, cx)))))
+                .child(div().text_xs().text_color(muted).child(nim_status))
+                .child(Button::new("settings-nim-link").small().ghost().label("where to get it").on_click(|_, _, cx| cx.open_url(NIM_KEYS_URL))),
+        ));
         let models = MODEL_GROUPS.iter().map(|(group, names)| v_flex().gap_0p5().child(div().text_sm().font_semibold().child(*group)).child(div().text_sm().text_color(muted).child(names.join(", "))));
         let nim_models = NIM_MODELS.iter().map(|(id, name)| format!("{name} ({id})")).collect::<Vec<_>>().join(", ");
         let about = v_flex()
@@ -440,15 +599,22 @@ impl Render for SettingsView {
             .child(v_flex().gap_0p5().child(div().text_sm().font_semibold().child(NIM_GROUP)).child(div().text_sm().text_color(muted).child(nim_models)))
             .child(labelled("Version", div().id("settings-version").text_sm().child(APP_VERSION)))
             .child(labelled("Source", Button::new("settings-repository").small().ghost().label(APP_REPOSITORY).on_click(|_, _, cx| cx.open_url(APP_REPOSITORY))));
-        div()
-            .id("settings")
-            .size_full()
-            .bg(background)
-            .overflow_y_scroll()
-            .flex()
-            .flex_col()
-            .items_center()
-            .child(v_flex().flex_shrink_0().w_full().max_w(px(CONTENT_WIDTH)).gap_6().p_6().child(div().text_xl().font_semibold().child(SETTINGS_TITLE)).child(projects).child(chat).child(defaults).child(look).child(providers).child(about))
+        div().id("settings").size_full().bg(background).overflow_y_scroll().flex().flex_col().items_center().child(
+            v_flex()
+                .flex_shrink_0()
+                .w_full()
+                .max_w(px(CONTENT_WIDTH))
+                .gap_6()
+                .p_6()
+                .child(div().text_xl().font_semibold().child(SETTINGS_TITLE))
+                .child(projects)
+                .child(chat)
+                .child(defaults)
+                .child(pipelines)
+                .child(look)
+                .child(providers)
+                .child(about),
+        )
     }
 }
 

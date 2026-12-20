@@ -144,6 +144,139 @@ pub fn write_chat_provider(project_path: &Path, choice: &ChatProviderChoice) -> 
     set_project_setting(project_path, true, CHAT_PROVIDER_SECTION, Some(Value::Object(section)))
 }
 
+const PIPELINE_MODELS_SECTION: &str = "pipelineModels";
+const CHAT_DEFAULT_SECTION: &str = "chatDefault";
+const OPENCODE_MODELS_SECTION: &str = "opencodeModels";
+
+/// A provider (`claude` or `opencode`) and one of its models; no model leaves the choice to the provider, or for a
+/// pipeline on Claude Code, to the plugin's stages and agents.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelPick {
+    pub provider: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+}
+
+/// A model an OpenCode session offered, as its model picker lists it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenCodeModel {
+    pub value: String,
+    pub name: String,
+}
+
+const PICK_KEY_SEPARATOR: char = '|';
+
+impl ModelPick {
+    /// One string for a picker's value: the provider and the model, apart by `|`, which no model name holds.
+    pub fn key(&self) -> String {
+        format!("{}{PICK_KEY_SEPARATOR}{}", self.provider, self.model.as_deref().unwrap_or_default())
+    }
+
+    /// The pick a picker's value stands for; `None` for an empty or malformed value.
+    pub fn from_key(key: &str) -> Option<Self> {
+        let (provider, model) = key.split_once(PICK_KEY_SEPARATOR)?;
+        (!provider.is_empty()).then(|| Self { provider: provider.to_owned(), model: (!model.is_empty()).then(|| model.to_owned()) })
+    }
+}
+
+/// A model a picker offers: the pick it stands for and the name it shows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelEntry {
+    pub pick: ModelPick,
+    pub key: String,
+    pub name: String,
+}
+
+/// The models of one provider, under one heading.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelGroup {
+    pub label: String,
+    pub models: Vec<ModelEntry>,
+}
+
+fn pick_of(value: &Value) -> Option<ModelPick> {
+    serde_json::from_value::<ModelPick>(value.clone()).ok().filter(|pick| !pick.provider.is_empty())
+}
+
+fn set_or_remove_user_section(path: &Path, key: &str, value: Option<Value>) -> AppResult<()> {
+    let mut document = load_document(path)?;
+    match value {
+        Some(value) => {
+            document.insert(key.to_owned(), value);
+        }
+        None => {
+            document.shift_remove(key);
+        }
+    }
+    save_document(path, document)
+}
+
+/// The model each pipeline runs with, by pipeline name, from the user-level file; a pipeline missing here runs as its
+/// plugin and the project's chat provider decide.
+pub fn read_pipeline_models(path: &Path) -> AppResult<std::collections::BTreeMap<String, ModelPick>> {
+    let document = load_document(path)?;
+    Ok(document
+        .get(PIPELINE_MODELS_SECTION)
+        .and_then(Value::as_object)
+        .map(|section| section.iter().filter_map(|(name, value)| pick_of(value).map(|pick| (name.clone(), pick))).collect())
+        .unwrap_or_default())
+}
+
+/// The model one pipeline runs with, if one is set.
+pub fn read_pipeline_model(path: &Path, pipeline: &str) -> AppResult<Option<ModelPick>> {
+    Ok(read_pipeline_models(path)?.remove(pipeline))
+}
+
+/// Sets (or with `None` clears) the model a pipeline runs with, keeping the other pipelines' choices.
+pub fn write_pipeline_model(path: &Path, pipeline: &str, pick: Option<&ModelPick>) -> AppResult<()> {
+    if pipeline.trim().is_empty() {
+        return Err(AppError::Invalid("a pipeline name is required".into()));
+    }
+    let mut document = load_document(path)?;
+    let mut section = document.get(PIPELINE_MODELS_SECTION).and_then(Value::as_object).cloned().unwrap_or_default();
+    match pick {
+        Some(pick) => {
+            section.insert(pipeline.to_owned(), json!(pick));
+        }
+        None => {
+            section.shift_remove(pipeline);
+        }
+    }
+    if section.is_empty() {
+        document.shift_remove(PIPELINE_MODELS_SECTION);
+    } else {
+        document.insert(PIPELINE_MODELS_SECTION.to_owned(), Value::Object(section));
+    }
+    save_document(path, document)
+}
+
+/// The provider and model new chats start with when their project has not chosen one; `None` is Claude Code with its own model setting.
+pub fn read_chat_default(path: &Path) -> AppResult<Option<ModelPick>> {
+    Ok(load_document(path)?.get(CHAT_DEFAULT_SECTION).and_then(pick_of))
+}
+
+/// Sets (or with `None` clears) the provider and model new chats start with.
+pub fn write_chat_default(path: &Path, pick: Option<&ModelPick>) -> AppResult<()> {
+    set_or_remove_user_section(path, CHAT_DEFAULT_SECTION, pick.map(|pick| json!(pick)))
+}
+
+/// The models the last OpenCode session offered, so settings can list them without starting OpenCode.
+pub fn read_opencode_models(path: &Path) -> AppResult<Vec<OpenCodeModel>> {
+    Ok(load_document(path)?.get(OPENCODE_MODELS_SECTION).and_then(|value| serde_json::from_value::<Vec<OpenCodeModel>>(value.clone()).ok()).unwrap_or_default())
+}
+
+/// Keeps the models an OpenCode session offered; nothing is written when they did not change.
+pub fn write_opencode_models(path: &Path, models: &[OpenCodeModel]) -> AppResult<()> {
+    if models.is_empty() || read_opencode_models(path)? == models {
+        return Ok(());
+    }
+    set_or_remove_user_section(path, OPENCODE_MODELS_SECTION, Some(json!(models)))
+}
+
 pub fn read_pipeline_state(project_path: &Path) -> AppResult<Value> {
     Ok(Value::Object(load_document(&pipeline_state_path(project_path))?))
 }
