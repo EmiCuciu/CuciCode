@@ -52,6 +52,7 @@ use crate::voice::{append_transcript, TranscriptSink, VoiceControl};
 
 const MESSAGE_PLACEHOLDER: &str = "Message Claude";
 const MODEL_PLACEHOLDER: &str = "Model";
+const MODEL_SEARCH_PLACEHOLDER: &str = "Search models";
 const MIN_COMPOSER_ROWS: usize = 1;
 const MAX_COMPOSER_ROWS: usize = 8;
 const HEADER_SELECT_WIDTH: f32 = 150.0;
@@ -69,7 +70,7 @@ const REWIND_CONFIRM: &str = "Restore files";
 const MCP_BUTTON_LABEL: &str = "MCP";
 const NO_MCP_LABEL: &str = "No MCP servers in this session.";
 const MENU_WIDTH: f32 = 240.0;
-const MODEL_MENU_WIDTH: f32 = 380.0;
+const MODEL_MENU_WIDTH: f32 = 460.0;
 const METER_WIDTH: f32 = 64.0;
 const METER_HEIGHT: f32 = 4.0;
 const CONTENT_WIDTH: f32 = 860.0;
@@ -224,7 +225,7 @@ impl ChatView {
             _ => {}
         })
         .detach();
-        let model_select = cx.new(|cx| SelectState::new(Vec::<Choice>::new(), None, window, cx));
+        let model_select = cx.new(|cx| SelectState::new(Vec::<Choice>::new(), None, window, cx).searchable(true));
         cx.subscribe_in(&model_select, window, |view: &mut Self, _, event: &SelectEvent<Vec<Choice>>, window, cx| {
             if let SelectEvent::Confirm(Some(value)) = event {
                 view.change_model(value.clone(), window, cx);
@@ -1369,7 +1370,7 @@ impl ChatView {
             .gap_2()
             .items_center()
             .child(Select::new(&self.provider_select).id("provider").small().w(px(PROVIDER_SELECT_WIDTH)).menu_width(px(MENU_WIDTH)))
-            .child(Select::new(&self.model_select).id("model").small().placeholder(MODEL_PLACEHOLDER).w(px(HEADER_SELECT_WIDTH)).menu_width(px(MODEL_MENU_WIDTH)))
+            .child(Select::new(&self.model_select).id("model").small().placeholder(MODEL_PLACEHOLDER).search_placeholder(MODEL_SEARCH_PLACEHOLDER).w(px(HEADER_SELECT_WIDTH)).menu_width(px(MODEL_MENU_WIDTH)))
             .when(claude, |row| row.child(Select::new(&self.effort_select).id("effort").small().w(px(EFFORT_SELECT_WIDTH)).menu_width(px(MENU_WIDTH))))
             .child(Select::new(&self.style_select).id("output-style").small().placeholder(STYLE_PLACEHOLDER).w(px(STYLE_SELECT_WIDTH)).menu_width(px(MENU_WIDTH)))
             .child(Select::new(&self.mode_select).id("permission-mode").small().w(px(MODE_SELECT_WIDTH)).menu_width(px(MENU_WIDTH)))

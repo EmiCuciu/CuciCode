@@ -141,7 +141,7 @@ Every setting from the published schema. For each one you see the effective valu
 | Setting | Default | What it changes |
 |---|---|---|
 | Defaults → Model | Claude Code's choice | One list of Claude, OpenCode · free and NVIDIA NIM models. A Claude model is Claude Code's `model` setting; an OpenCode or NIM model starts new chats in OpenCode with that model, unless the project already chose a provider in its chat |
-| Pipeline models → one row per pipeline | the plugin's and the project's choice | The provider and model of every agent stage of that pipeline, in every project; for example a strong NIM model for Ship issue and Claude Haiku for Review a PR. The start form's Model list overrides it for one run |
+| Pipeline models → one row per pipeline | the plugin's and the project's choice | The provider and model of every agent stage of that pipeline, in every project; for example a strong NIM model for Ship issue and Claude Haiku for Review a PR. The start form's Model list overrides it for one run. Every model list (chat, start form, Defaults, Pipeline models, Write Stories chat) has a search box: type words of the name, in any order, to narrow the list |
 
 Every pipeline also starts with **Update base**: it fetches `origin` and fast-forwards the base branch of each repo before the first stage, so a new branch starts from the latest code. It never discards or merges your own work; what it could not update is listed in its report.
 
