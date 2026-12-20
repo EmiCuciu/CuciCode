@@ -10,6 +10,7 @@ pub mod control;
 pub mod engine;
 pub mod events;
 pub mod mcp_http;
+pub mod model_catalog;
 pub mod normalize;
 pub mod opencode;
 pub mod opencode_sessions;

@@ -18,6 +18,11 @@ const DEFAULT_KIND: &str = "other";
 const DEFAULT_STACK: &str = "unknown";
 const DEFAULT_COMPONENT_PATH: &str = ".";
 const REF_FORBIDDEN: &str = "~^:?*[\\";
+const ORIGIN: &str = "origin";
+const ORIGIN_HEAD: &str = "refs/remotes/origin/HEAD";
+const ORIGIN_PREFIX: &str = "origin/";
+/// The longest fetching the base branch may take before the run goes on without it.
+pub const SYNC_FETCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(90);
 
 /// One component of a repo, from its `repo.json`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -198,6 +203,60 @@ pub async fn ensure_branch(repo: &str, name: &str, from: Option<&str>, strict: b
         None => git(repo, &["switch", "-c", name], false).await?,
     };
     Ok(())
+}
+
+async fn git_succeeds(cwd: &str, args: &[&str]) -> bool {
+    git(cwd, args, false).await.is_ok()
+}
+
+async fn default_branch(repo: &str) -> AppResult<Option<String>> {
+    let head = git(repo, &["symbolic-ref", "--quiet", "--short", ORIGIN_HEAD], true).await?;
+    Ok(head.strip_prefix(ORIGIN_PREFIX).filter(|name| !name.is_empty()).map(str::to_owned))
+}
+
+/// Brings a repo up to date with its base branch before a run: fetches origin, then fast-forwards the local base
+/// branch to origin's, in the working tree when the repo is on it and clean, otherwise only the branch. `base` is the
+/// run's base; without one, origin's default branch. Nothing here fails a run: what could not be done is the answer.
+pub async fn sync_base(repo: &str, base: Option<&str>) -> AppResult<String> {
+    if git(repo, &["remote", "get-url", ORIGIN], true).await?.is_empty() {
+        return Ok("no origin remote; nothing to update".to_owned());
+    }
+    match tokio::time::timeout(SYNC_FETCH_TIMEOUT, git(repo, &["fetch", "--quiet", "--prune", ORIGIN], false)).await {
+        Ok(Ok(_)) => {}
+        Ok(Err(error)) => return Ok(format!("could not fetch origin: {error}")),
+        Err(_) => return Ok(format!("fetching origin took longer than {} s; went on without it", SYNC_FETCH_TIMEOUT.as_secs())),
+    }
+    let base = match base.map(str::trim).filter(|base| !base.is_empty()) {
+        Some(base) => Some(base.to_owned()),
+        None => default_branch(repo).await?,
+    };
+    let Some(base) = base else {
+        return Ok("fetched origin; no base branch known".to_owned());
+    };
+    check_ref(&base)?;
+    let remote = format!("{ORIGIN_PREFIX}{base}");
+    if !has_ref(repo, &format!("refs/remotes/{remote}")).await? {
+        return Ok(format!("fetched origin; it has no {base}"));
+    }
+    if git(repo, &["branch", "--show-current"], true).await? == base {
+        if !git(repo, &["status", "--porcelain", "--untracked-files=no"], true).await?.is_empty() {
+            return Ok(format!("fetched {remote}; {base} has uncommitted changes, so it was not pulled"));
+        }
+        return Ok(if git_succeeds(repo, &["merge", "--ff-only", "--quiet", &remote]).await {
+            format!("pulled {remote} into {base}")
+        } else {
+            format!("fetched {remote}; {base} could not be fast-forwarded (it has commits origin does not have, or files are in the way), so it was not pulled")
+        });
+    }
+    if !has_ref(repo, &format!("refs/heads/{base}")).await? {
+        return Ok(format!("fetched {remote}"));
+    }
+    let refspec = format!("{base}:{base}");
+    Ok(if git_succeeds(repo, &["fetch", "--quiet", ORIGIN, &refspec]).await {
+        format!("updated {base} from {remote}")
+    } else {
+        format!("fetched {remote}; local {base} has commits origin does not have, or is checked out elsewhere, so it was left as it is")
+    })
 }
 
 async fn remote_base(repo: &str, base: &str) -> AppResult<String> {

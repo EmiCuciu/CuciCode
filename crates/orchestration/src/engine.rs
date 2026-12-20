@@ -9,6 +9,7 @@ use serde_json::Value;
 
 use cucicode_agent::stop::{StopHandle, StopSignal};
 use cucicode_core::error::{AppError, AppResult};
+use cucicode_core::settings::cucicode::ModelPick;
 
 use crate::definition::{PipelineDef, Stage, StageKind};
 use crate::executors::Executors;
@@ -384,6 +385,11 @@ impl PipelineEngine {
 
     /// Starts a run of a pipeline; its stages go on in the background.
     pub fn start(&self, request: StartRequest) -> AppResult<RunState> {
+        self.start_with_model(request, None)
+    }
+
+    /// Starts a run whose agent stages all use `model` (its provider and, when given, its model).
+    pub fn start_with_model(&self, request: StartRequest, model: Option<ModelPick>) -> AppResult<RunState> {
         let def = self.lock().defs.get(&request.pipeline).cloned().ok_or_else(|| AppError::Invalid(format!("The plugin has no pipeline \"{}\".", request.pipeline)))?;
         for input in &def.inputs {
             let given = request.inputs.get(&input.name).map(js_string).unwrap_or_default();
@@ -412,6 +418,7 @@ impl PipelineEngine {
             error: None,
             steer: None,
             ended_at: None,
+            model,
             created_at: now,
             updated_at: now,
         };
@@ -555,6 +562,9 @@ impl PipelineEngine {
         let inputs: Vec<String> = run.inputs.iter().filter(|(_, value)| !js_string(value).is_empty()).map(|(key, value)| format!("{key}={}", clip(&js_string(value), STATUS_INPUT_MAX))).collect();
         if !inputs.is_empty() {
             out.push(format!("Inputs: {}", inputs.join("; ")));
+        }
+        if let Some(pick) = &run.model {
+            out.push(format!("Model: {} on {}", pick.model.as_deref().unwrap_or("each stage's own"), pick.provider));
         }
         out.push("Stages:".to_owned());
         for stage in &view.stages {
@@ -913,7 +923,10 @@ impl PipelineEngine {
         lines.push(String::new());
         let points = def.stages.iter().filter_map(|stage| {
             let state = run.stages.get(&stage.id)?;
-            let shown = state.status == StageStatus::Done && !state.report.trim().is_empty() && !matches!(stage.kind, StageKind::Branch { .. } | StageKind::Ask { .. }) && !stage.quiet;
+            let shown = state.status == StageStatus::Done
+                && !state.report.trim().is_empty()
+                && !matches!(stage.kind, StageKind::Branch { .. } | StageKind::Ask { .. } | StageKind::SyncBase { .. })
+                && !stage.quiet;
             (shown && !SUMMARY_SKIPPED_STAGES.contains(&stage.id.as_str())).then(|| format!("- **{}**: {}", stage.id, first_sentence(&state.report)))
         });
         lines.extend(points.take(SUMMARY_POINTS_MAX));

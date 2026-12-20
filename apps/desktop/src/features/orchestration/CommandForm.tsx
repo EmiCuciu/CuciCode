@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { PipelineInput } from '@cucicode/protocol';
-import { orchestrationApi } from '../../bridge/tauri.ts';
+import { orchestrationApi, settingsApi } from '../../bridge/tauri.ts';
 import { useApp } from '../../state/store.ts';
+import { modelOptions, pickFromKey, pickName, readPipelineModels, type ModelOption, type ModelPick } from '../defaults/modelPickLogic.ts';
 import { useEscapeKey } from '../layout/useEscapeKey.ts';
 import { commandFields, componentIds, filterPick, initialValues, missingRequired, parsePickGroups, pipelineFields, workRepos, type FormField } from './orchestrationLogic.ts';
 import { useOrchestration } from './orchestrationStore.ts';
@@ -132,7 +133,23 @@ export function CommandForm() {
   const [values, setValues] = useState<ArgValues>({});
   const [repo, setRepo] = useState<string>('');
   const [problem, setProblem] = useState<string | null>(null);
+  const [modelKey, setModelKey] = useState('');
+  const [models, setModels] = useState<{ options: ModelOption[]; pipelines: Record<string, ModelPick> }>({ options: modelOptions({}), pipelines: {} });
   useEscapeKey(close, pending !== null);
+
+  useEffect(() => {
+    if (pending === null) {
+      return;
+    }
+    let cancelled = false;
+    settingsApi
+      .getUser()
+      .then((user) => !cancelled && setModels({ options: modelOptions(user), pipelines: readPipelineModels(user) }))
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [pending]);
 
   useEffect(() => {
     setValues(initialValues(fields, form?.kind === 'pipeline' ? form.given : {}));
@@ -141,6 +158,7 @@ export function CommandForm() {
     const onboarding = form?.kind === 'pipeline' && overview?.manifest.onboarding === form.pipeline;
     setRepo(form?.kind === 'pipeline' && form.repo ? form.repo : onboarding && repos.length > 1 ? (firstPending?.path ?? '') : '');
     setProblem(null);
+    setModelKey('');
   }, [fields, form, overview]);
 
   if (!pending || !form || !overview) {
@@ -152,6 +170,7 @@ export function CommandForm() {
   const repos = workRepos(overview);
   const scriptRepos = form.kind === 'command' && form.command.kind === 'script' && repos.length > 1;
   const singleRepo = form.kind === 'pipeline' && overview.manifest.onboarding === form.pipeline && repos.length > 1;
+  const pipelineModel = form.kind === 'pipeline' ? (models.pipelines[form.pipeline] ?? null) : null;
   const submit = (): void => {
     const missing = missingRequired(fields, values);
     if (missing) {
@@ -159,13 +178,14 @@ export function CommandForm() {
       return;
     }
     const state = useOrchestration.getState();
+    const model = pickFromKey(modelKey);
     close();
     if (form.kind === 'command') {
       void state.runCommand(projectId, form.command, values, repo || null);
     } else if (form.proposalId) {
-      void state.respondProposal(form.proposalId, true, values);
+      void state.respondProposal(form.proposalId, true, values, model);
     } else {
-      void state.startPipeline(projectId, form.pipeline, values, repo || null);
+      void state.startPipeline(projectId, form.pipeline, values, repo || null, model);
     }
   };
 
@@ -217,6 +237,21 @@ export function CommandForm() {
               onFill={(fill) => setValues((current) => ({ ...current, ...fill }))}
             />
           ))}
+          {form.kind === 'pipeline' && (
+            <div>
+              <label htmlFor="command-model" className="mb-0.5 block">
+                Model
+              </label>
+              <select id="command-model" className={input} value={modelKey} onChange={(event) => setModelKey(event.target.value)}>
+                <option value="">As set for this pipeline: {pipelineModel ? pickName(models.options, pipelineModel) : "each stage's own model"}</option>
+                {models.options.map((entry) => (
+                  <option key={entry.key} value={entry.key}>
+                    {entry.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           {(scriptRepos || singleRepo) && (
             <div>
               <label htmlFor="command-repo" className="mb-0.5 block">

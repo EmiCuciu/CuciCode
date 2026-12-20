@@ -133,7 +133,14 @@ async fn serves_the_pipeline_tools_to_the_cli_and_turns_a_call_into_a_proposal()
     let id = rig.pending_proposal().await;
     let started = rig
         .orchestrator
-        .respond_proposal(&ProposalResponse { project_path: std::env::temp_dir().to_string_lossy().into_owned(), orchestration: shop_context(), proposal_id: id, accept: true, inputs: None })
+        .respond_proposal(&ProposalResponse {
+            project_path: std::env::temp_dir().to_string_lossy().into_owned(),
+            orchestration: shop_context(),
+            proposal_id: id,
+            accept: true,
+            inputs: None,
+            model: None,
+        })
         .unwrap();
     assert_eq!(started.unwrap().pipeline, "ship");
     let summary = rig.assistant_summary().await;

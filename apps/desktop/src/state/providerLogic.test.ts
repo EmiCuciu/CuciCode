@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assistantName, providerChoiceValue, readProviderChoice, runIndicator, sessionProvider, swapModels } from './providerLogic.ts';
+import { assistantName, chatDefaultChoice, hasProviderChoice, providerChoiceValue, readProviderChoice, runIndicator, sessionProvider, swapModels } from './providerLogic.ts';
 
 describe('runIndicator', () => {
   it('names the provider while the session starts, then shows the work and waits', () => {
@@ -49,5 +49,15 @@ describe('sessionProvider', () => {
   it('tells OpenCode sessions apart by their id', () => {
     expect(sessionProvider('ses_abc')).toBe('opencode');
     expect(sessionProvider('0b5c975e-1111')).toBe('claude');
+  });
+});
+
+describe('the app default for chats', () => {
+  it('applies only when the project has not chosen a provider, and only for an OpenCode model', () => {
+    expect(hasProviderChoice({ chatProvider: { provider: 'claude' } })).toBe(true);
+    expect(hasProviderChoice({})).toBe(false);
+    expect(chatDefaultChoice({ chatDefault: { provider: 'opencode', model: 'nvidia/z-ai/glm-5.3-flash' } })).toEqual({ provider: 'opencode', model: 'nvidia/z-ai/glm-5.3-flash' });
+    expect(chatDefaultChoice({ chatDefault: { provider: 'claude', model: 'opus' } })).toBeNull();
+    expect(chatDefaultChoice({})).toBeNull();
   });
 });

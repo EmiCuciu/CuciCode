@@ -12,13 +12,13 @@ use tokio::sync::mpsc;
 use crate::chat::{ChatOpen, ChatSend, Emit};
 use crate::claude_hooks;
 use crate::events::{EngineMessage, TimelineEvent};
-use crate::opencode::{OpenCodeChat, PROVIDER};
+use crate::opencode::{with_nim_key, OpenCodeChat, PROVIDER};
 use crate::session::Launcher;
 use crate::stage::{StageHooks, StageOutcome, StageRequest};
 use crate::stop::StopSignal;
 
 const EDIT_TOOLS: [&str; 4] = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
-const PROVIDER_PREFIX: &str = "opencode/";
+const PROVIDER_SEPARATOR: char = '/';
 const AGENTS_DIR: &str = "agents";
 const AGENT_EXTENSION: &str = "md";
 const FRONTMATTER_FENCE: &str = "---";
@@ -32,10 +32,10 @@ pub fn wants_opencode(request: &StageRequest) -> bool {
     request.provider.as_deref() == Some(PROVIDER)
 }
 
-/// The OpenCode model of a stage: only OpenCode's own model names are kept; a Claude model name falls back to the
-/// session's default.
+/// The OpenCode model of a stage: a `provider/model` name (OpenCode's own, NVIDIA NIM's, any provider OpenCode
+/// knows) is kept; a Claude model name, which has no provider, falls back to the session's default.
 pub fn stage_model(model: Option<&str>) -> Option<String> {
-    model.filter(|model| model.starts_with(PROVIDER_PREFIX)).map(str::to_owned)
+    model.map(str::trim).filter(|model| model.contains(PROVIDER_SEPARATOR)).map(str::to_owned)
 }
 
 /// The OpenCode agent id of a Claude Code agent name such as `kit:planner`.
@@ -97,7 +97,7 @@ pub async fn run_opencode_stage(launcher: &Launcher, request: &StageRequest, hoo
         provider: Some(PROVIDER.to_owned()),
         ..ChatOpen::default()
     };
-    let host: Vec<(String, String)> = std::env::vars().collect();
+    let host: Vec<(String, String)> = with_nim_key(std::env::vars().collect());
     let chat = match OpenCodeChat::start(launcher, &open, host, emit, Vec::new()).await {
         Ok(chat) => chat,
         Err(error) => return failed(error, None),

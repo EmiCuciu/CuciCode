@@ -13,6 +13,8 @@ use crate::protocol::{InputType, OrchestrationContext, PipelineCatalog, Pipeline
 const MAX_FIX_ROUNDS: u32 = 5;
 const DEFAULT_FIX_ROUNDS: u32 = 1;
 const DEFAULT_CONFIRM_TEXT: &str = "Continue?";
+/// The id of the stage every run starts with, which brings each repo up to date with its base branch.
+pub const SYNC_BASE_STAGE: &str = "sync-base";
 const STAGE_KINDS: [&str; 7] = ["agent", "agent_by_kind", "skill", "script", "review", "branch", "ask"];
 
 /// The type of one field of a stage's structured result.
@@ -145,6 +147,7 @@ pub enum StageKind {
     Review { always: Vec<String>, when: OrderedMap<Vec<String>> },
     Branch { ticket: Option<String>, hotfix: Option<String>, name: Option<String>, from: Option<String> },
     Ask { title: String, fields: Vec<AskField>, prefill: Option<String> },
+    SyncBase { from: Option<String> },
 }
 
 /// One stage of a pipeline: what every stage has, and what its kind adds.
@@ -496,6 +499,41 @@ pub fn parse_pipeline(raw: &Value, file: &str) -> AppResult<PipelineDef> {
         inputs.push(parse_input(&key, &value).map_err(|error| AppError::Invalid(format!("{file}: {error}")))?);
     }
     Ok(PipelineDef { title: str_of(record.get("title")).unwrap_or_else(|| name.clone()), description: str_of(record.get("description")).unwrap_or_default(), name, report, inputs, stages })
+}
+
+/// The pipeline with [`SYNC_BASE_STAGE`] first, fetching and fast-forwarding the base branch the run's branch stage
+/// starts from (or each repo's own base) before anything else; a pipeline that already has such a stage is kept.
+pub fn with_sync_base(mut def: PipelineDef) -> PipelineDef {
+    if def.stages.iter().any(|stage| stage.id == SYNC_BASE_STAGE) {
+        return def;
+    }
+    let from = def.stages.iter().find_map(|stage| match &stage.kind {
+        StageKind::Branch { from, .. } => from.clone(),
+        _ => None,
+    });
+    let stage = Stage {
+        id: SYNC_BASE_STAGE.to_owned(),
+        for_each: None,
+        component: None,
+        per_repo: false,
+        per_project: false,
+        quiet: false,
+        scope: StageScope::Component,
+        run_if: None,
+        run_if_script: None,
+        skip_if_set: None,
+        gate: false,
+        confirm: None,
+        targets: None,
+        on_fail: None,
+        on_blocking: None,
+        result: None,
+        require_changes: false,
+        model: None,
+        kind: StageKind::SyncBase { from },
+    };
+    def.stages.insert(0, stage);
+    def
 }
 
 /// Every pipeline the plugin lists; broken files are reported, not returned as errors.

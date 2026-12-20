@@ -11,7 +11,7 @@ import type {
 import { projectsApi, settingsApi, sidecar, workflowApi } from '../bridge/tauri.ts';
 import type { Project } from '../bridge/types.ts';
 import { applyEvent, emptyTimeline, fromHistory, type TimelineState } from './timeline.ts';
-import { CHAT_PROVIDER_SECTION, assistantName, providerChoiceValue, readProviderChoice, sessionProvider, swapModels, type ChatProvider } from './providerLogic.ts';
+import { CHAT_PROVIDER_SECTION, assistantName, chatDefaultChoice, hasProviderChoice, providerChoiceValue, readProviderChoice, sessionProvider, swapModels, type ChatProvider } from './providerLogic.ts';
 import { handoffText, switchNotice } from './handoffLogic.ts';
 import { isStoryChat, isStorySession, STORY_CHAT_SETTINGS } from '../features/stories/storiesLogic.ts';
 
@@ -167,8 +167,9 @@ export const useApp = create<AppState>((set, get) => {
       providerLoads.get(id) ??
       workflowApi
         .settings(owner.path)
-        .then((stored) => {
-          const choice = readProviderChoice(stored.local);
+        .then(async (stored) => {
+          const fallback = hasProviderChoice(stored.local) ? null : chatDefaultChoice(await settingsApi.getUser().catch(() => ({})));
+          const choice = fallback ?? readProviderChoice(stored.local);
           if (pinnedProviders.has(id)) {
             return;
           }
