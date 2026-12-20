@@ -9,6 +9,7 @@ import { useWorkflow } from '../workflow/workflowStore.ts';
 import { useToolkit, type ToolkitTab } from '../toolkit/toolkitStore.ts';
 import { buildMenu, filterMenu, slashQuery, type SlashEntry } from './slashCommands.ts';
 import { useDefaults } from '../defaults/useDefaults.ts';
+import { SearchSelect } from '../defaults/SearchSelect.tsx';
 import { claudeCommand, useTerminal } from '../terminal/terminalStore.ts';
 import { useVoice, type VoiceControls } from './useVoice.ts';
 import { insertMention, mentionedFiles, mentionQuery, rankFiles } from './fileMentions.ts';
@@ -155,7 +156,7 @@ export function Composer({ projectId, chatId, chat }: { projectId: string; chatI
 
   const voice = useVoice((transcript) => setText((current) => (current.trim().length > 0 ? `${current.trimEnd()} ${transcript}` : transcript)));
 
-  const modelSelect = useRef<HTMLSelectElement>(null);
+  const modelSelect = useRef<HTMLButtonElement>(null);
   const [menuIndex, setMenuIndex] = useState(0);
   const [menuDismissed, setMenuDismissed] = useState(false);
   const toolkitItems = useToolkit((state) => state.scan?.items);
@@ -431,14 +432,15 @@ export function Composer({ projectId, chatId, chat }: { projectId: string; chatI
             ))}
           </div>
         )}
-        <select ref={modelSelect} aria-label="Model" title={`Default: ${defaultOf('model').value} (${defaultOf('model').source})`} className={selectClass} value={chat?.model ?? ''} onChange={(event) => void setModel(chatId, event.target.value || undefined)}>
-          <option value="">{opencode ? 'model: default' : `model: default · ${defaultOf('model').value}`}</option>
-          {models.map((model) => (
-            <option key={model.value} value={model.value}>
-              {model.displayName}
-            </option>
-          ))}
-        </select>
+        <SearchSelect
+          triggerRef={modelSelect}
+          label="Model"
+          title={`Default: ${defaultOf('model').value} (${defaultOf('model').source})`}
+          className={`${selectClass} max-w-[16rem]`}
+          value={chat?.model ?? ''}
+          options={[{ value: '', label: opencode ? 'model: default' : `model: default · ${defaultOf('model').value}` }, ...models.map((model) => ({ value: model.value, label: model.displayName }))]}
+          onChange={(next) => void setModel(chatId, next || undefined)}
+        />
         {!opencode && (
           <select
             aria-label="Effort"

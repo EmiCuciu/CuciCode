@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { settingsApi } from '../../bridge/tauri.ts';
 import { useApp } from '../../state/store.ts';
 import { useOrchestration } from '../orchestration/orchestrationStore.ts';
+import { SearchSelect } from './SearchSelect.tsx';
 import { useAppSettings } from '../settings/appSettingsStore.ts';
 import {
   CHAT_DEFAULT_SECTION,
@@ -47,14 +48,14 @@ function Card({ title, note, children }: { title: string; note: string; children
 function ModelSelect({ id, value, options, unset, onChange }: { id: string; value: ModelPick | null; options: readonly ModelOption[]; unset: string; onChange: (pick: ModelPick | null) => void }) {
   const listed = optionsWith(options, value);
   return (
-    <select id={id} className={`${input} w-80`} value={value ? pickKey(value) : ''} onChange={(event) => onChange(pickFromKey(event.target.value))}>
-      <option value="">{unset}</option>
-      {listed.map((entry) => (
-        <option key={entry.key} value={entry.key}>
-          {entry.name}
-        </option>
-      ))}
-    </select>
+    <SearchSelect
+      id={id}
+      label="Model"
+      className={`${input} w-80`}
+      value={value ? pickKey(value) : ''}
+      options={[{ value: '', label: unset }, ...listed.map((entry) => ({ value: entry.key, label: entry.name }))]}
+      onChange={(key) => onChange(pickFromKey(key))}
+    />
   );
 }
 

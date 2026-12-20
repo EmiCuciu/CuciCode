@@ -3,6 +3,7 @@ import type { PipelineInput } from '@cucicode/protocol';
 import { orchestrationApi, settingsApi } from '../../bridge/tauri.ts';
 import { useApp } from '../../state/store.ts';
 import { modelOptions, pickFromKey, pickName, readPipelineModels, type ModelOption, type ModelPick } from '../defaults/modelPickLogic.ts';
+import { SearchSelect } from '../defaults/SearchSelect.tsx';
 import { useEscapeKey } from '../layout/useEscapeKey.ts';
 import { commandFields, componentIds, filterPick, initialValues, missingRequired, parsePickGroups, pipelineFields, workRepos, type FormField } from './orchestrationLogic.ts';
 import { useOrchestration } from './orchestrationStore.ts';
@@ -242,14 +243,17 @@ export function CommandForm() {
               <label htmlFor="command-model" className="mb-0.5 block">
                 Model
               </label>
-              <select id="command-model" className={input} value={modelKey} onChange={(event) => setModelKey(event.target.value)}>
-                <option value="">As set for this pipeline: {pipelineModel ? pickName(models.options, pipelineModel) : "each stage's own model"}</option>
-                {models.options.map((entry) => (
-                  <option key={entry.key} value={entry.key}>
-                    {entry.name}
-                  </option>
-                ))}
-              </select>
+              <SearchSelect
+                id="command-model"
+                label="Model"
+                className={`${input} w-full`}
+                value={modelKey}
+                options={[
+                  { value: '', label: `As set for this pipeline: ${pipelineModel ? pickName(models.options, pipelineModel) : "each stage's own model"}` },
+                  ...models.options.map((entry) => ({ value: entry.key, label: entry.name })),
+                ]}
+                onChange={setModelKey}
+              />
             </div>
           )}
           {(scriptRepos || singleRepo) && (
