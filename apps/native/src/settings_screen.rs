@@ -16,7 +16,7 @@ use gpui_kit::component::{h_flex, v_flex, ActiveTheme, Disableable, Icon, IconNa
 use gpui_kit::{div, prelude::*, px, Context, Entity, EventEmitter, IntoElement, Render, Window};
 
 use crate::appearance::{install_rust_theme, save_fonts, stored_fonts, Fonts, FONT_CHOICES};
-use crate::chat::{Choice, PERMISSION_MODES};
+use crate::chat::{Choice, ModelList, PERMISSION_MODES};
 use crate::pickers::{style_choices, DEFAULT_EFFORTS};
 use crate::preferences::{load_defaults, load_preferences, save_default, save_prewarm, save_theme, AppPreferences, ChatDefaults, DefaultKind, ThemeChoice};
 use cucicode_agent::model_catalog::{model_entries, stored_model_groups, CLAUDE_PROVIDER};
@@ -83,7 +83,7 @@ pub struct SettingsView {
     preferences: AppPreferences,
     defaults: ChatDefaults,
     theme_select: Entity<SelectState<Vec<Choice>>>,
-    model_select: Entity<SelectState<Vec<Choice>>>,
+    model_select: Entity<SelectState<ModelList>>,
     effort_select: Entity<SelectState<Vec<Choice>>>,
     mode_select: Entity<SelectState<Vec<Choice>>>,
     style_select: Entity<SelectState<Vec<Choice>>>,
@@ -95,7 +95,7 @@ pub struct SettingsView {
     styles: Vec<String>,
     model_groups: Vec<ModelGroup>,
     pipelines: Vec<(String, String)>,
-    pipeline_selects: Vec<(String, Entity<SelectState<Vec<Choice>>>)>,
+    pipeline_selects: Vec<(String, Entity<SelectState<ModelList>>)>,
 }
 
 impl EventEmitter<SettingsEvent> for SettingsView {}
@@ -127,9 +127,9 @@ fn picker(items: Vec<Choice>, selected: &str, window: &mut Window, cx: &mut Cont
     cx.new(|cx| SelectState::new(items, Some(IndexPath::new(index)), window, cx))
 }
 
-fn model_picker(items: Vec<Choice>, selected: &str, window: &mut Window, cx: &mut Context<SettingsView>) -> Entity<SelectState<Vec<Choice>>> {
+fn model_picker(items: Vec<Choice>, selected: &str, window: &mut Window, cx: &mut Context<SettingsView>) -> Entity<SelectState<ModelList>> {
     let index = items.iter().position(|item| item.value == selected).unwrap_or(0);
-    cx.new(|cx| SelectState::new(items, Some(IndexPath::new(index)), window, cx).searchable(true))
+    cx.new(|cx| SelectState::new(ModelList::from(items), Some(IndexPath::new(index)), window, cx).searchable(true))
 }
 
 impl SettingsView {
@@ -173,7 +173,7 @@ impl SettingsView {
             }
         })
         .detach();
-        cx.subscribe_in(&model_select, window, |view: &mut Self, _, event: &SelectEvent<Vec<Choice>>, window, cx| {
+        cx.subscribe_in(&model_select, window, |view: &mut Self, _, event: &SelectEvent<ModelList>, window, cx| {
             if let SelectEvent::Confirm(Some(value)) = event {
                 view.set_model_default(value, window, cx);
             }
@@ -286,7 +286,7 @@ impl SettingsView {
         let items = model_choices(UNSET_LABEL, &model_entries(&self.model_groups), current.as_ref());
         let selected = current.map(|pick| pick.key()).unwrap_or_default();
         self.model_select.update(cx, |select, cx| {
-            select.set_items(items, window, cx);
+            select.set_items(ModelList::from(items), window, cx);
             select.set_selected_value(&selected, window, cx);
         });
     }
@@ -327,7 +327,7 @@ impl SettingsView {
                 let current = stored.get(name);
                 let select = model_picker(model_choices(PIPELINE_UNSET_LABEL, &entries, current), &current.map(ModelPick::key).unwrap_or_default(), window, cx);
                 let pipeline = name.clone();
-                cx.subscribe_in(&select, window, move |view: &mut Self, _, event: &SelectEvent<Vec<Choice>>, window, cx| {
+                cx.subscribe_in(&select, window, move |view: &mut Self, _, event: &SelectEvent<ModelList>, window, cx| {
                     if let SelectEvent::Confirm(Some(value)) = event {
                         view.set_pipeline_model(&pipeline, value, window, cx);
                     }
@@ -559,7 +559,7 @@ impl Render for SettingsView {
             Switch::new("settings-prewarm").checked(prewarm).accessibility_label("Prewarm").on_change(cx.listener(|view, checked: &bool, window, cx| view.set_prewarm(*checked, window, cx))),
         ));
         let select = |state: &Entity<SelectState<Vec<Choice>>>, id: &'static str| Select::new(state).id(id).small().w(px(SELECT_WIDTH)).menu_width(px(SELECT_WIDTH));
-        let model_select = |state: &Entity<SelectState<Vec<Choice>>>, id: &'static str| select(state, id).search_placeholder(MODEL_SEARCH_PLACEHOLDER).menu_width(px(MODEL_MENU_WIDTH));
+        let model_select = |state: &Entity<SelectState<ModelList>>, id: &'static str| Select::new(state).id(id).small().w(px(SELECT_WIDTH)).search_placeholder(MODEL_SEARCH_PLACEHOLDER).menu_width(px(MODEL_MENU_WIDTH));
         let defaults = v_flex()
             .gap_2()
             .child(section("Defaults", DEFAULTS_NOTE, muted))

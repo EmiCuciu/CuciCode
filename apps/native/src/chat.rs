@@ -18,7 +18,7 @@ use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerStat
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::progress::Progress;
-use gpui_kit::component::select::{Select, SelectEvent, SelectItem, SelectState};
+use gpui_kit::component::select::{Select, SelectEvent, SelectItem, SelectState, SearchableVec};
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tag::Tag;
@@ -108,7 +108,15 @@ impl SelectItem for Choice {
     fn value(&self) -> &String {
         &self.value
     }
+
+    fn matches(&self, query: &str) -> bool {
+        let title = self.title.to_lowercase();
+        query.to_lowercase().split_whitespace().all(|word| title.contains(word))
+    }
 }
+
+/// The entries of a model picker, filtered by the words typed in its search box.
+pub type ModelList = SearchableVec<Choice>;
 
 /// Where the chat stands with the engine.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -152,7 +160,7 @@ pub struct ChatView {
     pub(crate) transcript: Transcript,
     scroller: Entity<MessageScrollerState>,
     input: Entity<TextareaState>,
-    model_select: Entity<SelectState<Vec<Choice>>>,
+    model_select: Entity<SelectState<ModelList>>,
     provider_select: Entity<SelectState<Vec<Choice>>>,
     mode_select: Entity<SelectState<Vec<Choice>>>,
     effort_select: Entity<SelectState<Vec<Choice>>>,
@@ -225,8 +233,8 @@ impl ChatView {
             _ => {}
         })
         .detach();
-        let model_select = cx.new(|cx| SelectState::new(Vec::<Choice>::new(), None, window, cx).searchable(true));
-        cx.subscribe_in(&model_select, window, |view: &mut Self, _, event: &SelectEvent<Vec<Choice>>, window, cx| {
+        let model_select = cx.new(|cx| SelectState::new(ModelList::from(Vec::new()), None, window, cx).searchable(true));
+        cx.subscribe_in(&model_select, window, |view: &mut Self, _, event: &SelectEvent<ModelList>, window, cx| {
             if let SelectEvent::Confirm(Some(value)) = event {
                 view.change_model(value.clone(), window, cx);
             }
@@ -419,7 +427,7 @@ impl ChatView {
         self.output_styles = Vec::new();
         let provider = self.provider.clone();
         self.provider_select.update(cx, |select, cx| select.set_selected_value(&provider, window, cx));
-        self.model_select.update(cx, |select, cx| select.set_items(Vec::new(), window, cx));
+        self.model_select.update(cx, |select, cx| select.set_items(ModelList::from(Vec::new()), window, cx));
     }
 
     fn save_provider(&self, cx: &mut Context<Self>) {
@@ -887,7 +895,7 @@ impl ChatView {
             let efforts = effort_choices(&models, picked.as_deref());
             let effort = self.requested_effort.clone().unwrap_or_default();
             self.model_select.update(cx, |select, cx| {
-                select.set_items(choices, window, cx);
+                select.set_items(ModelList::from(choices), window, cx);
                 if let Some(value) = &picked {
                     select.set_selected_value(value, window, cx);
                 }

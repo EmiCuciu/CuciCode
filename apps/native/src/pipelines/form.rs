@@ -19,7 +19,7 @@ use super::logic::{
 };
 use super::model::PluginOverview;
 use crate::bridge::Bridge;
-use crate::chat::Choice;
+use crate::chat::{Choice, ModelList};
 use cucicode_agent::model_catalog::{model_entries, stored_model_groups};
 use cucicode_core::settings::cucicode::{read_pipeline_model, user_settings_path, ModelPick};
 use gpui_kit::component::select::{Select, SelectState};
@@ -80,7 +80,7 @@ pub struct StartForm {
     fields: Vec<FieldUi>,
     repo: String,
     problem: Option<String>,
-    model_select: Option<Entity<SelectState<Vec<Choice>>>>,
+    model_select: Option<Entity<SelectState<ModelList>>>,
 }
 
 fn label_of(text: &str, required: bool, danger: Hsla) -> AnyElement {
@@ -119,7 +119,7 @@ impl StartForm {
         form
     }
 
-    fn model_picker(target: &FormTarget, window: &mut Window, cx: &mut Context<Self>) -> Option<Entity<SelectState<Vec<Choice>>>> {
+    fn model_picker(target: &FormTarget, window: &mut Window, cx: &mut Context<Self>) -> Option<Entity<SelectState<ModelList>>> {
         let FormTarget::Pipeline { pipeline, .. } = target else {
             return None;
         };
@@ -130,7 +130,7 @@ impl StartForm {
         let items: Vec<Choice> = std::iter::once(Choice { value: String::new(), title: format!("{SETTING_MODEL_PREFIX}: {setting}").into() })
             .chain(entries.iter().map(|entry| Choice { value: entry.key.clone(), title: entry.name.clone().into() }))
             .collect();
-        Some(cx.new(|cx| SelectState::new(items, Some(IndexPath::new(0)), window, cx).searchable(true)))
+        Some(cx.new(|cx| SelectState::new(ModelList::from(items), Some(IndexPath::new(0)), window, cx).searchable(true)))
     }
 
     fn picked_model(&self, cx: &gpui_kit::App) -> Option<ModelPick> {

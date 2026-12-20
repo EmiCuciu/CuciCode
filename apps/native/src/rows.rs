@@ -447,13 +447,13 @@ fn notice(error: bool, text: &str, theme: &Theme) -> AnyElement {
     let tone = if error { theme.danger } else { theme.muted_foreground };
     h_flex()
         .gap_2()
-        .items_center()
+        .items_start()
         .px_2()
         .py_1()
         .text_sm()
         .text_color(tone)
-        .child(Icon::new(if error { IconName::CircleAlert } else { IconName::Info }).small())
-        .child(text.to_owned())
+        .child(div().flex_none().child(Icon::new(if error { IconName::CircleAlert } else { IconName::Info }).small()))
+        .child(div().flex_1().min_w_0().child(text.to_owned()))
         .into_any_element()
 }
 
