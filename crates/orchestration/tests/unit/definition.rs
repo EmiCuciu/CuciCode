@@ -53,3 +53,13 @@ fn round_trips_through_json_for_runs_saved_with_their_pipeline() {
     let again: PipelineDef = serde_json::from_value(serde_json::to_value(&def).unwrap()).unwrap();
     assert_eq!(again, def);
 }
+
+#[test]
+fn every_pipeline_starts_by_bringing_its_base_branch_up_to_date() {
+    let def =
+        parse_pipeline(&json!({ "name": "ship", "stages": [{ "id": "branch", "branch": { "from": "{{inputs.target}}" } }, { "id": "commit", "script": "scripts/commit.py" }] }), "ship.yaml").unwrap();
+    let synced = with_sync_base(def);
+    assert_eq!(synced.stages.iter().map(|stage| stage.id.as_str()).collect::<Vec<_>>(), vec![SYNC_BASE_STAGE, "branch", "commit"]);
+    assert_eq!(synced.stages[0].kind, StageKind::SyncBase { from: Some("{{inputs.target}}".to_owned()) });
+    assert_eq!(with_sync_base(synced.clone()), synced);
+}

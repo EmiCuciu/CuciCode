@@ -19,6 +19,8 @@ use tokio::process::{Child, ChildStdin, Command};
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 
+use cucicode_core::settings::cucicode::{user_settings_path, write_opencode_models, OpenCodeModel};
+
 use crate::acp::{self, AcpIncoming, AcpTimeline};
 use crate::chat::{allowed_plugin_env, Attachment, ChatOpen, ChatSend, Emit, CREDENTIAL_OVERRIDES};
 use crate::claude_compat::{self, ClaudeSetup, OutputStyle};
@@ -76,6 +78,30 @@ pub const NIM_MODELS: [(&str, &str); 7] = [
     ("minimaxai/minimax-m3.1-flash", "MiniMax M3.1 Flash"),
     ("z-ai/glm-5.3-flash", "GLM 5.3 Flash"),
 ];
+
+/// The OpenCode model name of a NVIDIA NIM model id, as the session's model picker lists it.
+pub fn nim_model_value(id: &str) -> String {
+    format!("{NIM_PROVIDER_ID}/{id}")
+}
+
+/// Whether an OpenCode model name is one of NVIDIA NIM's.
+pub fn is_nim_model(model: &str) -> bool {
+    model.strip_prefix(NIM_PROVIDER_ID).is_some_and(|rest| rest.starts_with(SLASH))
+}
+
+fn remember_models(shared: &Arc<Shared>, options: &[Value]) {
+    let models: Vec<OpenCodeModel> = acp::models(options).into_iter().map(|model| OpenCodeModel { value: model.value, name: model.display_name }).collect();
+    if models.is_empty() {
+        return;
+    }
+    let shared = Arc::clone(shared);
+    tokio::spawn(async move {
+        let saved = tokio::task::spawn_blocking(move || user_settings_path().and_then(|path| write_opencode_models(&path, &models))).await;
+        if let Ok(Err(error)) = saved {
+            shared.log("warn", format!("cannot keep the OpenCode models: {error}"));
+        }
+    });
+}
 
 fn now_ms() -> Option<f64> {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok().map(|elapsed| elapsed.as_millis() as f64)
@@ -716,6 +742,7 @@ impl OpenCodeChat {
         locked(&shared.session_id).replace(session_id.clone());
         if let Some(options) = session.get("configOptions").and_then(Value::as_array) {
             *locked(&shared.config_options) = options.clone();
+            remember_models(shared, options);
         }
         if let Some(model) = open.model.as_deref().filter(|model| !model.is_empty()) {
             if let Err(error) = self.set_model(model).await {

@@ -5,9 +5,11 @@ use std::sync::{Arc, Mutex};
 use cucicode_agent::chat::Emit;
 use cucicode_agent::engine::{Engine, EngineConfig};
 use cucicode_agent::events::EngineMessage;
+use cucicode_agent::mcp_http::McpHttpBridge;
 use cucicode_agent::opencode::wants_opencode;
 use cucicode_agent::opencode_sessions::is_opencode_session;
 use cucicode_agent::session::Launcher;
+use cucicode_agent::tools::ChatToolServer;
 use cucicode_core::settings;
 use cucicode_orchestration::story_tools::{first_provider, StoryDrafts};
 use serde_json::Value;
@@ -23,6 +25,10 @@ const RUST_ENGINE: &str = "rust";
 const SESSIONS_LIST: &str = "sessions.list";
 const PERMISSION_RESPOND: &str = "permission.respond";
 const CHAT_CLOSE: &str = "chat.close";
+const CHAT_OPEN: &str = "chat.open";
+const CHAT_SEND: &str = "chat.send";
+const PIPELINE_TOOLS_URL: &str = "pipelineToolsUrl";
+const PIPELINE_CONTEXT: &str = "pipelineContext";
 const SET_DRAFT: &str = "stories.setDraft";
 const STORY_DRAFT_KIND: &str = "story_draft";
 const STORY_DRAFT_CATEGORY: &str = "system";
@@ -47,6 +53,13 @@ pub struct AgentEngine {
     pipelines: Mutex<Option<Arc<RustPipelines>>>,
     owners: Mutex<HashMap<String, Owner>>,
     drafts: Arc<StoryDrafts>,
+    node_tools: Mutex<HashMap<String, NodeTools>>,
+}
+
+/// The pipeline tools of a chat the Node sidecar runs, and the endpoint its Claude Code session reaches them through.
+struct NodeTools {
+    server: Arc<dyn ChatToolServer>,
+    _bridge: McpHttpBridge,
 }
 
 fn platform_package_dir() -> String {
@@ -85,7 +98,7 @@ impl AgentEngine {
                 log::warn!("failed to forward a story draft: {error}");
             }
         }));
-        Self { app, engine: Mutex::new(None), pipelines: Mutex::new(None), owners: Mutex::new(HashMap::new()), drafts }
+        Self { app, engine: Mutex::new(None), pipelines: Mutex::new(None), owners: Mutex::new(HashMap::new()), drafts, node_tools: Mutex::new(HashMap::new()) }
     }
 
     fn pipelines(&self) -> Option<Arc<RustPipelines>> {
@@ -181,8 +194,7 @@ impl AgentEngine {
                 pipelines.close_chat(id);
             }
         }
-        let (pipeline_method, pipeline_params) = (method.to_owned(), params.clone());
-        if tauri::async_runtime::spawn_blocking(move || RustPipelines::takes(&pipeline_method, &pipeline_params)).await.unwrap_or(false) {
+        if RustPipelines::takes(method) {
             return Some(match self.pipelines() {
                 Some(pipelines) => pipelines.request(method, params.clone()).await,
                 None => Err(AppError::Invalid("the Rust pipeline engine could not start".to_owned())),
@@ -231,6 +243,41 @@ impl AgentEngine {
             }
         }
         Some(self.engine().request(method, params.clone()).await.map_err(AppError::Sidecar))
+    }
+
+    /// Gives a request the Node sidecar takes what the Rust pipeline engine has for it: the endpoint of the chat's
+    /// pipeline tools when it opens, the pipeline context with each message, and nothing more once it closes.
+    pub async fn prepare_for_node(&self, method: &str, params: &mut Value) {
+        let Some(id) = chat_id(params).map(str::to_owned) else {
+            return;
+        };
+        match method {
+            CHAT_OPEN => {
+                locked(&self.node_tools).remove(&id);
+                let Some(server) = self.pipelines().and_then(|pipelines| pipelines.node_tools(params)) else {
+                    return;
+                };
+                match McpHttpBridge::serve(Arc::clone(&server)).await {
+                    Ok(bridge) => {
+                        if let Some(object) = params.as_object_mut() {
+                            object.insert(PIPELINE_TOOLS_URL.into(), Value::String(bridge.url().to_owned()));
+                        }
+                        locked(&self.node_tools).insert(id, NodeTools { server, _bridge: bridge });
+                    }
+                    Err(error) => log::warn!("cannot offer the pipeline tools to chat {id}: {error}"),
+                }
+            }
+            CHAT_SEND => {
+                let context = locked(&self.node_tools).get(&id).and_then(|tools| tools.server.take_context());
+                if let (Some(context), Some(object)) = (context, params.as_object_mut()) {
+                    object.insert(PIPELINE_CONTEXT.into(), Value::String(context));
+                }
+            }
+            CHAT_CLOSE => {
+                locked(&self.node_tools).remove(&id);
+            }
+            _ => {}
+        }
     }
 
     /// Adds the project's OpenCode sessions to the sessions list the Node sidecar answered.

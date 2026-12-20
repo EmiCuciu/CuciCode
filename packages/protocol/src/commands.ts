@@ -28,6 +28,9 @@ export type Attachment = z.infer<typeof attachmentSchema>;
 
 const chatRef = z.object({ chatId: z.string().min(1) });
 
+/** A provider (`claude` or `opencode`) and one of its models; no model leaves the choice to the provider or the plugin. */
+export const modelPickSchema = z.object({ provider: z.string().min(1), model: z.string().optional() });
+
 export const methodSchemas = {
   ping: z.object({}),
   'chat.open': chatRef.extend({
@@ -46,11 +49,15 @@ export const methodSchemas = {
     handoff: z.string().optional(),
     storyWriter: z.boolean().optional(),
     settings: z.record(z.string(), z.unknown()).optional(),
+    /** The shell's HTTP MCP endpoint for the chat's pipeline tools, served by the Rust pipeline engine. */
+    pipelineToolsUrl: z.string().optional(),
   }),
   'chat.send': chatRef.extend({
     text: z.string(),
     attachments: z.array(attachmentSchema).optional(),
     priority: z.enum(['now', 'next', 'later']).optional(),
+    /** What the Rust pipeline engine has for the chat's model with this message: run outcomes and the run's brief. */
+    pipelineContext: z.string().optional(),
   }),
   'chat.interrupt': chatRef,
   'chat.setModel': chatRef.extend({ model: z.string().optional() }),
@@ -91,6 +98,7 @@ export const methodSchemas = {
     inputs: z.record(z.string(), z.union([z.string(), z.boolean()])),
     repo: z.string().optional(),
     orchestration: orchestrationContextSchema,
+    model: modelPickSchema.optional(),
   }),
   'pipeline.answer': z.object({ projectPath: z.string().min(1), runId: z.string().min(1), answer: runAnswerSchema, orchestration: orchestrationContextSchema }),
   'pipeline.stop': z.object({ projectPath: z.string().min(1), runId: z.string().min(1), orchestration: orchestrationContextSchema }),
@@ -107,6 +115,7 @@ export const methodSchemas = {
     proposalId: z.string().min(1),
     accept: z.boolean(),
     inputs: z.record(z.string(), z.union([z.string(), z.boolean()])).optional(),
+    model: modelPickSchema.optional(),
   }),
 } as const;
 

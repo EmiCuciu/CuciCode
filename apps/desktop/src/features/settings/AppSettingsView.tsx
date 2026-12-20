@@ -4,6 +4,7 @@
  */
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { secretsApi } from '../../bridge/tauri.ts';
+import { DefaultsCard } from '../defaults/DefaultsCard.tsx';
 import type { MessageTimeFormat } from '../chat/messageTime.ts';
 import { SecretRow } from '../orchestration/TeamPluginSettings.tsx';
 import type { PluginSecret } from '../orchestration/types.ts';
@@ -187,7 +188,7 @@ function SessionsCard() {
           <option value="rust">Rust (beta)</option>
         </select>
       </Row>
-      <p className="mt-2 text-muted">Rust runs chats and the session list without the Node sidecar, which then starts only for pipelines. It applies to chats opened from now on; a chat in Rust has no run_pipeline tool, so pipelines start from their buttons.</p>
+      <p className="mt-2 text-muted">Rust runs chats and the session list without the Node sidecar. It applies to chats opened from now on. Pipelines always run in Rust, whichever engine runs the chats, and every chat gets the pipeline tools.</p>
     </Card>
   );
 }
@@ -277,6 +278,7 @@ export function AppSettingsView() {
       {loaded ? (
         <>
           <SessionsCard />
+          <DefaultsCard />
           <FontsCard />
           <ModelKeysCard />
           <TimestampsCard />

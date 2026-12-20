@@ -39,11 +39,13 @@ function orchestrationOptions(params: MethodParams<'chat.open'>, tools: Pipeline
     return {};
   }
   const pipelines = catalog(orchestration.pipelines).pipelines;
-  const tool = tools !== null && pipelines.length > 0;
+  const remote = params.pipelineToolsUrl !== undefined && pipelines.length > 0;
+  const tool = remote || (tools !== null && pipelines.length > 0);
+  const server = remote ? { type: 'http' as const, url: params.pipelineToolsUrl } : tools !== null ? pipelineServer(pipelines, tools) : null;
   return {
     ...(orchestration.context ? { systemPrompt: { type: 'preset', preset: 'claude_code', append: orchestration.context } } : {}),
     ...(orchestration.loadExplicitly ? { plugins: [{ type: 'local', path: orchestration.pluginPath }] } : {}),
-    ...(tool ? { mcpServers: { [PIPELINE_SERVER]: pipelineServer(pipelines, tools) } } : {}),
+    ...(tool && server ? { mcpServers: { [PIPELINE_SERVER]: server } } : {}),
     ...(tool ? { allowedTools: [...(params.allowedTools ?? []), ...PIPELINE_TOOLS] } : {}),
   };
 }

@@ -54,7 +54,7 @@ export class Dispatcher {
       ping: () => 'pong',
       'chat.open': (params) => {
         this.chats.get(params.chatId)?.close();
-        const orchestration = params.lean ? undefined : params.orchestration;
+        const orchestration = params.lean || params.pipelineToolsUrl !== undefined ? undefined : params.orchestration;
         const tools: PipelineToolHandlers | null = orchestration
           ? {
               propose: (name, inputs, repo) => this.orchestrator.propose(params.chatId, params.cwd, orchestration, name, inputs, repo),
@@ -101,7 +101,10 @@ export class Dispatcher {
           this.chat(params.chatId).send(params, null);
           return;
         }
-        const context = [...(this.pendingContext.get(params.chatId) ?? []), ...[this.freshBrief(params.chatId)].filter((brief) => brief !== null)];
+        const context = [
+          ...(this.pendingContext.get(params.chatId) ?? []),
+          ...[this.freshBrief(params.chatId), params.pipelineContext ?? null].filter((part): part is string => part !== null && part.length > 0),
+        ];
         this.pendingContext.delete(params.chatId);
         this.chat(params.chatId).send(params, context.length > 0 ? context.join('\n\n') : null);
       },

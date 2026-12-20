@@ -3,8 +3,9 @@ use serde_json::json;
 use super::*;
 
 #[test]
-fn only_opencode_model_names_are_kept() {
+fn provider_model_names_are_kept() {
     assert_eq!(stage_model(Some("opencode/big-pickle")).as_deref(), Some("opencode/big-pickle"));
+    assert_eq!(stage_model(Some("nvidia/moonshotai/kimi-k3.1-pro")).as_deref(), Some("nvidia/moonshotai/kimi-k3.1-pro"));
     assert_eq!(stage_model(Some("sonnet")), None);
     assert_eq!(stage_model(None), None);
 }

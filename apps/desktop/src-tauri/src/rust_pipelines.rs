@@ -1,21 +1,22 @@
-//! Pipelines of projects whose chats use OpenCode, run by the orchestrator of `crates/orchestration` so their agent
-//! stages run in OpenCode instead of the Node sidecar's Claude Code sessions. Its permission prompts and questions are
-//! shown in the chat as permission cards, and OpenCode chats get its pipeline tools.
+//! Every pipeline of the Tauri app, run by the orchestrator of `crates/orchestration`, so a run's stages can use Claude
+//! Code or OpenCode, whichever model the pipeline is set to, whatever the project's chats use. Its permission prompts
+//! and questions are shown in the chat as permission cards. Chats of the Rust engine get its pipeline tools in-process;
+//! chats of the Node sidecar reach the same tools through a loopback HTTP MCP endpoint.
 
 use std::collections::HashMap;
-use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use cucicode_agent::events::{EventBase, EventCategory, TimelineEvent};
-use cucicode_agent::opencode::wants_opencode;
 use cucicode_agent::session::Launcher;
 use cucicode_agent::stage::{BoxFuture, PermissionHandler};
+use cucicode_agent::tools::ChatToolServer;
 use cucicode_agent::tools::ToolProvider;
 use cucicode_core::error::{AppError, AppResult};
-use cucicode_core::settings::cucicode::read_chat_provider;
+use cucicode_orchestration::definition::catalog;
 use cucicode_orchestration::orchestrator::{AskUserFn, Orchestrator, OrchestratorDeps, UserQuestion, METHODS, PROPOSAL_METHOD};
 use cucicode_orchestration::pipeline_tools::{ChatContexts, PipelineTools};
+use cucicode_orchestration::protocol::OrchestrationContext;
 use cucicode_orchestration::real_executors::PermissionFactory;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter};
@@ -24,7 +25,10 @@ use tokio::sync::oneshot;
 use crate::sidecar::SIDECAR_EVENT;
 
 const PIPELINE_PREFIX: &str = "pipeline.";
-const PROJECT_PATH: &str = "projectPath";
+const CHAT_ID: &str = "chatId";
+const CWD: &str = "cwd";
+const LEAN: &str = "lean";
+const ORCHESTRATION: &str = "orchestration";
 const REQUEST_ID: &str = "requestId";
 const BEHAVIOR: &str = "behavior";
 const ALLOW: &str = "allow";
@@ -142,7 +146,7 @@ fn user_questions(app: AppHandle, prompts: Arc<Prompts>) -> AskUserFn {
     })
 }
 
-/// The Rust pipeline engine of the Tauri app, for projects whose chats use OpenCode.
+/// The Rust pipeline engine of the Tauri app, for every project.
 pub struct RustPipelines {
     app: AppHandle,
     orchestrator: Arc<Orchestrator>,
@@ -172,16 +176,29 @@ impl RustPipelines {
         Ok(Self { app, orchestrator: Arc::new(Orchestrator::new(deps)?), contexts, prompts })
     }
 
-    /// The pipeline tools OpenCode chats get; Claude Code chats keep the sidecar's.
+    /// The pipeline tools the Rust engine's chats get, Claude Code and OpenCode alike.
     pub fn tool_provider(&self) -> ToolProvider {
-        let tools = PipelineTools::provider(Arc::clone(&self.orchestrator), Arc::clone(&self.contexts));
-        Arc::new(move |open, raw| if wants_opencode(open.provider.as_deref()) { tools(open, raw) } else { None })
+        PipelineTools::provider(Arc::clone(&self.orchestrator), Arc::clone(&self.contexts))
     }
 
-    /// Whether this engine answers a `pipeline.*` request: its project's chats use OpenCode.
-    pub fn takes(method: &str, params: &Value) -> bool {
-        let pipeline_method = (METHODS.contains(&method) && method.starts_with(PIPELINE_PREFIX)) || method == PROPOSAL_METHOD;
-        pipeline_method && params.get(PROJECT_PATH).and_then(Value::as_str).is_some_and(|project| uses_opencode(Path::new(project)))
+    /// The pipeline tools of a chat the Node sidecar opens with `params` (`chat.open`); `None` for a lean chat or a
+    /// plugin without pipelines.
+    pub fn node_tools(&self, params: &Value) -> Option<Arc<dyn ChatToolServer>> {
+        if params.get(LEAN) == Some(&Value::Bool(true)) {
+            return None;
+        }
+        let chat_id = params.get(CHAT_ID).and_then(Value::as_str)?;
+        let cwd = params.get(CWD).and_then(Value::as_str)?;
+        let context: OrchestrationContext = serde_json::from_value(params.get(ORCHESTRATION).filter(|value| !value.is_null())?.clone()).ok()?;
+        if catalog(&context).pipelines.is_empty() {
+            return None;
+        }
+        Some(Arc::new(PipelineTools::new(Arc::clone(&self.orchestrator), Arc::clone(&self.contexts), chat_id, cwd, context)))
+    }
+
+    /// Whether this engine answers a request: every `pipeline.*` method, for every project.
+    pub fn takes(method: &str) -> bool {
+        (METHODS.contains(&method) && method.starts_with(PIPELINE_PREFIX)) || method == PROPOSAL_METHOD
     }
 
     /// Answers a `pipeline.*` request with the plugin context already in its parameters.
@@ -204,9 +221,4 @@ impl RustPipelines {
         self.orchestrator.cancel_chat(chat_id);
         self.prompts.cancel(&self.app, |prompt| prompt.chat_id == chat_id && prompt.owner.is_none());
     }
-}
-
-/// Whether the project's chats use OpenCode, as its personal settings remember.
-pub fn uses_opencode(project: &Path) -> bool {
-    read_chat_provider(project).ok().is_some_and(|choice| wants_opencode(choice.provider.as_deref()))
 }

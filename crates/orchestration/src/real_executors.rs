@@ -13,7 +13,7 @@ use cucicode_core::settings::cucicode::{read_chat_provider, ChatProviderChoice};
 
 use crate::executors::{AgentOutcome, AgentRequest, Executors, ScriptOutcome, ScriptRequest};
 use crate::protocol::OrchestrationContext;
-use crate::repos::{base_name, changed_files, ensure_branch, file_diff, read_repo, RepoInfo};
+use crate::repos::{base_name, changed_files, ensure_branch, file_diff, read_repo, sync_base, RepoInfo};
 use crate::reserved_env::allowed_plugin_env;
 use crate::scripts::{arg_env, run_script, SCRIPT_TIMEOUT};
 use crate::step_line::step_line;
@@ -139,14 +139,18 @@ impl Executors for RealExecutors {
         repos.extend(request.additional.iter().map(String::as_str));
         let extra = BTreeMap::from([(ORCH_REPOS.to_owned(), serde_json::to_string(&repos).unwrap_or_else(|_| "[]".to_owned()))]);
         let prompt = if context.context.is_empty() { request.prompt.clone() } else { format!("{}\n\n{}", context.context, request.prompt) };
-        let choice = stage_provider(&self.deps.project, &request.cwd, &context.repos);
+        let picked = request.provider.is_some();
+        let choice = match &request.provider {
+            Some(provider) => ChatProviderChoice { provider: Some(provider.clone()), model: request.model.clone() },
+            None => stage_provider(&self.deps.project, &request.cwd, &context.repos),
+        };
         let opencode = cucicode_agent::opencode::wants_opencode(choice.provider.as_deref());
         let stage = StageRequest {
             cwd: PathBuf::from(&request.cwd),
             additional_dirs: request.additional.iter().map(PathBuf::from).collect(),
             prompt,
             agent: request.agent.clone(),
-            model: if opencode { choice.model.clone() } else { request.model.clone() },
+            model: if opencode && !picked { choice.model.clone() } else { request.model.clone() },
             resume: request.resume.clone(),
             json_schema: request.schema.clone(),
             read_only: request.read_only,
@@ -174,6 +178,10 @@ impl Executors for RealExecutors {
 
     async fn ensure_branch(&self, repo: &str, name: &str, from: Option<&str>, strict: bool) -> AppResult<()> {
         ensure_branch(repo, name, from, strict).await
+    }
+
+    async fn sync_base(&self, repo: &str, base: Option<&str>) -> AppResult<String> {
+        sync_base(repo, base).await
     }
 
     async fn changed_files(&self, repo: &str, base: Option<&str>) -> AppResult<Vec<String>> {

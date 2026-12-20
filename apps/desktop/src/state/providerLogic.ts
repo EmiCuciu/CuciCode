@@ -26,6 +26,21 @@ export function readProviderChoice(local: Record<string, unknown>): ProviderChoi
   return { provider: isProvider(fields.provider) ? fields.provider : 'claude', model };
 }
 
+/** Whether the project has chosen a provider for its chats, rather than leaving it to the app's default. */
+export function hasProviderChoice(local: Record<string, unknown>): boolean {
+  const section = local[CHAT_PROVIDER_SECTION];
+  return typeof section === 'object' && section !== null && isProvider((section as Record<string, unknown>).provider);
+}
+
+/** The choice the app's default chat model (`chatDefault` in the user settings) stands for, when it is an OpenCode one. */
+export function chatDefaultChoice(user: Record<string, unknown>): ProviderChoice | null {
+  const fields = typeof user.chatDefault === 'object' && user.chatDefault !== null ? (user.chatDefault as Record<string, unknown>) : {};
+  if (fields.provider !== 'opencode') {
+    return null;
+  }
+  return { provider: 'opencode', model: typeof fields.model === 'string' && fields.model.length > 0 ? fields.model : undefined };
+}
+
 /** The value stored under {@link CHAT_PROVIDER_SECTION}. */
 export function providerChoiceValue(choice: ProviderChoice): Record<string, string> {
   return choice.model === undefined ? { provider: choice.provider } : { provider: choice.provider, model: choice.model };

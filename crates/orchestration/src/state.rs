@@ -5,6 +5,8 @@ use std::collections::{BTreeMap, HashMap};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use cucicode_core::settings::cucicode::ModelPick;
+
 use crate::definition::PipelineDef;
 use crate::ordered::OrderedMap;
 use crate::protocol::{RunStatus, RunWaiting, StageItem, StageStatus};
@@ -90,6 +92,9 @@ pub struct RunState {
     pub steer: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ended_at: Option<i64>,
+    /// The provider and model every agent stage of the run uses; `None`: each stage's own, on the project's chat provider.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<ModelPick>,
     pub created_at: i64,
     pub updated_at: i64,
 }

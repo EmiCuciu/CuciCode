@@ -4,6 +4,7 @@ import { orchestrationApi, sidecar } from '../../bridge/tauri.ts';
 import { chatListeners, useApp } from '../../state/store.ts';
 import { useWorkflow } from '../workflow/workflowStore.ts';
 import { parseBranchPrs, parseTasks, projectOfChat as findProject, reportFileName, reportMarkdown, runChatId, sessionText, workRepos } from './orchestrationLogic.ts';
+import type { ModelPick } from '../defaults/modelPickLogic.ts';
 import type { ArgValues, BranchPr, OrchestrationOverview, PluginCommand, RepoStatus, TrackerTask } from './types.ts';
 
 export interface ProposalState {
@@ -54,8 +55,8 @@ interface OrchestrationState {
   closeForm: () => void;
   runCommand: (projectId: string, command: PluginCommand, args: ArgValues, repo: string | null) => Promise<void>;
   chooseCommand: (projectId: string, command: PluginCommand) => void;
-  startPipeline: (projectId: string, pipeline: string, inputs: ArgValues, repo: string | null) => Promise<void>;
-  respondProposal: (proposalId: string, accept: boolean, inputs?: ArgValues) => Promise<void>;
+  startPipeline: (projectId: string, pipeline: string, inputs: ArgValues, repo: string | null, model?: ModelPick | null) => Promise<void>;
+  respondProposal: (proposalId: string, accept: boolean, inputs?: ArgValues, model?: ModelPick | null) => Promise<void>;
   answer: (projectId: string, runId: string, answer: RunAnswer) => Promise<void>;
   stop: (projectId: string, runId: string) => Promise<void>;
   resume: (projectId: string, runId: string, instructions: string) => Promise<void>;
@@ -228,23 +229,23 @@ export const useOrchestration = create<OrchestrationState>((set, get) => {
         await useApp.getState().send(projectId, sessionText(overview.plugin.name, command, args), [], false);
       }),
 
-    startPipeline: (projectId, pipeline, inputs, repo) =>
+    startPipeline: (projectId, pipeline, inputs, repo, model) =>
       guard(async () => {
         const chatId = runChatId(projectId, crypto.randomUUID());
         useApp.getState().configureChat(chatId, { cwd: projectPath(projectId) });
-        const run = await sidecar('pipeline.start', { projectPath: projectPath(projectId), chatId, pipeline, inputs, ...(repo ? { repo } : {}) });
+        const run = await sidecar('pipeline.start', { projectPath: projectPath(projectId), chatId, pipeline, inputs, ...(repo ? { repo } : {}), ...(model ? { model } : {}) });
         putRun(projectId, run);
         get().openRunChat(projectId, run);
       }),
 
-    respondProposal: (proposalId, accept, inputs) =>
+    respondProposal: (proposalId, accept, inputs, model) =>
       guard(async () => {
         const chatId = get().proposals[proposalId]?.chatId;
         const projectId = chatId ? projectOfChat(chatId) : null;
         if (!projectId) {
           throw new Error('That proposal belongs to a project that is no longer open.');
         }
-        const run = await sidecar('pipeline.proposalRespond', { projectPath: projectPath(projectId), proposalId, accept, ...(inputs ? { inputs } : {}) });
+        const run = await sidecar('pipeline.proposalRespond', { projectPath: projectPath(projectId), proposalId, accept, ...(inputs ? { inputs } : {}), ...(model ? { model } : {}) });
         if (run) {
           putRun(projectId, run);
         }
