@@ -5,7 +5,7 @@ use std::path::Path;
 
 use cucicode_core::error::AppResult;
 use cucicode_core::settings::claude::{self, ResolvedSetting, Scope, SettingsLocations};
-use cucicode_core::settings::cucicode::{read_user_settings, set_user_setting};
+use cucicode_core::settings::cucicode::{read_chat_default, read_user_settings, set_user_setting, user_settings_path, ModelPick};
 use serde_json::{json, Map, Value};
 
 const CHAT_SECTION: &str = "chat";
@@ -105,17 +105,21 @@ pub struct ChatDefaults {
     pub effort: Option<String>,
     pub permission_mode: Option<String>,
     pub output_style: Option<String>,
+    /// The provider and model new chats start with when their project has not chosen one, from CuciCode's own settings.
+    pub chat_default: Option<ModelPick>,
 }
 
 /// The defaults among Claude Code's resolved settings.
 pub fn defaults_from(resolved: &[ResolvedSetting]) -> ChatDefaults {
     let text = |key: &str| resolved.iter().find(|setting| setting.key == key).and_then(|setting| setting.value.as_str()).filter(|value| !value.is_empty()).map(str::to_owned);
-    ChatDefaults { model: text(MODEL_SETTING), effort: text(EFFORT_SETTING), permission_mode: text(RESOLVED_MODE_KEY), output_style: text(OUTPUT_STYLE_SETTING) }
+    ChatDefaults { model: text(MODEL_SETTING), effort: text(EFFORT_SETTING), permission_mode: text(RESOLVED_MODE_KEY), output_style: text(OUTPUT_STYLE_SETTING), chat_default: None }
 }
 
 /// The defaults in force for a project (or for no project), after the user, project and local settings are combined.
 pub fn load_defaults(project: Option<&Path>) -> AppResult<ChatDefaults> {
-    claude::resolve_for_project(project).map(|resolved| defaults_from(&resolved))
+    let mut defaults = claude::resolve_for_project(project).map(|resolved| defaults_from(&resolved))?;
+    defaults.chat_default = user_settings_path().and_then(|path| read_chat_default(&path)).ok().flatten();
+    Ok(defaults)
 }
 
 /// Which default is being stored.

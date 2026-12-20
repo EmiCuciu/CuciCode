@@ -13,8 +13,9 @@ use cucicode_agent::session::Launcher;
 use cucicode_agent::stage::{BoxFuture, PermissionHandler};
 use cucicode_agent::stop::StopSignal;
 use cucicode_core::error::{AppError, AppResult};
+use cucicode_core::settings::cucicode::{read_pipeline_model, user_settings_path, ModelPick};
 
-use crate::definition::{catalog, inside_plugin, load_pipelines};
+use crate::definition::{catalog, inside_plugin, load_pipelines, with_sync_base};
 use crate::engine::PipelineEngine;
 use crate::executors::Executors;
 use crate::pipeline_tool::RESUME_PIPELINE_TOOL;
@@ -76,6 +77,11 @@ pub struct OrchestratorDeps {
     pub executors: Option<ExecutorsFactory>,
 }
 
+/// The model set for a pipeline in Settings → Defaults, if any; a settings file that cannot be read sets none.
+fn pipeline_model(pipeline: &str) -> Option<ModelPick> {
+    user_settings_path().and_then(|path| read_pipeline_model(&path, pipeline)).ok().flatten()
+}
+
 /// `pipeline.start`.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -86,6 +92,9 @@ pub struct StartParams {
     pub inputs: Map<String, Value>,
     pub repo: Option<String>,
     pub orchestration: OrchestrationContext,
+    /// The provider and model for this run only; `None`: the model set for the pipeline in Settings, if any.
+    #[serde(default)]
+    pub model: Option<ModelPick>,
 }
 
 /// `pipeline.answer`.
@@ -134,6 +143,9 @@ pub struct ProposalResponse {
     pub proposal_id: String,
     pub accept: bool,
     pub inputs: Option<Map<String, Value>>,
+    /// The provider and model for the run only; `None`: the model set for the pipeline in Settings, if any.
+    #[serde(default)]
+    pub model: Option<ModelPick>,
 }
 
 /// `orchestration.script`.
@@ -255,14 +267,18 @@ impl Orchestrator {
         if scope.is_empty() {
             return Err(AppError::Invalid("The project has no git repo to run in.".to_owned()));
         }
-        let run = engine.start(StartRequest {
-            pipeline: params.pipeline.clone(),
-            project_path: params.project_path.clone(),
-            chat_id: params.chat_id.clone(),
-            inputs: params.inputs.clone(),
-            scope,
-            mode: params.orchestration.mode.clone(),
-        })?;
+        let model = params.model.clone().filter(|pick| !pick.provider.is_empty()).or_else(|| pipeline_model(&params.pipeline));
+        let run = engine.start_with_model(
+            StartRequest {
+                pipeline: params.pipeline.clone(),
+                project_path: params.project_path.clone(),
+                chat_id: params.chat_id.clone(),
+                inputs: params.inputs.clone(),
+                scope,
+                mode: params.orchestration.mode.clone(),
+            },
+            model,
+        )?;
         Ok(engine.view(&run))
     }
 
@@ -391,6 +407,7 @@ impl Orchestrator {
             pipeline: entry.proposal.pipeline.clone(),
             inputs: params.inputs.clone().unwrap_or_else(|| entry.proposal.inputs.clone()),
             repo: entry.proposal.repo.clone(),
+            model: params.model.clone(),
             orchestration: entry.context.clone(),
         });
         match started {
@@ -441,7 +458,7 @@ impl Orchestrator {
         for problem in problems {
             (self.deps.log)(&format!("pipeline problem: {problem}"));
         }
-        entry.engine.set_defs(defs);
+        entry.engine.set_defs(defs.into_iter().map(with_sync_base).collect());
         entry.engine.clone()
     }
 

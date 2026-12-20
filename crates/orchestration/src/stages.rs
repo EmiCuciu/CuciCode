@@ -109,6 +109,7 @@ impl PipelineEngine {
         self.changed(run_id);
         let ok = match &stage.kind {
             StageKind::Branch { ticket, hotfix, name, from } => self.branch_stage(run_id, stage, &run, &repos, &scope, (ticket, hotfix, name, from)),
+            StageKind::SyncBase { from } => self.sync_base_stage(run_id, stage, &repos, &scope, from).await,
             StageKind::Ask { title, fields, prefill } => {
                 let Some(answers) = state.and_then(|state| state.answers) else {
                     let fields = self.prefilled_fields(fields, prefill.as_deref(), &scope);
@@ -184,6 +185,29 @@ impl PipelineEngine {
     fn prefilled_fields(&self, fields: &[crate::definition::AskField], prefill: Option<&str>, scope: &TemplateScope) -> Vec<AskFieldView> {
         let values = prefill.and_then(|path| lookup(scope, path)).and_then(|value| value.as_object().cloned()).unwrap_or_default();
         fields.iter().map(|field| AskFieldView { name: field.name.clone(), label: field.label.clone(), required: field.required, value: as_text(values.get(&field.name)) }).collect()
+    }
+
+    async fn sync_base_stage(&self, run_id: &str, stage: &Stage, repos: &[RepoInfo], scope: &TemplateScope, from_template: &Option<String>) -> bool {
+        let from = from_template.as_ref().map(|template| fill(template, scope).trim().to_owned()).filter(|from| !from.is_empty());
+        let mut lines = Vec::new();
+        for repo in repos {
+            let base = from.clone().or_else(|| repo.branches.as_ref().map(|flow| flow.base.clone()));
+            let switching = self.gate(&format!("switch\n{}", repo.path));
+            let done = {
+                let _turn = switching.lock().await;
+                self.x().sync_base(&repo.path, base.as_deref()).await
+            };
+            let text = done.unwrap_or_else(|error| error.to_string());
+            if !text.is_empty() {
+                lines.push(format!("{}: {text}", repo.name));
+            }
+        }
+        let report = lines.join("\n");
+        self.edit_stage(run_id, &stage.id, |state| {
+            state.note = lines.first().cloned().filter(|_| lines.len() == 1);
+            state.report = report;
+        });
+        true
     }
 
     fn branch_stage(
@@ -594,11 +618,18 @@ impl PipelineEngine {
         Ok(())
     }
 
+    fn run_picks_model(&self, run_id: &str) -> bool {
+        self.snapshot(run_id).ok().and_then(|run| run.model).is_some_and(|pick| pick.model.is_some())
+    }
+
     fn request_for(&self, run_id: &str, stage: &Stage, call: AgentCall) -> AgentRequest {
         let AgentCall { who, agent, prompt, cwd, additional, read_only, schema, resume } = call;
         let engine = self.clone();
         let (run, stage_id, owner) = (run_id.to_owned(), stage.id.clone(), who);
-        let chat_id = self.snapshot(run_id).map(|run| run.chat_id).unwrap_or_default();
+        let snapshot = self.snapshot(run_id).ok();
+        let chat_id = snapshot.as_ref().map(|run| run.chat_id.clone()).unwrap_or_default();
+        let pick = snapshot.and_then(|run| run.model);
+        let model = pick.as_ref().and_then(|pick| pick.model.clone()).or_else(|| stage.model.clone());
         AgentRequest {
             run_id: run_id.to_owned(),
             chat_id,
@@ -609,7 +640,8 @@ impl PipelineEngine {
             additional,
             read_only,
             schema,
-            model: stage.model.clone(),
+            model,
+            provider: pick.map(|pick| pick.provider),
             resume,
             signal: self.signal(run_id),
             activity: Some(Arc::new(move |line: &str| engine.activity(&run, &stage_id, &owner, line))),
@@ -842,7 +874,9 @@ impl PipelineEngine {
                         resume: None,
                     };
                     let mut request = self.request_for(run_id, stage, call);
-                    request.model = None;
+                    if !self.run_picks_model(run_id) {
+                        request.model = None;
+                    }
                     let outcome = self.x().agent(request).await;
                     self.count(run_id, &stage.id, outcome.turns, outcome.cost);
                     let result = outcome.result.as_ref();

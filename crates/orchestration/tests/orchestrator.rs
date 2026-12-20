@@ -82,7 +82,7 @@ impl Rig {
     }
 
     fn respond(&self, accept: bool) -> AppResult<Option<RunView>> {
-        self.orchestrator.respond_proposal(&ProposalResponse { project_path: "/w".into(), orchestration: shop_context(), proposal_id: self.last_proposal(), accept, inputs: None })
+        self.orchestrator.respond_proposal(&ProposalResponse { project_path: "/w".into(), orchestration: shop_context(), proposal_id: self.last_proposal(), accept, inputs: None, model: None })
     }
 
     fn propose(&self, inputs: Value) -> Proposed {

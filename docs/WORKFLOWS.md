@@ -136,6 +136,15 @@ At the top you choose where changes go: **project** (`.claude/cucicode/settings.
 
 Every setting from the published schema. For each one you see the effective value, the value in each scope, and you choose which file to write: **local** (`.claude/settings.local.json`), **project** (`.claude/settings.json`) or **user** (`~/.claude/settings.json`). The useful ones for cost are `model`, `effortLevel` and `outputStyle`.
 
+### 3.2a Defaults and pipeline models (Settings → CuciCode app in Tauri, Settings in Native)
+
+| Setting | Default | What it changes |
+|---|---|---|
+| Defaults → Model | Claude Code's choice | One list of Claude, OpenCode · free and NVIDIA NIM models. A Claude model is Claude Code's `model` setting; an OpenCode or NIM model starts new chats in OpenCode with that model, unless the project already chose a provider in its chat |
+| Pipeline models → one row per pipeline | the plugin's and the project's choice | The provider and model of every agent stage of that pipeline, in every project; for example a strong NIM model for Ship issue and Claude Haiku for Review a PR. The start form's Model list overrides it for one run |
+
+Every pipeline also starts with **Update base**: it fetches `origin` and fast-forwards the base branch of each repo before the first stage, so a new branch starts from the latest code. It never discards or merges your own work; what it could not update is listed in its report.
+
 ### 3.3 Files CuciCode creates in a project
 
 | File or folder | Committed? | Purpose |

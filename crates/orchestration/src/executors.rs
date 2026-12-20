@@ -27,6 +27,8 @@ pub struct AgentRequest {
     pub read_only: bool,
     pub schema: Option<Value>,
     pub model: Option<String>,
+    /// The provider the run was started with; `None`: the project's chat provider.
+    pub provider: Option<String>,
     pub resume: Option<String>,
     pub signal: StopSignal,
     pub activity: Option<ActivityFn>,
@@ -89,6 +91,11 @@ pub trait Executors: Send + Sync {
 
     /// Switches the repo to the run's branch; `strict` fails when `from` exists neither on origin nor locally.
     async fn ensure_branch(&self, repo: &str, name: &str, from: Option<&str>, strict: bool) -> AppResult<()>;
+
+    /// Fetches origin and fast-forwards the base branch (`None`: origin's default branch); returns what was done.
+    async fn sync_base(&self, _repo: &str, _base: Option<&str>) -> AppResult<String> {
+        Ok(String::new())
+    }
 
     /// Files changed against the base, committed or not.
     async fn changed_files(&self, repo: &str, base: Option<&str>) -> AppResult<Vec<String>>;

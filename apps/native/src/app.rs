@@ -351,8 +351,10 @@ impl AppView {
                 let settings = self.settings_view(window, cx);
                 let list = self.projects.clone();
                 let styles = self.active_chat().map(|chat| chat.read(cx).output_styles().to_vec());
+                let pipelines = self.selected_pipelines(cx);
                 settings.update(cx, |settings, cx| {
                     settings.set_projects(list, cx);
+                    settings.set_pipelines(pipelines, window, cx);
                     settings.show(self.preferences, self.defaults.clone(), window, cx);
                     if let Some(styles) = styles.filter(|styles| !styles.is_empty()) {
                         settings.offer_styles(styles, window, cx);
@@ -362,6 +364,19 @@ impl AppView {
             }
         }
         cx.notify();
+    }
+
+    fn selected_pipelines(&self, cx: &App) -> Vec<(String, String)> {
+        let Some(project) = self.selected_project() else {
+            return Vec::new();
+        };
+        self.hub
+            .read(cx)
+            .state()
+            .project(&project.id)
+            .and_then(|pipelines| pipelines.overview.as_ref())
+            .map(|overview| overview.catalog.pipelines.iter().map(|pipeline| (pipeline.name.clone(), pipeline.title.clone())).collect())
+            .unwrap_or_default()
     }
 
     fn project_names(&self) -> Vec<(String, String)> {
