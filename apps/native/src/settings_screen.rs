@@ -16,7 +16,7 @@ use gpui_kit::component::{h_flex, v_flex, ActiveTheme, Disableable, Icon, IconNa
 use gpui_kit::{div, prelude::*, px, Context, Entity, EventEmitter, IntoElement, Render, Window};
 
 use crate::appearance::{install_rust_theme, save_fonts, stored_fonts, Fonts, FONT_CHOICES};
-use crate::chat::{Choice, PERMISSION_MODES};
+use crate::chat::{Choice, ModelList, PERMISSION_MODES};
 use crate::pickers::{style_choices, DEFAULT_EFFORTS};
 use crate::preferences::{load_defaults, load_preferences, save_default, save_prewarm, save_theme, AppPreferences, ChatDefaults, DefaultKind, ThemeChoice};
 use cucicode_agent::model_catalog::{model_entries, stored_model_groups, CLAUDE_PROVIDER};
@@ -27,6 +27,8 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 
 const CONTENT_WIDTH: f32 = 720.0;
 const SELECT_WIDTH: f32 = 240.0;
+const MODEL_MENU_WIDTH: f32 = 460.0;
+const MODEL_SEARCH_PLACEHOLDER: &str = "Search models";
 const PROJECT_LIST_HEIGHT: f32 = 260.0;
 const UNSET_LABEL: &str = "Claude Code's choice";
 const PIPELINE_UNSET_LABEL: &str = "The plugin's and the project's choice";
@@ -81,7 +83,7 @@ pub struct SettingsView {
     preferences: AppPreferences,
     defaults: ChatDefaults,
     theme_select: Entity<SelectState<Vec<Choice>>>,
-    model_select: Entity<SelectState<Vec<Choice>>>,
+    model_select: Entity<SelectState<ModelList>>,
     effort_select: Entity<SelectState<Vec<Choice>>>,
     mode_select: Entity<SelectState<Vec<Choice>>>,
     style_select: Entity<SelectState<Vec<Choice>>>,
@@ -93,7 +95,7 @@ pub struct SettingsView {
     styles: Vec<String>,
     model_groups: Vec<ModelGroup>,
     pipelines: Vec<(String, String)>,
-    pipeline_selects: Vec<(String, Entity<SelectState<Vec<Choice>>>)>,
+    pipeline_selects: Vec<(String, Entity<SelectState<ModelList>>)>,
 }
 
 impl EventEmitter<SettingsEvent> for SettingsView {}
@@ -125,13 +127,18 @@ fn picker(items: Vec<Choice>, selected: &str, window: &mut Window, cx: &mut Cont
     cx.new(|cx| SelectState::new(items, Some(IndexPath::new(index)), window, cx))
 }
 
+fn model_picker(items: Vec<Choice>, selected: &str, window: &mut Window, cx: &mut Context<SettingsView>) -> Entity<SelectState<ModelList>> {
+    let index = items.iter().position(|item| item.value == selected).unwrap_or(0);
+    cx.new(|cx| SelectState::new(ModelList::from(items), Some(IndexPath::new(index)), window, cx).searchable(true))
+}
+
 impl SettingsView {
     /// The screen over the user settings file at `path` and Claude Code's settings in `locations` (`None` uses the real ones).
     pub fn new(path: Option<PathBuf>, locations: Option<SettingsLocations>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let themes = ThemeChoice::ALL.iter().map(|choice| Choice { value: choice.as_str().to_owned(), title: choice.label().into() }).collect();
         let theme_select = picker(themes, ThemeChoice::default().as_str(), window, cx);
         let model_groups = stored_model_groups();
-        let model_select = picker(model_choices(UNSET_LABEL, &model_entries(&model_groups), None), "", window, cx);
+        let model_select = model_picker(model_choices(UNSET_LABEL, &model_entries(&model_groups), None), "", window, cx);
         let effort_select = picker(choices(DEFAULT_EFFORTS.iter().map(|effort| (*effort, *effort))), "", window, cx);
         let mode_select = picker(choices(PERMISSION_MODES.iter().copied()), "", window, cx);
         let styles = style_choices(None, None);
@@ -166,7 +173,7 @@ impl SettingsView {
             }
         })
         .detach();
-        cx.subscribe_in(&model_select, window, |view: &mut Self, _, event: &SelectEvent<Vec<Choice>>, window, cx| {
+        cx.subscribe_in(&model_select, window, |view: &mut Self, _, event: &SelectEvent<ModelList>, window, cx| {
             if let SelectEvent::Confirm(Some(value)) = event {
                 view.set_model_default(value, window, cx);
             }
@@ -279,7 +286,7 @@ impl SettingsView {
         let items = model_choices(UNSET_LABEL, &model_entries(&self.model_groups), current.as_ref());
         let selected = current.map(|pick| pick.key()).unwrap_or_default();
         self.model_select.update(cx, |select, cx| {
-            select.set_items(items, window, cx);
+            select.set_items(ModelList::from(items), window, cx);
             select.set_selected_value(&selected, window, cx);
         });
     }
@@ -318,9 +325,9 @@ impl SettingsView {
             .iter()
             .map(|(name, _)| {
                 let current = stored.get(name);
-                let select = picker(model_choices(PIPELINE_UNSET_LABEL, &entries, current), &current.map(ModelPick::key).unwrap_or_default(), window, cx);
+                let select = model_picker(model_choices(PIPELINE_UNSET_LABEL, &entries, current), &current.map(ModelPick::key).unwrap_or_default(), window, cx);
                 let pipeline = name.clone();
-                cx.subscribe_in(&select, window, move |view: &mut Self, _, event: &SelectEvent<Vec<Choice>>, window, cx| {
+                cx.subscribe_in(&select, window, move |view: &mut Self, _, event: &SelectEvent<ModelList>, window, cx| {
                     if let SelectEvent::Confirm(Some(value)) = event {
                         view.set_pipeline_model(&pipeline, value, window, cx);
                     }
@@ -552,10 +559,11 @@ impl Render for SettingsView {
             Switch::new("settings-prewarm").checked(prewarm).accessibility_label("Prewarm").on_change(cx.listener(|view, checked: &bool, window, cx| view.set_prewarm(*checked, window, cx))),
         ));
         let select = |state: &Entity<SelectState<Vec<Choice>>>, id: &'static str| Select::new(state).id(id).small().w(px(SELECT_WIDTH)).menu_width(px(SELECT_WIDTH));
+        let model_select = |state: &Entity<SelectState<ModelList>>, id: &'static str| Select::new(state).id(id).small().w(px(SELECT_WIDTH)).search_placeholder(MODEL_SEARCH_PLACEHOLDER).menu_width(px(MODEL_MENU_WIDTH));
         let defaults = v_flex()
             .gap_2()
             .child(section("Defaults", DEFAULTS_NOTE, muted))
-            .child(labelled("Model", select(&self.model_select, "settings-model")))
+            .child(labelled("Model", model_select(&self.model_select, "settings-model")))
             .child(labelled("Effort", select(&self.effort_select, "settings-effort")))
             .child(labelled("Permission mode", select(&self.mode_select, "settings-mode")))
             .child(labelled("Output style", select(&self.style_select, "settings-output-style")));
@@ -565,7 +573,7 @@ impl Render for SettingsView {
                 .gap_3()
                 .items_center()
                 .child(div().w(px(160.0)).text_sm().truncate().child(title))
-                .child(Select::new(state).id(("settings-pipeline-model", index)).small().w(px(SELECT_WIDTH)).menu_width(px(SELECT_WIDTH)))
+                .child(Select::new(state).id(("settings-pipeline-model", index)).small().search_placeholder(MODEL_SEARCH_PLACEHOLDER).w(px(SELECT_WIDTH)).menu_width(px(MODEL_MENU_WIDTH)))
         });
         let pipelines = v_flex()
             .gap_2()

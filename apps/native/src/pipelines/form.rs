@@ -19,7 +19,7 @@ use super::logic::{
 };
 use super::model::PluginOverview;
 use crate::bridge::Bridge;
-use crate::chat::Choice;
+use crate::chat::{Choice, ModelList};
 use cucicode_agent::model_catalog::{model_entries, stored_model_groups};
 use cucicode_core::settings::cucicode::{read_pipeline_model, user_settings_path, ModelPick};
 use gpui_kit::component::select::{Select, SelectState};
@@ -40,7 +40,10 @@ const SEARCH_PLACEHOLDER: &str = "Search";
 const SEARCH_ROWS_ID: usize = 1_000;
 const CHOICE_ID_SPAN: usize = 1_000;
 const MODEL_LABEL: &str = "Model";
-const MODEL_WIDTH: f32 = 320.0;
+const MODEL_SEARCH_PLACEHOLDER: &str = "Search models";
+const FORM_PADDING: f32 = 16.0;
+const FORM_BORDER: f32 = 1.0;
+const MODEL_WIDTH: f32 = FORM_WIDTH - 2.0 * (FORM_PADDING + FORM_BORDER);
 const SETTING_MODEL_PREFIX: &str = "As set for this pipeline";
 const NO_SETTING_MODEL: &str = "Each stage's own model";
 
@@ -77,7 +80,7 @@ pub struct StartForm {
     fields: Vec<FieldUi>,
     repo: String,
     problem: Option<String>,
-    model_select: Option<Entity<SelectState<Vec<Choice>>>>,
+    model_select: Option<Entity<SelectState<ModelList>>>,
 }
 
 fn label_of(text: &str, required: bool, danger: Hsla) -> AnyElement {
@@ -116,7 +119,7 @@ impl StartForm {
         form
     }
 
-    fn model_picker(target: &FormTarget, window: &mut Window, cx: &mut Context<Self>) -> Option<Entity<SelectState<Vec<Choice>>>> {
+    fn model_picker(target: &FormTarget, window: &mut Window, cx: &mut Context<Self>) -> Option<Entity<SelectState<ModelList>>> {
         let FormTarget::Pipeline { pipeline, .. } = target else {
             return None;
         };
@@ -127,7 +130,7 @@ impl StartForm {
         let items: Vec<Choice> = std::iter::once(Choice { value: String::new(), title: format!("{SETTING_MODEL_PREFIX}: {setting}").into() })
             .chain(entries.iter().map(|entry| Choice { value: entry.key.clone(), title: entry.name.clone().into() }))
             .collect();
-        Some(cx.new(|cx| SelectState::new(items, Some(IndexPath::new(0)), window, cx)))
+        Some(cx.new(|cx| SelectState::new(ModelList::from(items), Some(IndexPath::new(0)), window, cx).searchable(true)))
     }
 
     fn picked_model(&self, cx: &gpui_kit::App) -> Option<ModelPick> {
@@ -530,7 +533,7 @@ impl Render for StartForm {
             .children(
                 self.model_select
                     .as_ref()
-                    .map(|select| v_flex().gap_1().child(label_of(MODEL_LABEL, false, danger)).child(Select::new(select).id("form-model").small().w(px(MODEL_WIDTH)).menu_width(px(MODEL_WIDTH)))),
+                    .map(|select| v_flex().gap_1().child(label_of(MODEL_LABEL, false, danger)).child(Select::new(select).id("form-model").small().search_placeholder(MODEL_SEARCH_PLACEHOLDER).w(px(MODEL_WIDTH)).menu_width(px(MODEL_WIDTH)))),
             )
             .children(self.repo_picker(cx))
             .children(confirm)
