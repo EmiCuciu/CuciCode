@@ -175,9 +175,10 @@ fn a_subagent_runs_until_its_result_and_a_failed_result_marks_it_failed() {
 }
 
 #[test]
-fn a_background_subagent_keeps_running_after_its_result_until_it_reports_finished() {
+fn a_subagent_started_as_a_task_keeps_running_after_its_launch_result_until_it_reports_finished() {
     let mut transcript = Transcript::default();
-    transcript.apply(event(json!({ "kind": "tool_call", "toolUseId": "t1", "toolName": "Agent", "input": { "description": "x", "run_in_background": true }, "subagentType": "gh-developer" })));
+    transcript.apply(event(json!({ "kind": "tool_call", "toolUseId": "t1", "toolName": "Agent", "input": { "description": "x" }, "subagentType": "gh-developer" })));
+    transcript.apply(event(json!({ "kind": "subagent", "phase": "started", "taskId": "k1", "toolUseId": "t1", "description": "x", "subagentType": "gh-developer", "taskType": null, "status": "running", "summary": null, "usage": null })));
     transcript.apply(event(json!({ "kind": "tool_result", "toolUseId": "t1", "content": "launched", "isError": false, "truncated": false })));
     assert_eq!(agent_state(&transcript), Some(AgentState::Running));
     transcript.apply(event(json!({ "kind": "subagent", "phase": "finished", "taskId": "k1", "toolUseId": "t1", "description": "x", "subagentType": "gh-developer", "taskType": null, "status": "failed", "summary": null, "usage": null })));
@@ -194,6 +195,6 @@ fn a_tool_call_carrying_a_subagent_type_is_a_subagent_whatever_the_engine_calls_
 
 #[test]
 fn history_does_not_claim_a_subagent_is_still_running() {
-    let transcript = Transcript::from_history([event(json!({ "kind": "tool_call", "toolUseId": "t1", "toolName": "Agent", "input": { "run_in_background": true }, "subagentType": "Explore" }))]);
+    let transcript = Transcript::from_history([event(json!({ "kind": "tool_call", "toolUseId": "t1", "toolName": "Agent", "input": { "description": "x" }, "subagentType": "Explore" }))]);
     assert_eq!(agent_state(&transcript), None);
 }

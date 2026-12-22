@@ -11,7 +11,6 @@ use serde_json::Value;
 const SUMMARY_CHARS: usize = 160;
 const SUMMARY_KEYS: [&str; 7] = ["command", "file_path", "path", "pattern", "url", "query", "description"];
 const SUBAGENT_TYPE_KEY: &str = "subagent_type";
-const BACKGROUND_KEY: &str = "run_in_background";
 
 /// How a permission prompt ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,7 +20,7 @@ pub enum Outcome {
     Cancelled,
 }
 
-/// Where a subagent stands: running until its result, or its finish notice when it runs in the background, says otherwise.
+/// Where a subagent stands: running until its result says otherwise, or, once the engine reports it started as a task, until its finish notice.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AgentState {
     Running,
@@ -77,7 +76,7 @@ pub struct Transcript {
     prompts: HashMap<String, usize>,
     prompt_inputs: HashMap<String, Value>,
     step_owners: HashMap<String, usize>,
-    background: HashSet<String>,
+    tasks: HashSet<String>,
     touched: Option<usize>,
     opened: Option<usize>,
 }
@@ -219,9 +218,6 @@ impl Transcript {
                     }
                 } else {
                     let agent = kind.is_some().then_some(AgentState::Running);
-                    if agent.is_some() && input.get(BACKGROUND_KEY).and_then(Value::as_bool) == Some(true) {
-                        self.background.insert(tool_use_id.clone());
-                    }
                     let name = kind.map_or(tool_name, |kind| format!("Agent · {kind}"));
                     self.tools.insert(tool_use_id.clone(), self.rows.len());
                     self.push(Row::Tool { tool_use_id, name, summary: summarize_input(&input), result: None, failed: false, truncated: false, steps: Vec::new(), diff, agent });
@@ -233,7 +229,7 @@ impl Transcript {
                         *result = Some(content);
                         *failed = is_error;
                         *truncated = cut;
-                        if *agent == Some(AgentState::Running) && !self.background.contains(&tool_use_id) {
+                        if *agent == Some(AgentState::Running) && (is_error || !self.tasks.contains(&tool_use_id)) {
                             *agent = Some(if is_error { AgentState::Failed } else { AgentState::Done });
                         }
                         self.touched = Some(index);
@@ -241,7 +237,10 @@ impl Transcript {
                 }
             }
             TimelineEvent::Subagent { tool_use_id: Some(tool_use_id), phase, status, .. } => match phase.as_str() {
-                "started" => self.opened = self.tools.get(&tool_use_id).copied(),
+                "started" => {
+                    self.opened = self.tools.get(&tool_use_id).copied();
+                    self.tasks.insert(tool_use_id);
+                }
                 "finished" => {
                     if let Some(&index) = self.tools.get(&tool_use_id) {
                         if let Some(Row::Tool { agent: agent @ Some(_), failed, .. }) = self.rows.get_mut(index) {
