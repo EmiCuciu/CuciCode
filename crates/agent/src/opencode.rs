@@ -505,6 +505,16 @@ impl Shared {
                 }
             }
             AcpIncoming::Notification { method, params } => {
+                if method == acp::CHILD_UPDATE_METHOD {
+                    if let Some(update) = params.get("update") {
+                        self.track_tool(update);
+                    }
+                    let events = locked(&self.timeline).child_update(&params);
+                    if !self.replaying.load(Ordering::SeqCst) {
+                        self.events(events);
+                    }
+                    return;
+                }
                 if method != UPDATE_METHOD {
                     return;
                 }
@@ -696,6 +706,8 @@ impl OpenCodeChat {
                 let text = if detail.trim().is_empty() { "OpenCode exited".to_owned() } else { format!("OpenCode exited: {detail}") };
                 reader.notice("error", text);
             }
+            let stopped = locked(&reader.timeline).stop_children();
+            reader.events(stopped);
             reader.event(TimelineEvent::SessionState { base: system_base(), state: "idle".into() });
         });
         let mut mcp_servers = setup.mcp_servers.clone();

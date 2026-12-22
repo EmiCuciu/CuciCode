@@ -8,7 +8,7 @@ use serde_json::{json, Map, Value};
 
 use crate::chat::Attachment;
 use crate::control::{CommandOption, ContextUsage, ModelOption};
-use crate::events::{EventBase, EventCategory, ModelUsageSummary, TimelineEvent};
+use crate::events::{EventBase, EventCategory, ModelUsageSummary, SubagentUsage, TimelineEvent};
 use crate::normalize::MAX_RESULT_CHARS;
 
 /// The ACP version CuciCode speaks.
@@ -21,6 +21,8 @@ pub const MODE_OPTION: &str = "mode";
 pub const PLAN_MODE: &str = "plan";
 /// OpenCode's default mode, which may change files.
 pub const BUILD_MODE: &str = "build";
+/// The notification in which OpenCode reports what a subagent's own session does.
+pub const CHILD_UPDATE_METHOD: &str = "opencode/session/child_update";
 
 const PLAN_PERMISSION_MODE: &str = "plan";
 const BYPASS_PERMISSION_MODE: &str = "bypassPermissions";
@@ -29,6 +31,10 @@ const READ_ONLY_KINDS: [&str; 3] = ["read", "search", "think"];
 const EDIT_KINDS: [&str; 3] = ["edit", "delete", "move"];
 const PROVIDER_PREFIX: &str = "opencode/";
 const PLAN_TOOL: &str = "TodoWrite";
+const CHILD_UPDATES_CAPABILITY: &str = "opencode/child-session-updates";
+const SUBAGENT_TOOL: &str = "subagent";
+const AGENT_TASK: &str = "local_agent";
+const ACTIVITY_KEYS: [&str; 7] = ["command", "filePath", "path", "pattern", "url", "query", "description"];
 const DEFAULT_TOOL_NAME: &str = "tool";
 const TEXT_DELTA: &str = "text";
 const THINKING_DELTA: &str = "thinking";
@@ -85,7 +91,7 @@ pub fn error_response(id: &Value, code: i64, message: &str) -> Value {
 pub fn initialize_params(client_version: &str) -> Value {
     json!({
         "protocolVersion": PROTOCOL_VERSION,
-        "clientCapabilities": { "fs": { "readTextFile": false, "writeTextFile": false }, "terminal": false },
+        "clientCapabilities": { "fs": { "readTextFile": false, "writeTextFile": false }, "terminal": false, "_meta": { CHILD_UPDATES_CAPABILITY: true } },
         "clientInfo": { "name": "cucicode", "version": client_version },
     })
 }
@@ -284,6 +290,28 @@ fn tool_name(tool: &Value) -> String {
     }
 }
 
+/// The agent an OpenCode tool call starts, when the call is a subagent.
+pub(crate) fn subagent_type(name: &str, input: &Value) -> Option<String> {
+    name.eq_ignore_ascii_case(SUBAGENT_TOOL).then(|| text(input, "agent")).flatten()
+}
+
+fn activity(name: &str, input: &Value) -> String {
+    let target = ACTIVITY_KEYS.iter().find_map(|key| text(input, key)).unwrap_or_default();
+    format!("{name} {}", target.lines().next().unwrap_or_default()).trim_end().to_owned()
+}
+
+fn nested_under(parent: &str, mut event: TimelineEvent) -> TimelineEvent {
+    if let TimelineEvent::StreamDelta { base, .. }
+    | TimelineEvent::AssistantText { base, .. }
+    | TimelineEvent::Thinking { base, .. }
+    | TimelineEvent::ToolCall { base, .. }
+    | TimelineEvent::ToolResult { base, .. } = &mut event
+    {
+        base.parent_tool_use_id = Some(parent.to_owned());
+    }
+    event
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Stream {
     Text,
@@ -303,6 +331,76 @@ struct ToolState {
     fields: Map<String, Value>,
     shown: bool,
     finished: bool,
+    claimed: bool,
+}
+
+/// A subagent's own session: its timeline, the tool call that started it and what it used so far.
+#[derive(Debug, Default)]
+struct ChildSession {
+    timeline: AcpTimeline,
+    tool_id: Option<String>,
+    agent: Option<String>,
+    title: String,
+    tool_uses: u32,
+    started_at: Option<f64>,
+    running: bool,
+}
+
+impl ChildSession {
+    fn event(&self, id: &str, phase: &str, status: &str, description: &str) -> TimelineEvent {
+        let duration_ms = self.started_at.zip(now_ms()).map_or(0.0, |(started, now)| (now - started).max(0.0));
+        TimelineEvent::Subagent {
+            base: base(uuid::Uuid::new_v4().to_string(), EventCategory::Subagent),
+            phase: phase.to_owned(),
+            task_id: id.to_owned(),
+            tool_use_id: self.tool_id.clone(),
+            description: description.to_owned(),
+            subagent_type: self.agent.clone(),
+            task_type: Some(AGENT_TASK.to_owned()),
+            status: status.to_owned(),
+            summary: None,
+            usage: Some(SubagentUsage { total_tokens: self.timeline.usage.used, tool_uses: f64::from(self.tool_uses), duration_ms }),
+        }
+    }
+
+    fn start(&mut self, id: &str) -> Vec<TimelineEvent> {
+        if self.running {
+            return Vec::new();
+        }
+        self.running = true;
+        self.started_at = now_ms();
+        vec![self.event(id, "started", "running", &self.title)]
+    }
+
+    fn nested(&self, id: &str, events: Vec<TimelineEvent>) -> Vec<TimelineEvent> {
+        let parent = self.tool_id.as_deref().unwrap_or(id);
+        events.into_iter().map(|event| nested_under(parent, event)).collect()
+    }
+
+    fn fold(&mut self, id: &str, update: &Value) -> Vec<TimelineEvent> {
+        let folded = self.timeline.update(update);
+        let mut progress = Vec::new();
+        for event in &folded {
+            if let TimelineEvent::ToolCall { tool_name, input, .. } = event {
+                self.tool_uses += 1;
+                progress.push(self.event(id, "progress", "running", &activity(tool_name, input)));
+            }
+        }
+        let mut events = self.nested(id, folded);
+        events.extend(progress);
+        events
+    }
+
+    fn finish(&mut self, id: &str, status: &str) -> Vec<TimelineEvent> {
+        if !self.running {
+            return Vec::new();
+        }
+        self.running = false;
+        let last = self.timeline.flush();
+        let mut events = self.nested(id, last);
+        events.push(self.event(id, "finished", status, &self.title));
+        events
+    }
 }
 
 /// What a turn used, from the last `usage_update` and the `session/prompt` answer.
@@ -322,6 +420,7 @@ pub struct AcpTimeline {
     turn_cost: f64,
     usage: TurnUsage,
     commands: Vec<CommandOption>,
+    children: HashMap<String, ChildSession>,
 }
 
 impl AcpTimeline {
@@ -339,6 +438,61 @@ impl AcpTimeline {
     pub fn forget_replay(&mut self) {
         self.message = None;
         self.tools.clear();
+        self.children.clear();
+    }
+
+    fn claim_subagent_call(&mut self, child_id: &str, title: &str) -> Option<(String, String)> {
+        self.tools.iter_mut().filter(|(_, state)| !state.claimed && !state.finished).find_map(|(tool_id, state)| {
+            let input = state.fields.get("rawInput")?;
+            let agent = subagent_type(state.fields.get("name")?.as_str()?, input)?;
+            let wanted = match text(input, "sessionID") {
+                Some(session) => session == child_id,
+                None => text(input, "description").is_some_and(|description| description == title),
+            };
+            wanted.then(|| {
+                state.claimed = true;
+                (tool_id.clone(), agent)
+            })
+        })
+    }
+
+    /// Folds one report about a subagent's session into events nested under the tool call that started it.
+    pub fn child_update(&mut self, params: &Value) -> Vec<TimelineEvent> {
+        let Some(id) = text(params, "childSessionId") else {
+            return Vec::new();
+        };
+        let title = text(params, "title").unwrap_or_default();
+        let status = text(params, "status");
+        let starting = matches!(status.as_deref(), Some("created" | "running"));
+        let linked = self.children.get(&id).is_some_and(|child| child.tool_id.is_some() && (child.running || !starting));
+        let call = if linked {
+            None
+        } else {
+            match text(params, "parentSessionId").and_then(|parent| self.children.get_mut(&parent)) {
+                Some(parent) => parent.timeline.claim_subagent_call(&id, &title),
+                None => self.claim_subagent_call(&id, &title),
+            }
+        };
+        let child = self.children.entry(id.clone()).or_default();
+        if let Some((tool_id, agent)) = call {
+            child.tool_id = Some(tool_id);
+            child.agent = Some(agent);
+        }
+        if !title.is_empty() {
+            child.title = title;
+        }
+        match (status.as_deref(), params.get("update")) {
+            (Some("created" | "running"), _) => child.start(&id),
+            (Some(ended @ ("completed" | "failed")), _) => child.finish(&id, ended),
+            (Some(_), _) => child.finish(&id, "stopped"),
+            (None, Some(update)) => child.fold(&id, update),
+            (None, None) => Vec::new(),
+        }
+    }
+
+    /// Reports every subagent still running as stopped, for when OpenCode itself is gone.
+    pub fn stop_children(&mut self) -> Vec<TimelineEvent> {
+        self.children.iter_mut().flat_map(|(id, child)| child.finish(id, "stopped")).collect()
     }
 
     /// Starts a turn: the cost counted for the result starts again from zero.
@@ -400,18 +554,28 @@ impl AcpTimeline {
         let settled = status == "completed" || status == "failed";
         if !state.shown && (status == "in_progress" || settled) {
             state.shown = true;
+            let name = tool_name(&tool);
+            let input = tool.get("rawInput").cloned().unwrap_or_else(|| json!({}));
             events.push(TimelineEvent::ToolCall {
                 base: base(tool_id.clone(), EventCategory::Tool),
                 tool_use_id: tool_id.clone(),
-                tool_name: tool_name(&tool),
-                input: tool.get("rawInput").cloned().unwrap_or_else(|| json!({})),
+                subagent_type: subagent_type(&name, &input),
+                tool_name: name,
+                input,
                 mcp: None,
                 skill_name: None,
-                subagent_type: None,
             });
         }
         if state.shown && settled && !state.finished {
             state.finished = true;
+            let session = tool.get("rawOutput").and_then(|output| output.get("metadata")).and_then(|metadata| text(metadata, "sessionID"));
+            if let Some((id, child)) = session.and_then(|id| self.children.get_mut(&id).map(|child| (id, child))) {
+                if child.running && child.tool_id.as_deref() != Some(tool_id.as_str()) {
+                    child.tool_id = Some(tool_id.clone());
+                    child.agent = tool.get("rawInput").and_then(|input| text(input, "agent")).or_else(|| child.agent.take());
+                    events.push(child.event(&id, "started", "running", &child.title));
+                }
+            }
             let (content, truncated) = truncate(&tool_content(tool.get("content")));
             events.push(TimelineEvent::ToolResult { base: base(format!("{tool_id}:result"), EventCategory::Tool), tool_use_id: tool_id, content, is_error: status == "failed", truncated });
         }
