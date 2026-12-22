@@ -1724,7 +1724,7 @@ dependencies = [
 
 [[package]]
 name = "cucicode-native"
-version = "0.3.18"
+version = "0.3.19"
 dependencies = [
  "alacritty_terminal",
  "async-trait",
