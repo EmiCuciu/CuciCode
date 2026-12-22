@@ -2,7 +2,7 @@
 //! Tool calls become one row each with their result inside, work done inside a subagent is kept as steps on the
 //! subagent's row instead of filling the transcript, and the reply being written streams into a draft.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::diff::{preview_for, DiffPreview};
 use cucicode_agent::events::TimelineEvent;
@@ -10,6 +10,8 @@ use serde_json::Value;
 
 const SUMMARY_CHARS: usize = 160;
 const SUMMARY_KEYS: [&str; 7] = ["command", "file_path", "path", "pattern", "url", "query", "description"];
+const SUBAGENT_TYPE_KEY: &str = "subagent_type";
+const BACKGROUND_KEY: &str = "run_in_background";
 
 /// How a permission prompt ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -17,6 +19,15 @@ pub enum Outcome {
     Allowed,
     Denied,
     Cancelled,
+}
+
+/// Where a subagent stands: running until its result, or its finish notice when it runs in the background, says otherwise.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AgentState {
+    Running,
+    Done,
+    Failed,
+    Stopped,
 }
 
 /// One thing a subagent did, kept on the row of the tool call that started it.
@@ -32,7 +43,7 @@ pub enum Row {
     User { message_id: String, text: String, attachments: usize },
     Assistant { text: String },
     Thinking { text: String },
-    Tool { tool_use_id: String, name: String, summary: String, result: Option<String>, failed: bool, truncated: bool, steps: Vec<Step>, diff: Option<DiffPreview> },
+    Tool { tool_use_id: String, name: String, summary: String, result: Option<String>, failed: bool, truncated: bool, steps: Vec<Step>, diff: Option<DiffPreview>, agent: Option<AgentState> },
     Permission { request_id: String, tool: String, summary: String, title: Option<String>, description: Option<String>, can_remember: bool, outcome: Option<Outcome> },
     Notice { error: bool, text: String },
     TurnEnd { cost_usd: f64, duration_ms: f64, failed: bool },
@@ -66,6 +77,7 @@ pub struct Transcript {
     prompts: HashMap<String, usize>,
     prompt_inputs: HashMap<String, Value>,
     step_owners: HashMap<String, usize>,
+    background: HashSet<String>,
     touched: Option<usize>,
     opened: Option<usize>,
 }
@@ -106,6 +118,11 @@ impl Transcript {
         let mut transcript = Self::default();
         for event in events {
             transcript.apply(event);
+        }
+        for row in &mut transcript.rows {
+            if let Row::Tool { agent: agent @ Some(AgentState::Running), .. } = row {
+                *agent = None;
+            }
         }
         transcript.run_state = RunState::Idle;
         transcript.draft.clear();
@@ -193,6 +210,7 @@ impl Transcript {
                 }
             }
             TimelineEvent::ToolCall { base, tool_use_id, tool_name, input, subagent_type, .. } => {
+                let kind = subagent_type.or_else(|| input.get(SUBAGENT_TYPE_KEY).and_then(Value::as_str).map(str::to_owned));
                 let diff = preview_for(&tool_name, &input);
                 let step = Step::Tool { name: tool_name.clone(), summary: summarize_input(&input), diff: diff.clone() };
                 if self.nest(&base.parent_tool_use_id, Some(step)) {
@@ -200,24 +218,46 @@ impl Transcript {
                         self.step_owners.insert(tool_use_id, owner);
                     }
                 } else {
-                    let name = subagent_type.map_or(tool_name, |kind| format!("Agent · {kind}"));
+                    let agent = kind.is_some().then_some(AgentState::Running);
+                    if agent.is_some() && input.get(BACKGROUND_KEY).and_then(Value::as_bool) == Some(true) {
+                        self.background.insert(tool_use_id.clone());
+                    }
+                    let name = kind.map_or(tool_name, |kind| format!("Agent · {kind}"));
                     self.tools.insert(tool_use_id.clone(), self.rows.len());
-                    self.push(Row::Tool { tool_use_id, name, summary: summarize_input(&input), result: None, failed: false, truncated: false, steps: Vec::new(), diff });
+                    self.push(Row::Tool { tool_use_id, name, summary: summarize_input(&input), result: None, failed: false, truncated: false, steps: Vec::new(), diff, agent });
                 }
             }
             TimelineEvent::ToolResult { tool_use_id, content, is_error, truncated: cut, .. } => {
                 if let Some(&index) = self.tools.get(&tool_use_id) {
-                    if let Some(Row::Tool { result, failed, truncated, .. }) = self.rows.get_mut(index) {
+                    if let Some(Row::Tool { result, failed, truncated, agent, .. }) = self.rows.get_mut(index) {
                         *result = Some(content);
                         *failed = is_error;
                         *truncated = cut;
+                        if *agent == Some(AgentState::Running) && !self.background.contains(&tool_use_id) {
+                            *agent = Some(if is_error { AgentState::Failed } else { AgentState::Done });
+                        }
                         self.touched = Some(index);
                     }
                 }
             }
-            TimelineEvent::Subagent { tool_use_id: Some(tool_use_id), phase, .. } if phase == "started" => {
-                self.opened = self.tools.get(&tool_use_id).copied();
-            }
+            TimelineEvent::Subagent { tool_use_id: Some(tool_use_id), phase, status, .. } => match phase.as_str() {
+                "started" => self.opened = self.tools.get(&tool_use_id).copied(),
+                "finished" => {
+                    if let Some(&index) = self.tools.get(&tool_use_id) {
+                        if let Some(Row::Tool { agent: agent @ Some(_), failed, .. }) = self.rows.get_mut(index) {
+                            let state = match status.as_str() {
+                                "completed" => AgentState::Done,
+                                "failed" => AgentState::Failed,
+                                _ => AgentState::Stopped,
+                            };
+                            *failed |= state == AgentState::Failed;
+                            *agent = Some(state);
+                            self.touched = Some(index);
+                        }
+                    }
+                }
+                _ => {}
+            },
             TimelineEvent::PermissionRequest { request_id, tool_name, input, title, description, can_remember, .. } => {
                 self.prompts.insert(request_id.clone(), self.rows.len());
                 self.prompt_inputs.insert(request_id.clone(), input.clone());

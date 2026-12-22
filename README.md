@@ -8,7 +8,7 @@ CuciCode runs Claude Code through the official Claude Agent SDK and shows every 
 
 | Area | What you get |
 |---|---|
-| Transparent sessions | Chat with a live timeline of tool calls, nested subagent threads, hook runs and permission requests, with context, rewind and per-turn cost |
+| Transparent sessions | Chat with a live timeline of tool calls, nested subagent threads (in Native each subagent row says whether it is running, done, failed or stopped, also for one started in the background), hook runs and permission requests, with context, rewind and per-turn cost |
 | Agentic workflows | Plan, stories, build, review and merge as approval-gated pipelines, each story in its own git worktree; or a team plugin's own pipelines, with their commands and settings |
 | Guardrails | Code Rules, protected paths, branch protection and tool budgets enforced by hooks, so they hold in the app and in the terminal alike |
 | Toolkit | Agents, skills, commands, MCP servers, plugins, marketplaces and memory, with secrets kept in the operating system keychain |

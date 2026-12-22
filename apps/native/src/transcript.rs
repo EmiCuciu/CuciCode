@@ -70,6 +70,7 @@ pub fn sample_rows(count: usize) -> Vec<Row> {
                 truncated: false,
                 steps: Vec::new(),
                 diff: None,
+                agent: None,
             },
             Author::Claude => Row::Assistant { text: message.text },
         })
