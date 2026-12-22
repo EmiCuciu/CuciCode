@@ -15,7 +15,7 @@ use crate::code_palette;
 use crate::diff::{DiffKind, DiffPreview};
 use crate::format::{clip, format_cost, format_duration, pluralize};
 use crate::question::{self, Question, ASK_USER_QUESTION};
-use crate::timeline::{Outcome, Row, RunState, Step};
+use crate::timeline::{AgentState, Outcome, Row, RunState, Step};
 
 const CONTENT_WIDTH: f32 = 860.0;
 const BUBBLE_WIDTH: f32 = 680.0;
@@ -36,12 +36,33 @@ const COPY_REPLY_TOOLTIP: &str = "Copies Claude's answer from this turn";
 const REPLY_SEPARATOR: &str = "\n\n";
 const ENGINE_CUT_NOTE: &str = "The engine keeps only the start of a very long result.";
 const STEPS_SHOWN: usize = 40;
+const AGENT_RUNNING_LABEL: &str = "running";
+const AGENT_DONE_LABEL: &str = "done";
+const AGENT_FAILED_LABEL: &str = "failed";
+const AGENT_STOPPED_LABEL: &str = "stopped";
 
 fn steps_label(nested: usize) -> String {
     if nested == 1 {
         "· 1 step".to_owned()
     } else {
         format!("· {nested} steps")
+    }
+}
+
+fn agent_label(state: AgentState) -> &'static str {
+    match state {
+        AgentState::Running => AGENT_RUNNING_LABEL,
+        AgentState::Done => AGENT_DONE_LABEL,
+        AgentState::Failed => AGENT_FAILED_LABEL,
+        AgentState::Stopped => AGENT_STOPPED_LABEL,
+    }
+}
+
+fn agent_tone(state: AgentState, theme: &Theme) -> Hsla {
+    match state {
+        AgentState::Done => theme.success,
+        AgentState::Failed => theme.danger,
+        AgentState::Running | AgentState::Stopped => theme.muted_foreground,
     }
 }
 
@@ -62,10 +83,23 @@ pub fn render_row(chat: &Entity<ChatView>, index: usize, cx: &App) -> AnyElement
         Some(Row::User { text, attachments, .. }) => user(chat, index, text, *attachments, view.link() == Link::Open, theme),
         Some(Row::Assistant { text }) => assistant(("assistant", index).into(), text.clone(), theme),
         Some(Row::Thinking { text }) => thinking(chat, index, text, view.expanded.contains(&index), theme),
-        Some(Row::Tool { name, summary, result, failed, truncated, steps, diff, .. }) => {
-            let pending = result.is_none() && view.transcript.run_state != RunState::Idle;
-            let line =
-                ToolLine { name, summary, result: result.as_deref(), failed: *failed, truncated: *truncated, steps, open: view.expanded.contains(&index), pending, diff: diff.as_ref() };
+        Some(Row::Tool { name, summary, result, failed, truncated, steps, diff, agent, .. }) => {
+            let pending = match agent {
+                Some(state) => *state == AgentState::Running,
+                None => result.is_none() && view.transcript.run_state != RunState::Idle,
+            };
+            let line = ToolLine {
+                name,
+                summary,
+                result: result.as_deref(),
+                failed: *failed,
+                truncated: *truncated,
+                steps,
+                open: view.expanded.contains(&index),
+                pending,
+                diff: diff.as_ref(),
+                agent: *agent,
+            };
             tool(chat, index, line, theme)
         }
         Some(Row::Permission { request_id, tool, summary, title, description, can_remember, outcome }) => {
@@ -201,6 +235,7 @@ struct ToolLine<'a> {
     open: bool,
     pending: bool,
     diff: Option<&'a DiffPreview>,
+    agent: Option<AgentState>,
 }
 
 fn diff_tint(kind: DiffKind, theme: &Theme) -> Option<Hsla> {
@@ -285,6 +320,7 @@ fn tool(chat: &Entity<ChatView>, index: usize, line: ToolLine, theme: &Theme) ->
         .child(div().font_semibold().text_color(if line.failed { theme.danger } else { theme.foreground }).child(line.name.to_owned()))
         .child(div().flex_1().min_w_0().truncate().text_color(tone).child(line.summary.to_owned()))
         .when(!line.steps.is_empty(), |row| row.child(div().text_xs().text_color(theme.muted_foreground).child(steps_label(line.steps.len()))))
+        .children(line.agent.map(|state| div().text_xs().text_color(agent_tone(state, theme)).child(agent_label(state))))
         .when(line.pending, |row| row.child(Spinner::new().xsmall()));
     let body = line
         .open

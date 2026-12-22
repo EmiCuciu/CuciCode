@@ -1,6 +1,6 @@
 use cucicode_agent::events::TimelineEvent;
 use cucicode_native::diff::DiffKind;
-use cucicode_native::timeline::{summarize_input, Outcome, Row, RunState, Step, Transcript};
+use cucicode_native::timeline::{summarize_input, AgentState, Outcome, Row, RunState, Step, Transcript};
 use serde_json::{json, Value};
 
 fn event(value: Value) -> TimelineEvent {
@@ -50,7 +50,8 @@ fn tool_results_fill_their_row_and_subagent_work_is_kept_as_steps_on_it() {
             failed: false,
             truncated: false,
             steps: vec![Step::Tool { name: "Read".into(), summary: "a.rs".into(), diff: None }],
-            diff: None
+            diff: None,
+            agent: Some(AgentState::Done)
         }]
     );
 }
@@ -157,4 +158,42 @@ fn the_reply_of_a_turn_is_its_text_after_the_last_user_message() {
     let rows = vec![user("one"), said("first"), end.clone(), user("two"), said("Reading."), Row::Thinking { text: "hm".into() }, said("Done."), end];
     assert_eq!(cucicode_native::rows::reply_before(&rows, 7), "Reading.\n\nDone.");
     assert_eq!(cucicode_native::rows::reply_before(&rows, 2), "first");
+}
+
+fn agent_state(transcript: &Transcript) -> Option<AgentState> {
+    let Row::Tool { agent, .. } = &transcript.rows[0] else { panic!("expected the agent row") };
+    *agent
+}
+
+#[test]
+fn a_subagent_runs_until_its_result_and_a_failed_result_marks_it_failed() {
+    let mut transcript = Transcript::default();
+    transcript.apply(event(json!({ "kind": "tool_call", "toolUseId": "t1", "toolName": "Agent", "input": { "description": "x" }, "subagentType": "Explore" })));
+    assert_eq!(agent_state(&transcript), Some(AgentState::Running));
+    transcript.apply(event(json!({ "kind": "tool_result", "toolUseId": "t1", "content": "boom", "isError": true, "truncated": false })));
+    assert_eq!(agent_state(&transcript), Some(AgentState::Failed));
+}
+
+#[test]
+fn a_background_subagent_keeps_running_after_its_result_until_it_reports_finished() {
+    let mut transcript = Transcript::default();
+    transcript.apply(event(json!({ "kind": "tool_call", "toolUseId": "t1", "toolName": "Agent", "input": { "description": "x", "run_in_background": true }, "subagentType": "gh-developer" })));
+    transcript.apply(event(json!({ "kind": "tool_result", "toolUseId": "t1", "content": "launched", "isError": false, "truncated": false })));
+    assert_eq!(agent_state(&transcript), Some(AgentState::Running));
+    transcript.apply(event(json!({ "kind": "subagent", "phase": "finished", "taskId": "k1", "toolUseId": "t1", "description": "x", "subagentType": "gh-developer", "taskType": null, "status": "failed", "summary": null, "usage": null })));
+    assert_eq!(agent_state(&transcript), Some(AgentState::Failed));
+    assert!(matches!(&transcript.rows[0], Row::Tool { failed: true, .. }));
+}
+
+#[test]
+fn a_tool_call_carrying_a_subagent_type_is_a_subagent_whatever_the_engine_calls_it() {
+    let mut transcript = Transcript::default();
+    transcript.apply(event(json!({ "kind": "tool_call", "toolUseId": "t1", "toolName": "Task", "input": { "description": "x", "subagent_type": "rust-dev" } })));
+    assert!(matches!(&transcript.rows[0], Row::Tool { name, agent: Some(AgentState::Running), .. } if name == "Agent · rust-dev"));
+}
+
+#[test]
+fn history_does_not_claim_a_subagent_is_still_running() {
+    let transcript = Transcript::from_history([event(json!({ "kind": "tool_call", "toolUseId": "t1", "toolName": "Agent", "input": { "run_in_background": true }, "subagentType": "Explore" }))]);
+    assert_eq!(agent_state(&transcript), None);
 }
