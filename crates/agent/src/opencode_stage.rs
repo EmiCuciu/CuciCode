@@ -141,7 +141,7 @@ pub async fn run_opencode_stage(launcher: &Launcher, request: &StageRequest, hoo
                     on_tool(&tool_name, input.as_object().unwrap_or(&Map::new()));
                 }
             }
-            TimelineEvent::AssistantText { text, .. } => reply = text,
+            TimelineEvent::AssistantText { base, text, .. } if base.parent_tool_use_id.is_none() => reply = text,
             TimelineEvent::PermissionRequest { request_id, tool_name, input, .. } => {
                 let (claude_name, _) = claude_hooks::claude_tool(&tool_name, None, &input);
                 let allowed = !(request.read_only && EDIT_TOOLS.contains(&claude_name.as_str()));

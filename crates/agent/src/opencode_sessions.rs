@@ -9,6 +9,7 @@ use std::sync::Mutex;
 use serde_json::{json, Value};
 use tokio::process::Command;
 
+use crate::acp::subagent_type;
 use crate::chat::without_handoff;
 use crate::events::{EventBase, EventCategory, SessionSummary, TimelineEvent};
 use crate::session::Launcher;
@@ -100,15 +101,17 @@ fn part_events(message_id: &str, index: usize, part: &Value, ts: Option<f64>) ->
             let tool_id = text(part, "id").unwrap_or(part_id);
             let state = part.get("state").cloned().unwrap_or(Value::Null);
             let status = text(&state, "status").unwrap_or_default();
+            let name = tool_name(&text(part, "name").unwrap_or_default());
+            let input = state.get("input").cloned().unwrap_or_else(|| json!({}));
             vec![
                 TimelineEvent::ToolCall {
                     base: base(tool_id.clone(), EventCategory::Tool, ts),
                     tool_use_id: tool_id.clone(),
-                    tool_name: tool_name(&text(part, "name").unwrap_or_default()),
-                    input: state.get("input").cloned().unwrap_or_else(|| json!({})),
+                    subagent_type: subagent_type(&name, &input),
+                    tool_name: name,
+                    input,
                     mcp: None,
                     skill_name: None,
-                    subagent_type: None,
                 },
                 TimelineEvent::ToolResult {
                     base: base(format!("{tool_id}:result"), EventCategory::Tool, ts),

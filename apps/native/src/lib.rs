@@ -39,6 +39,7 @@ pub mod settings_screen;
 pub mod shortcuts;
 pub mod stories;
 pub mod stories_screen;
+pub mod subagents;
 pub mod tabs;
 pub mod tasks;
 pub mod team_plugin;

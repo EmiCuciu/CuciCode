@@ -49,7 +49,8 @@ fn steps_label(nested: usize) -> String {
     }
 }
 
-fn agent_label(state: AgentState) -> &'static str {
+/// The word a subagent's state is shown with.
+pub fn agent_label(state: AgentState) -> &'static str {
     match state {
         AgentState::Running => AGENT_RUNNING_LABEL,
         AgentState::Done => AGENT_DONE_LABEL,
@@ -58,7 +59,8 @@ fn agent_label(state: AgentState) -> &'static str {
     }
 }
 
-fn agent_tone(state: AgentState, theme: &Theme) -> Hsla {
+/// The colour a subagent's state is shown in.
+pub fn agent_tone(state: AgentState, theme: &Theme) -> Hsla {
     match state {
         AgentState::Done => theme.success,
         AgentState::Failed => theme.danger,
@@ -88,18 +90,8 @@ pub fn render_row(chat: &Entity<ChatView>, index: usize, cx: &App) -> AnyElement
                 Some(state) => *state == AgentState::Running,
                 None => result.is_none() && view.transcript.run_state != RunState::Idle,
             };
-            let line = ToolLine {
-                name,
-                summary,
-                result: result.as_deref(),
-                failed: *failed,
-                truncated: *truncated,
-                steps,
-                open: view.expanded.contains(&index),
-                pending,
-                diff: diff.as_ref(),
-                agent: *agent,
-            };
+            let line =
+                ToolLine { name, summary, result: result.as_deref(), failed: *failed, truncated: *truncated, steps, open: view.expanded.contains(&index), pending, diff: diff.as_ref(), agent: *agent };
             tool(chat, index, line, theme)
         }
         Some(Row::Permission { request_id, tool, summary, title, description, can_remember, outcome }) => {
@@ -183,7 +175,12 @@ pub fn reply_before(rows: &[Row], end: usize) -> String {
 }
 
 fn assistant(id: ElementId, text: String, theme: &Theme) -> AnyElement {
-    div().py_1().child(TextView::markdown(id, text).style(code_block_style(theme)).code_block_actions(|block, _, cx| code_block_header(block.lang().map(|lang| lang.to_string()), block.code().to_string(), cx))).into_any_element()
+    div()
+        .py_1()
+        .child(
+            TextView::markdown(id, text).style(code_block_style(theme)).code_block_actions(|block, _, cx| code_block_header(block.lang().map(|lang| lang.to_string()), block.code().to_string(), cx)),
+        )
+        .into_any_element()
 }
 
 fn code_block_header(language: Option<String>, code: String, cx: &App) -> impl IntoElement {
@@ -267,7 +264,16 @@ fn diff_view(id: impl Into<ElementId>, diff: &DiffPreview, theme: &Theme) -> Any
         .child(div().text_color(theme.danger).child(format!("-{removed}")));
     let lines = diff.lines.iter().map(|line| div().w_full().px_2().when_some(diff_tint(line.kind, theme), |row, tint| row.bg(tint)).child(format!("{}{}", diff_marker(line.kind), line.text)));
     let more = (diff.hidden > 0).then(|| div().px_2().text_color(theme.muted_foreground).child(format!("… {} more lines", diff.hidden)));
-    let body = v_flex().id(id).test_support().max_h(px(DIFF_MAX_HEIGHT)).overflow_y_scroll().on_scroll(|_, _, cx| cx.stop_propagation()).font_family(theme.mono_font_family.clone()).text_xs().children(lines).children(more);
+    let body = v_flex()
+        .id(id)
+        .test_support()
+        .max_h(px(DIFF_MAX_HEIGHT))
+        .overflow_y_scroll()
+        .on_scroll(|_, _, cx| cx.stop_propagation())
+        .font_family(theme.mono_font_family.clone())
+        .text_xs()
+        .children(lines)
+        .children(more);
     v_flex().rounded_md().bg(theme.secondary).child(header).child(body).into_any_element()
 }
 
@@ -278,7 +284,9 @@ fn show_all_dialog(index: usize, name: String, text: String) -> impl Fn(&ClickEv
             let text = text.clone();
             dialog.title(name.clone()).w(px(FULL_RESULT_WIDTH)).content(move |content, _, cx| {
                 let font = cx.theme().mono_font_family.clone();
-                content.child(div().id(("full-result", index)).max_h(px(FULL_RESULT_HEIGHT)).overflow_y_scroll().on_scroll(|_, _, cx| cx.stop_propagation()).font_family(font).text_xs().child(text.clone()))
+                content.child(
+                    div().id(("full-result", index)).max_h(px(FULL_RESULT_HEIGHT)).overflow_y_scroll().on_scroll(|_, _, cx| cx.stop_propagation()).font_family(font).text_xs().child(text.clone()),
+                )
             })
         });
     }
@@ -322,17 +330,15 @@ fn tool(chat: &Entity<ChatView>, index: usize, line: ToolLine, theme: &Theme) ->
         .when(!line.steps.is_empty(), |row| row.child(div().text_xs().text_color(theme.muted_foreground).child(steps_label(line.steps.len()))))
         .children(line.agent.map(|state| div().text_xs().text_color(agent_tone(state, theme)).child(agent_label(state))))
         .when(line.pending, |row| row.child(Spinner::new().xsmall()));
-    let body = line
-        .open
-        .then(|| {
-            v_flex()
-                .ml_6()
-                .mt_1()
-                .gap_1()
-                .children((!line.steps.is_empty()).then(|| steps_view(index, line.steps, theme)))
-                .children(line.diff.map(|diff| diff_view(("diff", index), diff, theme)))
-                .children(line.result.map(|result| result_view(index, line.name, result, &line, theme)))
-        });
+    let body = line.open.then(|| {
+        v_flex()
+            .ml_6()
+            .mt_1()
+            .gap_1()
+            .children((!line.steps.is_empty()).then(|| steps_view(index, line.steps, theme)))
+            .children(line.diff.map(|diff| diff_view(("diff", index), diff, theme)))
+            .children(line.result.map(|result| result_view(index, line.name, result, &line, theme)))
+    });
     v_flex().child(header).children(body).into_any_element()
 }
 

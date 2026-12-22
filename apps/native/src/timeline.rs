@@ -2,15 +2,15 @@
 //! Tool calls become one row each with their result inside, work done inside a subagent is kept as steps on the
 //! subagent's row instead of filling the transcript, and the reply being written streams into a draft.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use crate::diff::{preview_for, DiffPreview};
-use cucicode_agent::events::TimelineEvent;
+use cucicode_agent::events::{SubagentUsage, TimelineEvent};
 use serde_json::Value;
 
 const SUMMARY_CHARS: usize = 160;
 const SUMMARY_KEYS: [&str; 7] = ["command", "file_path", "path", "pattern", "url", "query", "description"];
-const SUBAGENT_TYPE_KEY: &str = "subagent_type";
+const AGENT_TASK: &str = "local_agent";
 
 /// How a permission prompt ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,6 +27,18 @@ pub enum AgentState {
     Done,
     Failed,
     Stopped,
+}
+
+/// A subagent the chat started, as the engine reported it last.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Subagent {
+    pub task_id: String,
+    pub tool_use_id: Option<String>,
+    pub kind: Option<String>,
+    pub title: String,
+    pub activity: Option<String>,
+    pub state: AgentState,
+    pub usage: Option<SubagentUsage>,
 }
 
 /// One thing a subagent did, kept on the row of the tool call that started it.
@@ -69,6 +81,7 @@ pub struct Transcript {
     pub slash_commands: Vec<String>,
     pub skills: Vec<String>,
     pub agents: Vec<String>,
+    pub subagents: Vec<Subagent>,
     pub total_cost_usd: f64,
     pub context_tokens: f64,
     pub context_window: f64,
@@ -76,7 +89,7 @@ pub struct Transcript {
     prompts: HashMap<String, usize>,
     prompt_inputs: HashMap<String, Value>,
     step_owners: HashMap<String, usize>,
-    tasks: HashSet<String>,
+    tasks: HashMap<String, String>,
     touched: Option<usize>,
     opened: Option<usize>,
 }
@@ -100,6 +113,15 @@ pub fn ends_turn(event: &TimelineEvent) -> bool {
         TimelineEvent::Result { .. } => true,
         TimelineEvent::SessionState { state, .. } => !matches!(state.as_str(), "running" | "requires_action"),
         _ => false,
+    }
+}
+
+fn agent_state(status: &str) -> AgentState {
+    match status {
+        "running" => AgentState::Running,
+        "completed" => AgentState::Done,
+        "failed" => AgentState::Failed,
+        _ => AgentState::Stopped,
     }
 }
 
@@ -164,6 +186,37 @@ impl Transcript {
         self.opened.take()
     }
 
+    /// The row that shows what the subagent started by `tool_use_id` does.
+    pub fn row_of(&self, tool_use_id: &str) -> Option<usize> {
+        self.owner_of(tool_use_id)
+    }
+
+    fn settle_agent_rows(&mut self, task_id: &str, tool_use_id: Option<&str>, state: AgentState) {
+        let started = self.tasks.iter().filter(|(_, task)| *task == task_id).map(|(tool, _)| tool.as_str());
+        let rows: Vec<usize> = started.chain(tool_use_id).filter_map(|tool| self.tools.get(tool).copied()).collect();
+        for index in rows {
+            if let Some(Row::Tool { agent: agent @ Some(_), failed, .. }) = self.rows.get_mut(index) {
+                *failed |= state == AgentState::Failed;
+                *agent = Some(state);
+                self.touched = Some(index);
+            }
+        }
+    }
+
+    fn track_subagent(&mut self, report: Subagent, is_agent: bool) {
+        let Some(known) = self.subagents.iter_mut().find(|known| known.task_id == report.task_id) else {
+            if is_agent {
+                self.subagents.push(report);
+            }
+            return;
+        };
+        known.tool_use_id = report.tool_use_id.or(known.tool_use_id.take());
+        known.kind = report.kind.or(known.kind.take());
+        known.usage = report.usage.or(known.usage.take());
+        known.activity = Some(report.title).filter(|activity| !activity.is_empty() && *activity != known.title && report.state == AgentState::Running);
+        known.state = report.state;
+    }
+
     fn owner_of(&self, tool_use_id: &str) -> Option<usize> {
         self.tools.get(tool_use_id).or_else(|| self.step_owners.get(tool_use_id)).copied()
     }
@@ -209,7 +262,6 @@ impl Transcript {
                 }
             }
             TimelineEvent::ToolCall { base, tool_use_id, tool_name, input, subagent_type, .. } => {
-                let kind = subagent_type.or_else(|| input.get(SUBAGENT_TYPE_KEY).and_then(Value::as_str).map(str::to_owned));
                 let diff = preview_for(&tool_name, &input);
                 let step = Step::Tool { name: tool_name.clone(), summary: summarize_input(&input), diff: diff.clone() };
                 if self.nest(&base.parent_tool_use_id, Some(step)) {
@@ -217,8 +269,8 @@ impl Transcript {
                         self.step_owners.insert(tool_use_id, owner);
                     }
                 } else {
-                    let agent = kind.is_some().then_some(AgentState::Running);
-                    let name = kind.map_or(tool_name, |kind| format!("Agent · {kind}"));
+                    let agent = subagent_type.is_some().then_some(AgentState::Running);
+                    let name = subagent_type.map_or(tool_name, |kind| format!("Agent · {kind}"));
                     self.tools.insert(tool_use_id.clone(), self.rows.len());
                     self.push(Row::Tool { tool_use_id, name, summary: summarize_input(&input), result: None, failed: false, truncated: false, steps: Vec::new(), diff, agent });
                 }
@@ -229,34 +281,26 @@ impl Transcript {
                         *result = Some(content);
                         *failed = is_error;
                         *truncated = cut;
-                        if *agent == Some(AgentState::Running) && (is_error || !self.tasks.contains(&tool_use_id)) {
+                        if *agent == Some(AgentState::Running) && (is_error || !self.tasks.contains_key(&tool_use_id)) {
                             *agent = Some(if is_error { AgentState::Failed } else { AgentState::Done });
                         }
                         self.touched = Some(index);
                     }
                 }
             }
-            TimelineEvent::Subagent { tool_use_id: Some(tool_use_id), phase, status, .. } => match phase.as_str() {
-                "started" => {
-                    self.opened = self.tools.get(&tool_use_id).copied();
-                    self.tasks.insert(tool_use_id);
-                }
-                "finished" => {
-                    if let Some(&index) = self.tools.get(&tool_use_id) {
-                        if let Some(Row::Tool { agent: agent @ Some(_), failed, .. }) = self.rows.get_mut(index) {
-                            let state = match status.as_str() {
-                                "completed" => AgentState::Done,
-                                "failed" => AgentState::Failed,
-                                _ => AgentState::Stopped,
-                            };
-                            *failed |= state == AgentState::Failed;
-                            *agent = Some(state);
-                            self.touched = Some(index);
-                        }
+            TimelineEvent::Subagent { phase, task_id, tool_use_id, description, subagent_type, task_type, status, usage, .. } => {
+                let state = agent_state(&status);
+                match (phase.as_str(), &tool_use_id) {
+                    ("started", Some(tool)) => {
+                        self.opened = self.tools.get(tool).copied();
+                        self.tasks.insert(tool.clone(), task_id.clone());
                     }
+                    ("finished", tool) => self.settle_agent_rows(&task_id, tool.as_deref(), state),
+                    _ => {}
                 }
-                _ => {}
-            },
+                let is_agent = task_type.is_none_or(|kind| kind == AGENT_TASK);
+                self.track_subagent(Subagent { task_id, tool_use_id, kind: subagent_type, title: description, activity: None, state, usage }, is_agent);
+            }
             TimelineEvent::PermissionRequest { request_id, tool_name, input, title, description, can_remember, .. } => {
                 self.prompts.insert(request_id.clone(), self.rows.len());
                 self.prompt_inputs.insert(request_id.clone(), input.clone());
