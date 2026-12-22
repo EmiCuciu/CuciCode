@@ -130,3 +130,69 @@ fn attachments_become_image_and_resource_blocks() {
     assert_eq!(blocks[1]["resource"]["text"], json!("hi"));
     assert_eq!(blocks[2], json!({ "type": "text", "text": "look" }));
 }
+
+fn subagent_call(id: &str, status: &str) -> Value {
+    json!({ "sessionUpdate": "tool_call_update", "toolCallId": id, "name": "subagent", "kind": "think", "status": status, "rawInput": { "agent": "explore", "description": "Find the docs", "prompt": "..." } })
+}
+
+fn child(extra: Value) -> Value {
+    let mut params = json!({ "rootSessionId": "ses_root", "childSessionId": "ses_child", "parentSessionId": "ses_root", "depth": 1, "title": "Find the docs" });
+    if let (Some(fields), Some(more)) = (params.as_object_mut(), extra.as_object()) {
+        fields.extend(more.clone());
+    }
+    params
+}
+
+fn launched(id: &str) -> Value {
+    let mut call = subagent_call(id, "completed");
+    call["rawOutput"] = json!({ "metadata": { "sessionID": "ses_child", "status": "running" } });
+    call
+}
+
+#[test]
+fn a_subagents_session_nests_under_its_call_and_reports_its_state() {
+    let mut timeline = AcpTimeline::default();
+    let call = timeline.update(&subagent_call("t1", "in_progress"));
+    assert!(matches!(&call[..], [TimelineEvent::ToolCall { subagent_type: Some(kind), .. }] if kind == "explore"));
+    let started = timeline.child_update(&child(json!({ "type": "status", "status": "created" })));
+    assert!(
+        matches!(&started[..], [TimelineEvent::Subagent { phase, tool_use_id: Some(tool), subagent_type: Some(kind), status, .. }] if phase == "started" && tool == "t1" && kind == "explore" && status == "running")
+    );
+    assert!(timeline.child_update(&child(json!({ "type": "status", "status": "running" }))).is_empty());
+    assert!(matches!(&timeline.update(&launched("t1"))[..], [TimelineEvent::ToolResult { .. }]));
+
+    let step = timeline.child_update(&child(
+        json!({ "type": "update", "update": { "sessionUpdate": "tool_call", "toolCallId": "ses_child:c1", "name": "glob", "status": "in_progress", "rawInput": { "pattern": "*.md" } } }),
+    ));
+    assert!(matches!(&step[0], TimelineEvent::ToolCall { base, .. } if base.parent_tool_use_id.as_deref() == Some("t1")));
+    assert!(matches!(&step[1], TimelineEvent::Subagent { phase, description, usage: Some(usage), .. } if phase == "progress" && description == "Glob *.md" && usage.tool_uses == 1.0));
+
+    timeline.child_update(&child(json!({ "type": "update", "update": chunk("agent_message_chunk", "m1", "One file") })));
+    let ended = timeline.child_update(&child(json!({ "type": "status", "status": "completed" })));
+    assert!(matches!(&ended[0], TimelineEvent::AssistantText { base, text, .. } if text == "One file" && base.parent_tool_use_id.as_deref() == Some("t1")));
+    assert!(matches!(&ended[1], TimelineEvent::Subagent { phase, status, .. } if phase == "finished" && status == "completed"));
+}
+
+#[test]
+fn a_second_call_to_a_running_subagent_follows_the_same_session() {
+    let mut timeline = AcpTimeline::default();
+    timeline.update(&subagent_call("t1", "in_progress"));
+    timeline.child_update(&child(json!({ "status": "created" })));
+    timeline.update(&launched("t1"));
+    timeline.update(&subagent_call("t2", "in_progress"));
+    let settled = timeline.update(&launched("t2"));
+    assert!(
+        matches!(&settled[..], [TimelineEvent::Subagent { phase, task_id, tool_use_id: Some(tool), .. }, TimelineEvent::ToolResult { .. }] if phase == "started" && task_id == "ses_child" && tool == "t2")
+    );
+}
+
+#[test]
+fn an_interrupted_subagent_and_one_left_behind_are_stopped() {
+    for stop in [|timeline: &mut AcpTimeline| timeline.child_update(&child(json!({ "status": "interrupted" }))), |timeline: &mut AcpTimeline| timeline.stop_children()] {
+        let mut timeline = AcpTimeline::default();
+        timeline.update(&subagent_call("t1", "in_progress"));
+        timeline.child_update(&child(json!({ "status": "created" })));
+        assert!(matches!(&stop(&mut timeline)[..], [TimelineEvent::Subagent { status, .. }] if status == "stopped"));
+        assert!(timeline.stop_children().is_empty());
+    }
+}

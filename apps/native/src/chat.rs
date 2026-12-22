@@ -18,7 +18,7 @@ use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerStat
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::progress::Progress;
-use gpui_kit::component::select::{Select, SelectEvent, SelectItem, SelectState, SearchableVec};
+use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectItem, SelectState};
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tag::Tag;
@@ -1072,6 +1072,19 @@ impl ChatView {
         cx.notify();
     }
 
+    /// Opens the row of the subagent that `tool_use_id` started and scrolls to it.
+    pub fn reveal_subagent(&mut self, tool_use_id: &str, cx: &mut Context<Self>) {
+        let Some(index) = self.transcript.row_of(tool_use_id) else {
+            return;
+        };
+        self.expanded.insert(index);
+        self.scroller.update(cx, |scroller, cx| {
+            scroller.remeasure_items(index..index + 1, cx);
+            scroller.scroll_to_item(index, cx);
+        });
+        cx.notify();
+    }
+
     /// Answers a permission prompt.
     pub fn respond(&mut self, request_id: &str, allow: bool, remember: bool, answers: Option<Value>, window: &mut Window, cx: &mut Context<Self>) {
         let mut params = json!({ "requestId": request_id, "behavior": if allow { "allow" } else { "deny" } });
@@ -1378,7 +1391,15 @@ impl ChatView {
             .gap_2()
             .items_center()
             .child(Select::new(&self.provider_select).id("provider").small().w(px(PROVIDER_SELECT_WIDTH)).menu_width(px(MENU_WIDTH)))
-            .child(Select::new(&self.model_select).id("model").small().placeholder(MODEL_PLACEHOLDER).search_placeholder(MODEL_SEARCH_PLACEHOLDER).w(px(HEADER_SELECT_WIDTH)).menu_width(px(MODEL_MENU_WIDTH)))
+            .child(
+                Select::new(&self.model_select)
+                    .id("model")
+                    .small()
+                    .placeholder(MODEL_PLACEHOLDER)
+                    .search_placeholder(MODEL_SEARCH_PLACEHOLDER)
+                    .w(px(HEADER_SELECT_WIDTH))
+                    .menu_width(px(MODEL_MENU_WIDTH)),
+            )
             .when(claude, |row| row.child(Select::new(&self.effort_select).id("effort").small().w(px(EFFORT_SELECT_WIDTH)).menu_width(px(MENU_WIDTH))))
             .child(Select::new(&self.style_select).id("output-style").small().placeholder(STYLE_PLACEHOLDER).w(px(STYLE_SELECT_WIDTH)).menu_width(px(MENU_WIDTH)))
             .child(Select::new(&self.mode_select).id("permission-mode").small().w(px(MODE_SELECT_WIDTH)).menu_width(px(MENU_WIDTH)))

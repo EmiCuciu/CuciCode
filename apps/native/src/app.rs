@@ -40,6 +40,7 @@ use crate::session_panel::{confirm_delete, SessionPanel};
 use crate::settings_screen::{apply_theme, gear_icon, SettingsEvent, SettingsView};
 use crate::shortcuts;
 use crate::stories_screen::StoriesView;
+use crate::subagents;
 use crate::tabs::{Tab, Tabs};
 use crate::tasks::TasksPanel;
 use crate::team_plugin_screen::{TeamPluginEvent, TeamPluginView};
@@ -663,7 +664,7 @@ impl AppView {
 
     fn side_drawer(&self, cx: &Context<Self>) -> Option<AnyElement> {
         let tab = self.hub.read(cx).drawer()?;
-        Some(drawer(tab, self.selected.as_deref(), &self.inbox_items(cx), &self.hub, &self.tasks, cx))
+        Some(drawer(tab, self.selected.as_deref(), &self.inbox_items(cx), self.active_chat(), &self.hub, &self.tasks, cx))
     }
 
     /// The chat of a project that was in front most recently, once the project has been selected.
@@ -1095,6 +1096,13 @@ impl AppView {
                     .small()
                     .label(inbox::label(self.inbox_items(cx).len()))
                     .on_click(cx.listener(|app, _, _, cx| app.hub.update(cx, |hub, cx| hub.toggle_drawer(DrawerTab::Inbox, cx)))),
+            )
+            .child(
+                Button::new("toggle-subagents")
+                    .ghost()
+                    .small()
+                    .label(subagents::label(self.active_chat().map_or(&[][..], |chat| &chat.read(cx).transcript().subagents)))
+                    .on_click(cx.listener(|app, _, _, cx| app.hub.update(cx, |hub, cx| hub.toggle_drawer(DrawerTab::Subagents, cx)))),
             )
             .child(
                 Button::new("toggle-terminal").ghost().small().icon(Icon::new(AssetIcon::SquareTerminal)).label("Terminal").on_click(cx.listener(|app, _, window, cx| app.toggle_terminal(window, cx))),

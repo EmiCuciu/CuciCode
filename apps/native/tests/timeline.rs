@@ -187,14 +187,45 @@ fn a_subagent_started_as_a_task_keeps_running_after_its_launch_result_until_it_r
 }
 
 #[test]
-fn a_tool_call_carrying_a_subagent_type_is_a_subagent_whatever_the_engine_calls_it() {
-    let mut transcript = Transcript::default();
-    transcript.apply(event(json!({ "kind": "tool_call", "toolUseId": "t1", "toolName": "Task", "input": { "description": "x", "subagent_type": "rust-dev" } })));
-    assert!(matches!(&transcript.rows[0], Row::Tool { name, agent: Some(AgentState::Running), .. } if name == "Agent · rust-dev"));
-}
-
-#[test]
 fn history_does_not_claim_a_subagent_is_still_running() {
     let transcript = Transcript::from_history([event(json!({ "kind": "tool_call", "toolUseId": "t1", "toolName": "Agent", "input": { "description": "x" }, "subagentType": "Explore" }))]);
     assert_eq!(agent_state(&transcript), None);
+}
+
+fn report(phase: &str, task: &str, tool: &str, description: &str, status: &str) -> TimelineEvent {
+    event(
+        json!({ "kind": "subagent", "phase": phase, "taskId": task, "toolUseId": tool, "description": description, "subagentType": null, "taskType": "local_agent", "status": status, "summary": null, "usage": { "totalTokens": 10.0, "toolUses": 2.0, "durationMs": 900.0 } }),
+    )
+}
+
+#[test]
+fn the_subagent_list_keeps_one_entry_per_task_with_its_title_and_current_activity() {
+    let mut transcript = Transcript::default();
+    transcript.apply(report("started", "k1", "t1", "Fix the parser", "running"));
+    transcript.apply(report("progress", "k1", "t1", "Reading a.rs", "running"));
+    assert_eq!(transcript.subagents.len(), 1);
+    assert_eq!(transcript.subagents[0].title, "Fix the parser");
+    assert_eq!(transcript.subagents[0].activity.as_deref(), Some("Reading a.rs"));
+    transcript.apply(report("finished", "k1", "t1", "", "completed"));
+    assert_eq!(transcript.subagents[0].state, AgentState::Done);
+    assert_eq!(transcript.subagents[0].activity, None);
+}
+
+#[test]
+fn background_commands_are_not_listed_as_subagents() {
+    let mut transcript = Transcript::default();
+    transcript.apply(event(json!({ "kind": "subagent", "phase": "started", "taskId": "b1", "toolUseId": "t1", "description": "npm run dev", "subagentType": null, "taskType": "local_bash", "status": "running", "summary": null, "usage": null })));
+    transcript.apply(event(json!({ "kind": "subagent", "phase": "finished", "taskId": "b1", "toolUseId": "t1", "description": "", "subagentType": null, "taskType": "local_bash", "status": "completed", "summary": null, "usage": null })));
+    assert!(transcript.subagents.is_empty());
+}
+
+#[test]
+fn every_row_that_called_the_same_subagent_finishes_with_it() {
+    let mut transcript = Transcript::default();
+    for tool in ["t1", "t2"] {
+        transcript.apply(event(json!({ "kind": "tool_call", "toolUseId": tool, "toolName": "Subagent", "input": {}, "subagentType": "explore" })));
+        transcript.apply(report("started", "k1", tool, "Find the docs", "running"));
+    }
+    transcript.apply(report("finished", "k1", "t2", "Find the docs", "completed"));
+    assert!(transcript.rows.iter().all(|row| matches!(row, Row::Tool { agent: Some(AgentState::Done), .. })));
 }

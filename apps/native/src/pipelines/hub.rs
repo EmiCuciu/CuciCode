@@ -48,6 +48,7 @@ pub enum DrawerTab {
     Pipelines,
     Tasks,
     Inbox,
+    Subagents,
 }
 
 /// A stage's report shown whole in a large view.
