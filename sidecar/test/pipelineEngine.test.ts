@@ -176,6 +176,14 @@ describe('pipeline engine', () => {
     expect(h.last().status).toBe('done');
   });
 
+  it('shows a long report whole in the run view', async () => {
+    const long = 'finding\n'.repeat(2_000);
+    const h = harness({ repos: [api], script: async () => ({ exitCode: 0, output: 'true' }), agent: async () => ({ ok: true, report: long, result: { title: 'Export', components: ['api'] } }) });
+    h.engine.start(start('ship-ticket', ['/w/api'], 'normal', { ticket: 'NEX-1', requirement: 'Export' }));
+    await h.settle();
+    expect(h.last().stages.find((stage) => stage.id === 'plan')?.report).toBe(long);
+  });
+
   it('ships a ticket: plan gate, parallel implement per kind, a fix round on failing tests and on blocking review', async () => {
     let testRuns = 0;
     let reviews = 0;
