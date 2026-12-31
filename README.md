@@ -20,7 +20,7 @@ CuciCode runs Claude Code through the official Claude Agent SDK and shows every 
 
 CuciCode ships two Claude Code plugins in the marketplace at the repository root:
 
-- **`cucicode-extras`**, for every project and beside a team plugin such as nexttech-toolkit: the guard hooks behind CuciCode's settings, the `rust-dev` and `rust-checks` agents, the `rust` skill, the ADHD Caveman output style, and a GitHub workflow for personal projects: Ship issue, Fix a bug and Ship pipelines over GitHub Issues and pull requests through the `gh` CLI, turned on per project in Settings → Personal projects (ADR 54).
+- **`cucicode-extras`**, for every project and beside a team plugin such as nexttech-toolkit: the guard hooks behind CuciCode's settings, the `rust-dev` and `rust-checks` agents, the `rust` skill, the `fix-comments` skill (say "fix comments" or "rezolvă comentariile" on a GitHub or Bitbucket PR), the ADHD Caveman output style, and a GitHub workflow for personal projects: Ship issue, Fix a bug and Ship pipelines over GitHub Issues and pull requests through the `gh` CLI, turned on per project in Settings → Personal projects (ADR 54).
 - **`cucicode`**, the workflow for projects without a team plugin: roles, stage skills and the delegation rule.
 
 Both are installed from Settings → Workflow (CuciCode). See [ADR 44](docs/DECISIONS.md).
