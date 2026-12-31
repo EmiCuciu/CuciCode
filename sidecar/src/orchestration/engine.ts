@@ -132,7 +132,6 @@ type Outcome = 'next' | 'wait';
 
 const REPORT_MAX = 6000;
 export const AGENT_REPORT_MAX = 200_000;
-const VIEW_REPORT_MAX = 3000;
 const STATUS_REPORT_MAX = 4000;
 const STATUS_INPUT_MAX = 200;
 export const MAX_EXCERPTS = 80;
@@ -1085,7 +1084,7 @@ export class PipelineEngine {
           const shown = scriptResult(result.output);
           const whole = shown.result || result.stdout === undefined ? null : scriptResult(result.stdout);
           const { text, result: parsed } = whole?.result ? whole : shown;
-          reports.push(targets.length > 1 ? `### ${target.key}\n${tail(text, 1500)}` : tail(text, 1500));
+          reports.push(targets.length > 1 ? `### ${target.key}\n${text}` : text);
           if (targets.length === 1) {
             state.result = parsed;
           }
@@ -1112,7 +1111,7 @@ export class PipelineEngine {
         break;
       }
     }
-    state.report = clip(reports.join('\n\n'));
+    state.report = clip(reports.join('\n\n'), AGENT_REPORT_MAX);
     return allOk;
   }
 
@@ -1425,7 +1424,7 @@ export class PipelineEngine {
           this.count(run, def, stage.id, outcome);
           const blocking = outcome.result?.blocking === true;
           const text = String(outcome.result?.findings ?? outcome.report);
-          reports.push(`### ${unit.key} · ${reviewer}${blocking ? ' · blocking' : ''}\n${tail(text, 1500)}`);
+          reports.push(`### ${unit.key} · ${reviewer}${blocking ? ' · blocking' : ''}\n${text}`);
           if (blocking) {
             findings.push(`${reviewer}: ${text}`);
           }
@@ -1460,7 +1459,7 @@ export class PipelineEngine {
         break;
       }
     }
-    state.report = clip(reports.join('\n\n'));
+    state.report = clip(reports.join('\n\n'), AGENT_REPORT_MAX);
     state.result = { comments, has_comments: comments.length > 0, blocking: anyBlocking };
     if (ok && stage.onBlocking === 'report') {
       state.note = `${comments.length} finding${comments.length === 1 ? '' : 's'}${anyBlocking ? ', some blocking' : ''}`;
@@ -1627,7 +1626,7 @@ export class PipelineEngine {
           id,
           status: state?.status ?? 'pending',
           note: state?.note ?? null,
-          report: clip(state?.report ?? '', VIEW_REPORT_MAX),
+          report: state?.report ?? '',
           items: state?.items ?? [],
           quiet: def?.stages.find((stage) => stage.id === id)?.quiet ?? false,
           ms: state?.ms ?? 0,

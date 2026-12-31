@@ -17,6 +17,16 @@ const STATUS_MARK: Record<StageStatus, { mark: string; tone: string }> = {
 const RUN_TONE: Record<RunView['status'], string> = { running: 'text-accent', waiting: 'text-warn', done: 'text-ok', failed: 'text-bad', stopped: 'text-muted' };
 const button = 'rounded px-3 py-1';
 
+function ReportTools({ stageId, onExpand, onExport }: { stageId: string; onExpand: () => void; onExport: () => void }) {
+  const tool = 'rounded px-2 py-0.5 text-[12px] text-muted hover:bg-bg hover:text-fg';
+  return (
+    <div className="flex justify-end gap-2">
+      <button type="button" className={tool} title={`Show the whole ${stageId} in a large view`} onClick={onExpand}>Expand</button>
+      <button type="button" className={tool} title={`Save the whole ${stageId} as a Markdown file`} onClick={onExport}>Export (.md)</button>
+    </div>
+  );
+}
+
 function Waiting({ projectId, run, waiting }: { projectId: string; run: RunView; waiting: RunWaiting }) {
   const answer = useOrchestration((state) => state.answer);
   const resume = useOrchestration((state) => state.resume);
@@ -45,12 +55,7 @@ function Waiting({ projectId, run, waiting }: { projectId: string; run: RunView;
         <>
           <div className="mb-1 flex items-center gap-2">
             <span className="flex-1 text-warn">Approve {waiting.stageId} before the run goes on?</span>
-            {waiting.report && (
-              <>
-                <button type="button" className="rounded px-2 py-0.5 text-[12px] text-muted hover:bg-bg hover:text-fg" title={`Show the whole ${waiting.stageId} in a large view`} onClick={() => setExpanded(true)}>Expand</button>
-                <button type="button" className="rounded px-2 py-0.5 text-[12px] text-muted hover:bg-bg hover:text-fg" title={`Save the whole ${waiting.stageId} as a Markdown file`} onClick={() => void exportReport(run, waiting.stageId, waiting.report)}>Export (.md)</button>
-              </>
-            )}
+            {waiting.report && <ReportTools stageId={waiting.stageId} onExpand={() => setExpanded(true)} onExport={() => void exportReport(run, waiting.stageId, waiting.report)} />}
           </div>
           {waiting.report && <div className="max-h-80 overflow-y-auto rounded border border-line bg-bg p-2"><Markdown text={waiting.report} /></div>}
           {expanded && waiting.report && (
@@ -123,8 +128,10 @@ function Waiting({ projectId, run, waiting }: { projectId: string; run: RunView;
   );
 }
 
-function Stage({ stage }: { stage: RunView['stages'][number] }) {
+function Stage({ run, stage }: { run: RunView; stage: RunView['stages'][number] }) {
+  const exportReport = useOrchestration((state) => state.exportReport);
   const [open, setOpen] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const mark = STATUS_MARK[stage.status];
   return (
     <li>
@@ -148,7 +155,15 @@ function Stage({ stage }: { stage: RunView['stages'][number] }) {
           ))}
         </div>
       )}
-      {open && stage.report && <div className="mt-1 ml-5 max-h-80 overflow-y-auto rounded border border-line bg-bg p-2"><Markdown text={stage.report} /></div>}
+      {open && stage.report && (
+        <div className="mt-1 ml-5">
+          <ReportTools stageId={stage.id} onExpand={() => setExpanded(true)} onExport={() => void exportReport(run, stage.id, stage.report)} />
+          <div className="max-h-80 overflow-y-auto rounded border border-line bg-bg p-2 select-text"><Markdown text={stage.report} /></div>
+        </div>
+      )}
+      {expanded && stage.report && (
+        <ReportDialog title={`${runLabel(run)}: ${stage.id}`} report={stage.report} onExport={() => void exportReport(run, stage.id, stage.report)} onClose={() => setExpanded(false)} />
+      )}
     </li>
   );
 }
@@ -201,7 +216,7 @@ function RunBlock({ projectId, run }: { projectId: string; run: RunView }) {
       </div>
       <ol className="mt-2 flex flex-col gap-0.5">
         {shownStages(run.stages).map((stage) => (
-          <Stage key={stage.id} stage={stage} />
+          <Stage key={stage.id} run={run} stage={stage} />
         ))}
       </ol>
       {run.waiting && <Waiting key={`${run.waiting.kind}:${run.waiting.stageId}`} projectId={projectId} run={run} waiting={run.waiting} />}

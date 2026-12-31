@@ -23,8 +23,6 @@ use crate::template::{StageScope as StageResult, TemplateScope};
 pub const REPORT_MAX: usize = 6000;
 /// The longest an agent stage's report is kept.
 pub const AGENT_REPORT_MAX: usize = 200_000;
-/// The longest a stage's report is in a run view.
-pub const VIEW_REPORT_MAX: usize = 3000;
 /// The longest a failed stage's report is in a run's status text.
 pub const STATUS_REPORT_MAX: usize = 4000;
 /// The longest an input is in a run's status text.
@@ -167,7 +165,7 @@ fn view_stage(def: Option<&PipelineDef>, state: Option<&StageState>, id: &str, l
         id: id.to_owned(),
         status: state.map_or(StageStatus::Pending, |state| state.status),
         note: state.and_then(|state| state.note.clone()),
-        report: clip(state.map_or("", |state| state.report.as_str()), VIEW_REPORT_MAX),
+        report: state.map_or_else(String::new, |state| state.report.clone()),
         items: state.map(|state| state.items.clone()).unwrap_or_default(),
         quiet: def.and_then(|def| def.stages.iter().find(|stage| stage.id == id)).is_some_and(|stage| stage.quiet),
         ms: state.and_then(|state| state.ms).unwrap_or(0),
