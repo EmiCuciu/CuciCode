@@ -228,6 +228,19 @@ impl RunDock {
             .into_any_element()
     }
 
+    fn report_tools(&self, ids: (ElementId, ElementId), run: &RunView, stage_id: &str, report: &str, cx: &mut Context<Self>) -> gpui_kit::Div {
+        let (run_for_expand, stage_for_expand, report_for_expand) = (run.clone(), stage_id.to_owned(), report.to_owned());
+        let (run_for_export, stage_for_export, report_for_export) = (run.clone(), stage_id.to_owned(), report.to_owned());
+        h_flex()
+            .gap_1()
+            .child(Button::new(ids.0).ghost().xsmall().label("Expand").on_click(cx.listener(move |dock, _, _, cx| {
+                dock.hub.update(cx, |hub, cx| hub.expand_report(&run_for_expand, &stage_for_expand, &report_for_expand, cx));
+            })))
+            .child(Button::new(ids.1).ghost().xsmall().label("Export (.md)").on_click(cx.listener(move |dock, _, _, cx| {
+                dock.hub.update(cx, |hub, cx| hub.export_report(&run_for_export, &stage_for_export, &report_for_export, cx));
+            })))
+    }
+
     fn waiting_block(&mut self, index: usize, run: &RunView, waiting: &RunWaiting, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let sent = self.waiting.get(&run.id).is_some_and(|ui| ui.sent);
@@ -236,18 +249,7 @@ impl RunDock {
             v_flex().id(("waiting", index)).test_support().mt_2().p_2().gap_1().rounded_md().border_1().border_color(theme.warning).bg(theme.secondary).when(sent, |column| column.opacity(0.6));
         match waiting {
             RunWaiting::Gate { stage_id, report } => {
-                let (run_for_expand, stage_for_expand, report_for_expand) = (run.clone(), stage_id.clone(), report.clone());
-                let (run_for_export, stage_for_export, report_for_export) = (run.clone(), stage_id.clone(), report.clone());
-                let tools = (!report.is_empty()).then(|| {
-                    h_flex()
-                        .gap_1()
-                        .child(Button::new(("expand", index)).ghost().xsmall().label("Expand").on_click(cx.listener(move |dock, _, _, cx| {
-                            dock.hub.update(cx, |hub, cx| hub.expand_report(&run_for_expand, &stage_for_expand, &report_for_expand, cx));
-                        })))
-                        .child(Button::new(("export", index)).ghost().xsmall().label("Export (.md)").on_click(cx.listener(move |dock, _, _, cx| {
-                            dock.hub.update(cx, |hub, cx| hub.export_report(&run_for_export, &stage_for_export, &report_for_export, cx));
-                        })))
-                });
+                let tools = (!report.is_empty()).then(|| self.report_tools((("expand", index).into(), ("export", index).into()), run, stage_id, report, cx));
                 block = block
                     .child(h_flex().gap_2().items_center().child(div().flex_1().text_color(theme.warning).child(format!("Approve {stage_id} before the run goes on?"))).children(tools))
                     .when(!report.is_empty(), |column| column.child(self.report_view(("gate-report", index), report, REPORT_MAX_HEIGHT, &theme)))
@@ -501,7 +503,10 @@ impl RunDock {
                     .when(has_report, |row| row.child(div().text_xs().text_color(theme.muted_foreground).child(if open { "hide report" } else { "report" }))),
             )
             .children((!activity.is_empty()).then(|| v_flex().ml_5().text_xs().text_color(theme.muted_foreground).children(activity.into_iter().map(|line| div().truncate().child(line)))))
-            .when(open && has_report, |column| column.child(div().ml_5().mt_1().child(self.report_view(("stage-report", row_id), &report, REPORT_MAX_HEIGHT, &theme))))
+            .when(open && has_report, |column| {
+                let tools = self.report_tools((("stage-expand", row_id).into(), ("stage-export", row_id).into()), run, &stage.id, &report, cx);
+                column.child(v_flex().ml_5().mt_1().gap_1().child(tools.justify_end()).child(self.report_view(("stage-report", row_id), &report, REPORT_MAX_HEIGHT, &theme)))
+            })
             .into_any_element()
     }
 

@@ -470,3 +470,13 @@ fn lists_good_pipelines_and_reports_broken_files() {
     assert_eq!(serde_json::to_value(&listed.pipelines).unwrap(), json!([{ "name": "ship", "title": "Ship", "description": "", "inputs": [], "stages": ["commit"] }]));
     assert_eq!(listed.problems, vec!["pipelines/broken.yaml: not valid YAML".to_owned()]);
 }
+
+#[tokio::test]
+async fn a_long_report_reaches_the_run_view_whole() {
+    let long = "finding\n".repeat(2_000);
+    let text = long.clone();
+    let h = harness(vec![api()], script_fn(|_| script_ok("true")), agent_fn(move |_| agent_ok(&text, Some(json!({ "title": "Export", "components": ["api"] })))));
+    h.engine.start(start("ship-ticket", &["/w/api"], "normal", json!({ "ticket": "NEX-1", "requirement": "Export" }))).unwrap();
+    h.settle().await;
+    assert_eq!(h.last().stages.iter().find(|stage| stage.id == "plan").unwrap().report, long);
+}

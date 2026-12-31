@@ -195,13 +195,18 @@ fn approving_the_gate_lets_the_run_finish(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_gate_report_expands_into_an_overlay_that_closes_again(cx: &mut TestAppContext) {
     let rig = rig(cx, "expand");
-    rig.start_ship(cx);
+    let waiting = rig.start_ship(cx);
     rig.click(cx, ("expand", 0usize));
     cx.read(|cx| assert!(matches!(rig.app.read(cx).hub().read(cx).overlay(), Some(Overlay::Report(view)) if view.stage_id == "plan" && view.report.contains("Plan"))));
     assert!(rig.shows(cx, "report-close"));
     assert!(rig.shows(cx, "report-export"));
     rig.click(cx, "report-close");
     cx.read(|cx| assert!(rig.app.read(cx).hub().read(cx).overlay().is_none()));
+    let row = waiting.stages.iter().position(|stage| stage.id == "plan").unwrap();
+    rig.click(cx, ("stage", row));
+    assert!(rig.shows(cx, ("stage-export", row)));
+    rig.click(cx, ("stage-expand", row));
+    cx.read(|cx| assert!(matches!(rig.app.read(cx).hub().read(cx).overlay(), Some(Overlay::Report(view)) if view.stage_id == "plan")));
     close(cx, rig.window);
 }
 
