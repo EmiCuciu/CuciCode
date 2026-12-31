@@ -395,6 +395,7 @@ Pipeline stages of a team plugin no longer follow this: they run in `auto` mode 
 - The stage executor turns each tool call of a stage's agent into a short line (`stepLine`: "Read src/a.ts", "Bash: mvn test"). The engine keeps, per running stage, the latest line of each agent and the step count, adds them to the stage view (`activity`, `steps`) and sends at most one view per run per second (`ACTIVITY_EMIT_MS`) for them. They are never saved and are cleared when the stage ends. Fix rounds count on the stage running them.
 - `ensureBranch` runs through a promise chain per repo in the engine, so switches on one repo go one at a time whichever run asks.
 - The plan approval card has Expand, which shows the whole report in a large view, and Export (.md), which saves it as `<ticket or pipeline>-<stage>.md`. The core opens the save dialog and writes the file (`orchestration_export_report`), so the UI cannot write anywhere by itself.
+- Since 2026-12-31 a stage view carries the whole report (up to 200,000 characters), no longer its first 3,000, and script and review reports are not cut per repo or reviewer. An opened stage report has Expand and Export (.md) too. Later stages that use `{{<stage>.report}}` get the whole text.
 
 **Consequence.** Live activity costs a view update per second per busy run. A stuck switch on a repo holds back the next one until git returns.
 

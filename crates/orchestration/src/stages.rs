@@ -10,7 +10,7 @@ use cucicode_core::error::{AppError, AppResult};
 
 use crate::definition::{OnBlocking, PipelineDef, ScriptArgs, Stage, StageKind, StageScope};
 use crate::diff_excerpt::{diff_excerpt, EXCERPT_CONTEXT_LINES};
-use crate::engine::{clip, js_string, pending_items, tail, Outcome, PipelineEngine, AGENT_REPORT_MAX, REPORT_MAX, SCRIPT_UNAVAILABLE_EXIT, TAIL_DEFAULT};
+use crate::engine::{clip, js_string, pending_items, tail, Outcome, PipelineEngine, AGENT_REPORT_MAX, SCRIPT_UNAVAILABLE_EXIT, TAIL_DEFAULT};
 use crate::executors::{AgentOutcome, AgentRequest, ScriptRequest};
 use crate::naming::{branch_name, result_in_text, script_result};
 use crate::ordered::OrderedMap;
@@ -450,7 +450,7 @@ impl PipelineEngine {
                         Some((text, Some(parsed))) => (text, Some(parsed)),
                         _ => (shown_text, shown_result),
                     };
-                    reports.push(if targets.len() > 1 { format!("### {}\n{}", target.key, tail(&text, SCRIPT_TAIL)) } else { tail(&text, SCRIPT_TAIL) });
+                    reports.push(if targets.len() > 1 { format!("### {}\n{text}", target.key) } else { text });
                     if targets.len() == 1 {
                         self.edit_stage(run_id, &stage.id, |state| state.result = parsed);
                     }
@@ -480,7 +480,7 @@ impl PipelineEngine {
                 break;
             }
         }
-        let report = clip(&reports.join("\n\n"), REPORT_MAX);
+        let report = clip(&reports.join("\n\n"), AGENT_REPORT_MAX);
         self.edit_stage(run_id, &stage.id, |state| state.report = report);
         Ok(all_ok)
     }
@@ -882,7 +882,7 @@ impl PipelineEngine {
                     let result = outcome.result.as_ref();
                     let blocking = result.and_then(|result| result.get("blocking")) == Some(&Value::Bool(true));
                     let findings_text = result.and_then(|result| result.get("findings")).filter(|value| !value.is_null()).map_or_else(|| outcome.report.clone(), js_string);
-                    reports.push(format!("### {} · {reviewer}{}\n{}", unit.key, if blocking { " · blocking" } else { "" }, tail(&findings_text, SCRIPT_TAIL)));
+                    reports.push(format!("### {} · {reviewer}{}\n{}", unit.key, if blocking { " · blocking" } else { "" }, findings_text));
                     if blocking {
                         findings.push(format!("{reviewer}: {findings_text}"));
                     }
@@ -915,7 +915,7 @@ impl PipelineEngine {
                 break;
             }
         }
-        let report = clip(&reports.join("\n\n"), REPORT_MAX);
+        let report = clip(&reports.join("\n\n"), AGENT_REPORT_MAX);
         let count = comments.len();
         let result = json!({ "comments": comments, "has_comments": count > 0, "blocking": any_blocking }).as_object().cloned();
         let reported = ok && matches!(stage.on_blocking, Some(OnBlocking::Report));
